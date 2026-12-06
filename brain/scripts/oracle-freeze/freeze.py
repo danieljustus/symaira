@@ -176,7 +176,12 @@ def seal(root: Path = ROOT, only: set[str] | None = None, verified: dict | None 
         else:
             toolchain = record.get("toolchain", "go.mod")
             if toolchain == "go.mod":
-                toolchain = go_toolchain_default
+                # The Go sources are gone from this tree, so go.mod can no longer
+                # name the toolchain. Keep the value the previous manifest
+                # recorded instead of stamping an empty provenance field.
+                toolchain = go_toolchain_default or (
+                    old.get("provenance", {}).get("go_toolchain", "") if old else ""
+                )
         entries = []
         if kind == "copy":
             # A byte-for-byte copy of a Go-repo test input (or of another sealed fixture);
@@ -194,12 +199,20 @@ def seal(root: Path = ROOT, only: set[str] | None = None, verified: dict | None 
                 raise FreezeError([f"{group['id']}: cannot seal missing fixture {rel}"])
             entries.append({"path": rel, "sha256": sha256_file(path), "bytes": path.stat().st_size,
                             "last_modified_commit": last_commit(rel)})
+        if go_mod.exists():
+            go_inputs = {rel: (git_tree(rel, head) or "absent") for rel in group.get("go_inputs", [])} or {"-": "no Go inputs"}
+        else:
+            # The Go tree is gone; keep the recorded input pins instead of
+            # stamping every historical path as absent.
+            go_inputs = old.get("provenance", {}).get("go_inputs") if old else None
+            if not go_inputs:
+                go_inputs = {"-": "no Go inputs"}
         prov = {
             "sealed_at_commit": head,
             "origin": group["origin"],
             "go_toolchain": toolchain,
             "platform": group.get("platform", "any"),
-            "go_inputs": {rel: (git_tree(rel, head) or "absent") for rel in group.get("go_inputs", [])} or {"-": "no Go inputs"},
+            "go_inputs": go_inputs,
         }
         if old and old.get("provenance", {}).get("regeneration_verified") and (verified is None or group["id"] not in verified):
             prov["regeneration_verified"] = old["provenance"]["regeneration_verified"]
