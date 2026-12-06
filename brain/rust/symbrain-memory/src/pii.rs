@@ -63,7 +63,24 @@ const PATTERNS: &[(&str, &str)] = &[
         r"(?i)(?:https?|ftp|sftp|amqps?|mongodb(?:\\+srv)?|postgres(?:ql)?|mysql|redis)://[^\s:@]+:[^\s@]+@[^\s]+",
         "url_credential",
     ),
-    (r"(?i)(?:sk-proj-[a-zA-Z0-9]{32,})", "openai_project_key"),
+    // Current vendor key formats. Their bodies contain `-` and `_`, so they
+    // must run before the generic `sk-` rule, which stops at the first hyphen.
+    (
+        r"(?i)(?:sk-ant-api03-[a-zA-Z0-9_-]{20,})",
+        "anthropic_api_key",
+    ),
+    (r"(?i)(?:sk-proj-[a-zA-Z0-9_-]{32,})", "openai_project_key"),
+    (
+        r"(?i)(?:sk-svcacct-[a-zA-Z0-9_-]{20,})",
+        "openai_service_account_key",
+    ),
+    (
+        r"(?i)(?:github_pat_[a-zA-Z0-9_]{20,})",
+        "github_fine_grained_pat",
+    ),
+    (r"(?i)(?:ghu_[a-zA-Z0-9]{36,})", "github_user_token"),
+    (r"(?i)(?:hf_[a-zA-Z0-9]{30,})", "huggingface_token"),
+    (r"(?i)(?:gsk_[a-zA-Z0-9]{20,})", "groq_api_key"),
     (
         r"(?i)(?:ghp_[a-zA-Z0-9]{36}|gho_[a-zA-Z0-9]{36}|ghs_[a-zA-Z0-9]{36}|ghr_[a-zA-Z0-9]{36})",
         "github_token",
@@ -77,6 +94,7 @@ const PATTERNS: &[(&str, &str)] = &[
     (r"(?i)(?:AKIA[A-Z0-9]{16})", "aws_access_key_id"),
     (r"(?i)(?:xox[abposr]-[a-zA-Z0-9-]{10,60})", "slack_token"),
     (r"(?i)(?:sk_live_[a-zA-Z0-9]{24,})", "stripe_live_key"),
+    (r"(?i)(?:sk_test_[a-zA-Z0-9]{20,})", "stripe_test_key"),
     (r"(?i)(?:glpat-[A-Za-z0-9_-]{20,})", "gitlab_pat"),
     (r"(?i)(?:npm_[A-Za-z0-9]{36})", "npm_token"),
     (r"(?i)(?:AAAA[A-Za-z0-9_-]{120,})", "fcm_server_key"),
@@ -380,6 +398,64 @@ mod tests {
             clean("token: aaaaaaaaaaaaaaaaaaaaaaaaa"),
             "token: aaaaaaaaaaaaaaaaaaaaaaaaa"
         );
+    }
+
+    #[test]
+    fn current_vendor_key_formats_are_fully_redacted() {
+        // Prefixes and bodies are assembled at runtime so no format-valid key
+        // literal exists in the source tree.
+        let hyphen_body = ["Q7x", "_9zA", "-mN4"].concat().repeat(4);
+        let underscore_body = ["Q7x", "_9zA"].concat().repeat(6);
+        let alnum_body = ["Q7x", "9zA", "mN4"].concat().repeat(4);
+        let cases = [
+            (
+                ["sk", "-ant", "-api03", "-"].concat(),
+                hyphen_body.as_str(),
+                "anthropic_api_key",
+            ),
+            (
+                ["sk", "-proj", "-"].concat(),
+                hyphen_body.as_str(),
+                "openai_project_key",
+            ),
+            (
+                ["sk", "-svcacct", "-"].concat(),
+                hyphen_body.as_str(),
+                "openai_service_account_key",
+            ),
+            (
+                ["github", "_pat", "_"].concat(),
+                underscore_body.as_str(),
+                "github_fine_grained_pat",
+            ),
+            (
+                ["gh", "u", "_"].concat(),
+                alnum_body.as_str(),
+                "github_user_token",
+            ),
+            (
+                ["h", "f", "_"].concat(),
+                alnum_body.as_str(),
+                "huggingface_token",
+            ),
+            (
+                ["g", "sk", "_"].concat(),
+                alnum_body.as_str(),
+                "groq_api_key",
+            ),
+            (
+                ["sk", "_test", "_"].concat(),
+                alnum_body.as_str(),
+                "stripe_test_key",
+            ),
+        ];
+        for (prefix, body, label) in cases {
+            let token = format!("{prefix}{body}");
+            let (cleaned, labels) = redact_with_labels(&format!("key {token} end"));
+            assert_eq!(cleaned, "key [REDACTED_API_KEY] end", "{label}");
+            assert!(labels.contains(&label), "{label} not labelled: {labels:?}");
+            assert!(!cleaned.contains(body), "{label} leaked its tail");
+        }
     }
 
     #[test]
