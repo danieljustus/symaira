@@ -1186,6 +1186,7 @@ jobs:
             echo "::error::tap write fell back to a PR (formula=${FORMULA_REMOTE_REF:-<unset>}, cask=${CASK_REMOTE_REF:-main}); tap main cannot be verified yet"
             exit 1
           fi
+          brew tap danieljustus/tap
           brew update
           brew info --json=v2 danieljustus/tap/symaira | python3 -c 'import json,sys; d=json.load(sys.stdin)["formulae"][0]; assert d["name"]=="symaira" and d["versions"]["stable"]==sys.argv[1], d' "$VERSION"
           brew info --json=v2 --cask danieljustus/tap/symaira-app | python3 -c 'import json,sys; d=json.load(sys.stdin)["casks"][0]; assert d["token"]=="symaira-app" and d["version"]==sys.argv[1], d' "$VERSION"
