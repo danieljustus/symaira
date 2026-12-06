@@ -5,9 +5,9 @@ all-features = true
 unmaintained = "workspace"
 ignore = [
   # RUSTSEC-2026-0543: `chrono` (a Brain dependency) is unmaintained and no fixed version exists.
-  # Tracked in issue #1091; remove this entry when chrono is migrated to `time`.
+  # Tracked in issue #1445; remove this entry when chrono is migrated to `time`.
   # Keep in sync with .cargo/audit.toml.
-  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fixed version; migrate to time (#1091)" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fixed version; migrate to time (#1445)" },
 ]
 
 [licenses]
