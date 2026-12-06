@@ -323,11 +323,25 @@ pub(crate) const DEFAULT_VAULT_AGENT: &str = "claude-code";
 /// The vault child argv shared by the gateway and doctor's handshake probe.
 ///
 /// symvault only accepts `--allow-locked` in stdio mode, and stdio mode needs
-/// an agent; without both a plain `serve` starts the HTTP server (#1018).
-pub(crate) fn vault_child_args(agent: &str) -> Vec<String> {
-    ["serve", "--stdio", "--agent", agent, "--allow-locked"]
+/// an agent; without both a plain server start opens HTTP instead (#1018).
+/// The subcommand is probed because symvault 0.26 renamed `serve` to `mcp`
+/// and keeps the old name only as a deprecated alias (#1499).
+pub(crate) fn vault_child_args(subcommand: &str, agent: &str) -> Vec<String> {
+    [subcommand, "--stdio", "--agent", agent, "--allow-locked"]
         .map(str::to_string)
         .to_vec()
+}
+
+/// `mcp` when the installed symvault advertises it (0.26+), else the legacy
+/// `serve` alias. The probe runs `--help`, which changes no vault state.
+pub(crate) fn vault_stdio_subcommand(path: &Path) -> &'static str {
+    let advertised = std::process::Command::new(path)
+        .args(["mcp", "--help"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if advertised { "mcp" } else { "serve" }
 }
 
 fn build_backends(
@@ -346,7 +360,10 @@ fn build_backends(
         match symbrain_broker::discover(VAULT_BINARY, override_path.as_deref().unwrap_or_default())
         {
             Ok(path) => {
-                let args = vault_child_args(vault_agent.unwrap_or(DEFAULT_VAULT_AGENT));
+                let args = vault_child_args(
+                    vault_stdio_subcommand(Path::new(&path)),
+                    vault_agent.unwrap_or(DEFAULT_VAULT_AGENT),
+                );
                 let timeout = mcp_desk::call_timeout("vault", &profile.server_options("vault"));
                 insert_managed("vault", path, args, timeout, managed, backends);
             }
@@ -606,5 +623,20 @@ url = "https://mcp.example.com"
         );
         assert!(managed.is_empty());
         assert!(backends.is_empty());
+    }
+
+    #[test]
+    fn vault_child_args_use_the_probed_subcommand() {
+        assert_eq!(
+            vault_child_args("mcp", "desk"),
+            ["mcp", "--stdio", "--agent", "desk", "--allow-locked"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vault_stdio_subcommand_prefers_mcp_only_when_help_succeeds() {
+        assert_eq!(vault_stdio_subcommand(Path::new("true")), "mcp");
+        assert_eq!(vault_stdio_subcommand(Path::new("false")), "serve");
     }
 }

@@ -93,7 +93,10 @@ fn probe_handshake(
     let args = if vault_agent.is_empty() {
         vec!["serve".to_string()]
     } else {
-        crate::mcp_cli::vault_child_args(vault_agent)
+        crate::mcp_cli::vault_child_args(
+            crate::mcp_cli::vault_stdio_subcommand(std::path::Path::new(path)),
+            vault_agent,
+        )
     };
     let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
     let client = match Client::spawn(
