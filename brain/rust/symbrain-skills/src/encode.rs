@@ -104,24 +104,42 @@ pub(crate) fn encode_skill_md(
     };
     let yaml = serde_yaml_ng::to_string(&output)
         .map_err(|error| SkillError(format!("encode frontmatter: {error}")))?;
+    // serde_yaml_ng emits two spaces per map level and puts sequence items at
+    // the same column as their key; go-yaml uses four and indents every item
+    // one level below the key. Track the sequence block so all items keep the
+    // deeper column, not only the first one (#1442).
     let mut in_metadata = false;
-    let mut previous_metadata_key_indent = None;
+    let mut last_key_indent = None;
+    let mut sequence_indent = None;
     let yaml = yaml
         .lines()
         .map(|line| {
             if line == "metadata:" {
                 in_metadata = true;
-                previous_metadata_key_indent = None;
+                last_key_indent = None;
+                sequence_indent = None;
                 return line.to_owned();
             }
             if in_metadata && !line.is_empty() {
                 let indentation = line.len() - line.trim_start_matches(' ').len();
                 let content = &line[indentation..];
                 let mut output_indentation = indentation.saturating_mul(2);
-                if content.starts_with('-') && previous_metadata_key_indent == Some(indentation) {
-                    output_indentation = output_indentation.saturating_add(4);
+                if content.starts_with('-') {
+                    let owned = sequence_indent == Some(indentation)
+                        || (sequence_indent.is_none() && last_key_indent == Some(indentation));
+                    if owned {
+                        sequence_indent = Some(indentation);
+                        output_indentation = output_indentation.saturating_add(4);
+                    } else {
+                        sequence_indent = None;
+                    }
+                    last_key_indent = None;
+                } else {
+                    if sequence_indent.is_some_and(|inner| indentation <= inner) {
+                        sequence_indent = None;
+                    }
+                    last_key_indent = content.ends_with(':').then_some(indentation);
                 }
-                previous_metadata_key_indent = content.ends_with(':').then_some(indentation);
                 return format!("{}{}", " ".repeat(output_indentation), content);
             }
             line.to_owned()
@@ -150,6 +168,41 @@ mod tests {
                 .expect("negative zero")
                 .to_bits(),
             (-0.0_f64).to_bits()
+        );
+    }
+
+    #[test]
+    fn nested_metadata_lists_keep_the_same_indentation_for_every_item() {
+        let frontmatter = Frontmatter {
+            name: "demo".to_owned(),
+            description: "demo skill".to_owned(),
+            metadata: serde_json::json!({
+                "hermes": {
+                    "related_skills": ["alpha", "beta"],
+                    "tags": ["one", "two"]
+                }
+            }),
+            ..Frontmatter::default()
+        };
+        let text = String::from_utf8(encode_skill_md(&frontmatter, "body").expect("encode"))
+            .expect("UTF-8");
+        assert_eq!(
+            text,
+            "---\nname: demo\ndescription: demo skill\nmetadata:\n    hermes:\n        related_skills:\n            - alpha\n            - beta\n        tags:\n            - one\n            - two\n---\n\nbody"
+        );
+        let yaml = text
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .map(|(front, _)| front)
+            .expect("frontmatter block");
+        let reparsed: serde_json::Value = serde_yaml_ng::from_str(yaml).expect("valid YAML");
+        assert_eq!(
+            reparsed["metadata"]["hermes"]["related_skills"],
+            serde_json::json!(["alpha", "beta"])
+        );
+        assert_eq!(
+            reparsed["metadata"]["hermes"]["tags"],
+            serde_json::json!(["one", "two"])
         );
     }
 
