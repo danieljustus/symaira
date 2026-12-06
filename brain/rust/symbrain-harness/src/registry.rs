@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::inventory_read::clean_path;
-use crate::{HarnessError, relative_path, resolve_path, trusted_root};
+use crate::{HarnessError, relative_path_for, resolve_path, trusted_root};
 
 /// Canonical server key written into harness configurations.
 pub const SERVER_NAME: &str = "symbrain";
@@ -135,7 +135,10 @@ impl SkillTarget {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum PathKind {
     Home(&'static [&'static str]),
-    Xdg(&'static [&'static str]),
+    /// `OpenCode` reads `opencode.jsonc`, then `opencode.json`, then the legacy
+    /// `config.json`; the first existing file wins and `opencode.jsonc` is the
+    /// default when none exists.
+    OpenCode,
     ClaudeDesktop,
     Unsupported,
 }
@@ -206,7 +209,7 @@ impl Harness {
         let env = std::env::vars_os().collect::<Vec<_>>();
         let target_os = std::env::consts::OS;
         let trusted_root = trusted_root(self.path_kind, target_os, &env)?;
-        let relative_path = relative_path(self.path_kind, target_os);
+        let relative_path = relative_path_for(self.path_kind, target_os, &trusted_root);
         Ok(ConfigLocation {
             path: clean_path(&trusted_root.join(&relative_path)),
             trusted_root,
@@ -223,10 +226,12 @@ impl Harness {
         target_os: &str,
         env: &[(String, String)],
     ) -> Result<ConfigLocation, HarnessError> {
+        let trusted_root = trusted_root(self.path_kind, target_os, env)?;
+        let relative_path = relative_path_for(self.path_kind, target_os, &trusted_root);
         Ok(ConfigLocation {
             path: self.config_path_for(target_os, env)?,
-            trusted_root: trusted_root(self.path_kind, target_os, env)?,
-            relative_path: relative_path(self.path_kind, target_os),
+            trusted_root,
+            relative_path,
         })
     }
 
@@ -269,13 +274,18 @@ impl Harness {
     pub const fn supports_mcp_install(&self) -> bool {
         self.supports_mcp_install
     }
+
+    #[must_use]
+    /// Reports whether the harness uses `OpenCode`'s JSONC and server layout.
+    pub(crate) const fn uses_opencode_json(&self) -> bool {
+        matches!(self.name, HarnessName::Opencode)
+    }
 }
 
 const HOME_CLAUDE: &[&str] = &[".claude.json"];
 const HOME_CURSOR: &[&str] = &[".cursor", "mcp.json"];
 const HOME_CODEX: &[&str] = &[".codex", "config.toml"];
 const HOME_ANTIGRAVITY: &[&str] = &[".gemini", "config", "mcp_config.json"];
-const XDG_OPENCODE: &[&str] = &["opencode", "config.json"];
 
 static REGISTRY: [Harness; 9] = [
     Harness {
@@ -316,7 +326,7 @@ static REGISTRY: [Harness; 9] = [
         display_name: "OpenCode",
         format: Format::Json,
         servers_key: Some("mcpServers"),
-        path_kind: PathKind::Xdg(XDG_OPENCODE),
+        path_kind: PathKind::OpenCode,
         supports_mcp_install: true,
         instruction_adapter: InstructionAdapter::None,
         skill_target: SkillTarget::OpenCode,

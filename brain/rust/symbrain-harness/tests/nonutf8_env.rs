@@ -14,7 +14,7 @@ fn harness_registry_nonutf8_environment() {
         let xdg = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap());
         for (name, root, relative) in [
             ("claude", &home, ".claude.json"),
-            ("opencode", &xdg, "opencode/config.json"),
+            ("opencode", &xdg, "opencode/opencode.jsonc"),
         ] {
             let harness = symbrain_harness::lookup(name).unwrap();
             let expected = root.join(relative);

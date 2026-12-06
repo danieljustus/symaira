@@ -45,6 +45,35 @@ fn write_claude_config(root: &TempDir, contents: &[u8]) {
     std::fs::write(path, contents).unwrap();
 }
 
+fn write_opencode_config(root: &TempDir, file: &str, contents: &[u8]) {
+    let dir = root.path().join("config/opencode");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(file), contents).unwrap();
+}
+
+fn opencode_global(root: &TempDir) -> serde_json::Value {
+    let output = run(root, &["harness", "list", "--json"]);
+    assert!(output.status.success(), "stderr: {:?}", output.stderr);
+    assert_eq!(output.stderr, [] as [u8; 0]);
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    value["harnesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|harness| harness["name"] == "opencode")
+        .unwrap()["global"]
+        .clone()
+}
+
+fn server_names(global: &serde_json::Value) -> Vec<&str> {
+    global["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|server| server["name"].as_str().unwrap())
+        .collect()
+}
+
 #[test]
 fn json_is_compact_and_preserves_inventory_schema() {
     let root = TempDir::new().unwrap();
@@ -93,7 +122,7 @@ antigravity\tAntigravity\n  global\t{}\tmissing\tservers=(none)\n\n",
         home.join(".claude.json").display(),
         claude_desktop_config.display(),
         home.join(".cursor/mcp.json").display(),
-        config.join("opencode/config.json").display(),
+        config.join("opencode/opencode.jsonc").display(),
         home.join(".codex/config.toml").display(),
         home.join(".gemini/config/mcp_config.json").display(),
     );
@@ -131,6 +160,70 @@ fn table_reports_parsed_global_and_project_configs() {
     assert!(stdout.contains("\tparsed\tservers=global[stdio]\n"));
     assert!(stdout.contains("  project\t"));
     assert!(stdout.contains("\tparsed\tservers=local[stdio]\n\n"));
+}
+
+#[test]
+fn opencode_jsonc_reports_the_v2_server_map() {
+    let root = TempDir::new().unwrap();
+    write_opencode_config(
+        &root,
+        "opencode.jsonc",
+        br#"{
+  // OpenCode 2.x keeps MCP servers nested under mcp.servers.
+  "mcp": {
+    "servers": {
+      "symbrain": {
+        "type": "local",
+        "command": ["symbrain", "mcp", "--profile", "personal"],
+      },
+      "remote": {"type": "remote", "url": "https://example.test/mcp"},
+    },
+  },
+}"#,
+    );
+    let global = opencode_global(&root);
+
+    let expected = root
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("config/opencode/opencode.jsonc");
+    assert_eq!(global["path"].as_str().unwrap(), expected.to_str().unwrap());
+    assert_eq!(global["exists"], true);
+    assert_eq!(global["parsed"], true);
+    assert_eq!(server_names(&global), ["remote", "symbrain"]);
+    let symbrain = global["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|server| server["name"] == "symbrain")
+        .unwrap();
+    assert_eq!(symbrain["command"], "symbrain");
+    assert_eq!(
+        symbrain["args"],
+        serde_json::json!(["mcp", "--profile", "personal"])
+    );
+}
+
+#[test]
+fn opencode_json_falls_back_to_the_v1_flat_mcp_map() {
+    let root = TempDir::new().unwrap();
+    write_opencode_config(
+        &root,
+        "opencode.json",
+        br#"{"mcp":{"legacy":{"type":"local","command":["legacy-cmd","serve"]}}}"#,
+    );
+    let global = opencode_global(&root);
+
+    assert!(
+        global["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("/config/opencode/opencode.json")
+    );
+    assert_eq!(global["exists"], true);
+    assert_eq!(global["parsed"], true);
+    assert_eq!(server_names(&global), ["legacy"]);
 }
 
 #[test]

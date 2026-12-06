@@ -1,5 +1,17 @@
 pub(crate) use crate::json_parser::{Object, Value};
-use crate::{Entry, ServerInfo};
+use crate::{Entry, Harness, ServerInfo};
+
+/// Decodes a harness JSON document, accepting JSONC for `OpenCode`.
+///
+/// # Errors
+/// Returns Go's decoder error text for invalid input.
+pub(crate) fn decode_harness_json(harness: &Harness, data: &[u8]) -> Result<Value, String> {
+    if harness.uses_opencode_json() {
+        crate::go_json::decode_object(&crate::jsonc::strip(data))
+    } else {
+        crate::go_json::decode_object(data)
+    }
+}
 
 pub(crate) fn marshal(value: &Value) -> Vec<u8> {
     let mut output = String::new();
@@ -125,25 +137,38 @@ pub(crate) fn entry(value: &Value) -> Option<Entry> {
     let Value::Object(object) = value else {
         return None;
     };
-    let command = match object.get("command") {
-        Some(Value::String(value)) => value.clone(),
-        _ => String::new(),
+    let (command, mut args) = match object.get("command") {
+        Some(Value::String(value)) => (value.clone(), Vec::new()),
+        Some(Value::Array(values)) => {
+            // OpenCode 2.x stores argv as one array; its head is the executable.
+            let mut parts = values.iter().filter_map(|value| match value {
+                Value::String(value) => Some(value.clone()),
+                _ => None,
+            });
+            (
+                parts.next().unwrap_or_default(),
+                parts.collect::<Vec<String>>(),
+            )
+        }
+        _ => (String::new(), Vec::new()),
     };
-    let args = object
-        .get("args")
-        .and_then(|value| match value {
-            Value::Array(values) => Some(
-                values
-                    .iter()
-                    .filter_map(|value| match value {
-                        Value::String(value) => Some(value.clone()),
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-            _ => None,
-        })
-        .unwrap_or_default();
+    args.extend(
+        object
+            .get("args")
+            .and_then(|value| match value {
+                Value::Array(values) => Some(
+                    values
+                        .iter()
+                        .filter_map(|value| match value {
+                            Value::String(value) => Some(value.clone()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default(),
+    );
     Some(Entry { command, args })
 }
 
@@ -158,6 +183,22 @@ pub(crate) fn server_info(name: &str, value: &Value) -> Option<ServerInfo> {
                 key.to_owned(),
                 crate::server_info::ValueKind::String(value.clone()),
             ));
+        }
+    }
+    if let Some(Value::Array(values)) = object.get("command") {
+        let mut parts = values.iter().filter_map(|value| match value {
+            Value::String(value) => Some(value.clone()),
+            _ => None,
+        });
+        if let Some(command) = parts.next() {
+            fields.push((
+                "command".into(),
+                crate::server_info::ValueKind::String(command),
+            ));
+        }
+        let args = parts.collect::<Vec<_>>();
+        if !args.is_empty() {
+            fields.push(("args".into(), crate::server_info::ValueKind::Strings(args)));
         }
     }
     if let Some(Value::Array(values)) = object.get("args") {
@@ -238,4 +279,30 @@ pub(crate) fn server_map<'a>(root: &'a Value, key: &str) -> Option<&'a Object> {
         },
         _ => None,
     }
+}
+
+/// Returns the server maps a JSON harness reads, in precedence order.
+///
+/// `OpenCode` 2.x nests servers under `mcp.servers`; `OpenCode` 1.x used the flat
+/// `mcp` map, and symbrain's legacy writer used `mcpServers`. Every other
+/// harness keeps its single configured key. Writes still target that key, so
+/// existing symbrain entries stay byte-compatible.
+pub(crate) fn read_server_maps<'a>(root: &'a Value, key: &str, opencode: bool) -> Vec<&'a Object> {
+    let mut maps = Vec::new();
+    if opencode {
+        if let Value::Object(root) = root
+            && let Some(Value::Object(mcp)) = root.get("mcp")
+        {
+            match mcp.get("servers") {
+                Some(Value::Object(servers)) => maps.push(servers),
+                _ => maps.push(mcp),
+            }
+        }
+        if let Some(legacy) = server_map(root, key) {
+            maps.push(legacy);
+        }
+    } else if let Some(map) = server_map(root, key) {
+        maps.push(map);
+    }
+    maps
 }

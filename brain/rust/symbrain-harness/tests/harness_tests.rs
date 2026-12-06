@@ -176,6 +176,66 @@ fn go_json_goldens_are_byte_exact_and_reversible() {
     }
 }
 #[test]
+fn opencode_config_candidates_follow_opencode_read_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let xdg = root.join("config");
+    let dir = xdg.join("opencode");
+    std::fs::create_dir_all(&dir).unwrap();
+    let env = vec![
+        ("HOME".to_owned(), root.to_string_lossy().into_owned()),
+        (
+            "XDG_CONFIG_HOME".to_owned(),
+            xdg.to_string_lossy().into_owned(),
+        ),
+    ];
+    let harness = lookup("opencode").unwrap();
+    let default = harness.config_location_for("linux", &env).unwrap();
+    assert_eq!(
+        default.relative_path,
+        PathBuf::from("opencode/opencode.jsonc")
+    );
+    assert_eq!(default.path, dir.join("opencode.jsonc"));
+
+    // Each file is added in turn, so every step proves the precedence order.
+    for (file, want) in [
+        ("config.json", "opencode/config.json"),
+        ("opencode.json", "opencode/opencode.json"),
+        ("opencode.jsonc", "opencode/opencode.jsonc"),
+    ] {
+        std::fs::write(dir.join(file), b"{}").unwrap();
+        let location = harness.config_location_for("linux", &env).unwrap();
+        assert_eq!(location.relative_path, PathBuf::from(want), "{file}");
+        assert_eq!(location.path, xdg.join(want), "{file}");
+        assert_eq!(
+            harness.config_path_for("linux", &env).unwrap(),
+            xdg.join(want),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn opencode_jsonc_parses_comments_trailing_commas_and_v2_servers() {
+    let document = parse(
+        lookup("opencode").unwrap(),
+        br#"{
+  // OpenCode 2.x configuration
+  "mcp": {
+    "servers": {
+      "v2": {"type": "local", "command": ["v2-cmd", "--flag"],},
+    },
+  },
+}"#,
+    )
+    .unwrap();
+    assert_eq!(document.server_names(), ["v2"]);
+    let entry = document.server("v2").unwrap();
+    assert_eq!(entry.command, "v2-cmd");
+    assert_eq!(entry.args, ["--flag"]);
+}
+
+#[test]
 fn go_toml_goldens_are_byte_exact_and_reversible() {
     let harness = lookup("codex").unwrap();
     let before = fixture("codex", "before.toml");

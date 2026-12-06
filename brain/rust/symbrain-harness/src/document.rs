@@ -14,6 +14,7 @@ enum Backend {
     Json {
         root: Value,
         servers_key: String,
+        opencode: bool,
     },
     Toml {
         document: toml_edit::DocumentMut,
@@ -33,6 +34,7 @@ pub fn empty(harness: &Harness) -> Document {
         Format::Json | Format::Unsupported => Backend::Json {
             root: Value::Object(Object::new()),
             servers_key: key,
+            opencode: harness.uses_opencode_json(),
         },
     };
     Document { backend }
@@ -60,8 +62,9 @@ pub fn parse(harness: &Harness, data: &[u8]) -> Result<Document, HarnessError> {
     }
     let backend = match harness.format {
         Format::Json => Backend::Json {
-            root: crate::go_json::decode_object(data).map_err(HarnessError::Json)?,
+            root: crate::json::decode_harness_json(harness, data).map_err(HarnessError::Json)?,
             servers_key: key,
+            opencode: harness.uses_opencode_json(),
         },
         Format::Toml => {
             // Go's BurntSushi/toml decides validity and the error text; the
@@ -101,8 +104,13 @@ impl Document {
     /// Returns one stdio server entry when it can be represented as [`Entry`].
     pub fn server(&self, name: &str) -> Option<Entry> {
         match &self.backend {
-            Backend::Json { root, servers_key } => json::server_map(root, servers_key)?
-                .get(name)
+            Backend::Json {
+                root,
+                servers_key,
+                opencode,
+            } => json::read_server_maps(root, servers_key, *opencode)
+                .into_iter()
+                .find_map(|map| map.get(name))
                 .and_then(json::entry),
             Backend::Toml {
                 document,
@@ -115,8 +123,13 @@ impl Document {
     /// Returns redacted transport metadata for a configured server.
     pub fn server_info(&self, name: &str) -> Option<ServerInfo> {
         match &self.backend {
-            Backend::Json { root, servers_key } => json::server_map(root, servers_key)?
-                .get(name)
+            Backend::Json {
+                root,
+                servers_key,
+                opencode,
+            } => json::read_server_maps(root, servers_key, *opencode)
+                .into_iter()
+                .find_map(|map| map.get(name))
                 .and_then(|value| json::server_info(name, value)),
             Backend::Toml {
                 document,
@@ -130,22 +143,30 @@ impl Document {
     /// Returns configured server names in deterministic lexical order.
     pub fn server_names(&self) -> Vec<String> {
         let mut names = match &self.backend {
-            Backend::Json { root, servers_key } => {
-                json::server_map(root, servers_key).map_or_else(Vec::new, |map| map.keys.clone())
-            }
+            Backend::Json {
+                root,
+                servers_key,
+                opencode,
+            } => json::read_server_maps(root, servers_key, *opencode)
+                .into_iter()
+                .flat_map(|map| map.keys.iter().cloned())
+                .collect(),
             Backend::Toml {
                 document,
                 servers_key,
             } => toml_backend::server_names(document, servers_key),
         };
         names.sort();
+        names.dedup();
         names
     }
 
     /// Inserts or replaces a stdio server entry without disturbing other keys.
     pub fn set_server(&mut self, name: &str, entry: Entry) {
         match &mut self.backend {
-            Backend::Json { root, servers_key } => {
+            Backend::Json {
+                root, servers_key, ..
+            } => {
                 json::ensure_server_map(root, servers_key);
                 if let Some(map) = json::server_map_mut(root, servers_key) {
                     map.set(name, json::entry_value(entry));
@@ -161,7 +182,9 @@ impl Document {
     /// Removes a server and reports whether an entry existed.
     pub fn remove_server(&mut self, name: &str) -> bool {
         match &mut self.backend {
-            Backend::Json { root, servers_key } => {
+            Backend::Json {
+                root, servers_key, ..
+            } => {
                 let removed =
                     json::server_map_mut(root, servers_key).is_some_and(|map| map.remove(name));
                 json::remove_empty_server_map(root, servers_key, removed);

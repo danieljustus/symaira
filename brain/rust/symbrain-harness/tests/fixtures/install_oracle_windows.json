@@ -236,7 +236,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e\\config\\opencode\\config.json (harness: opencode, profile: personal)\n",
+      "stdout": "installed symbrain into \u003croot\u003e\\config\\opencode\\opencode.jsonc (harness: opencode, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -255,7 +255,7 @@
           "mode": 511
         },
         {
-          "path": "config/opencode/config.json",
+          "path": "config/opencode/opencode.jsonc",
           "type": "file",
           "mode": 438,
           "bytes": "ewogICJtY3BTZXJ2ZXJzIjogewogICAgInN5bWJyYWluIjogewogICAgICAiY29tbWFuZCI6ICJzeW1icmFpbiIsCiAgICAgICJhcmdzIjogWwogICAgICAgICJtY3AiLAogICAgICAgICItLXByb2ZpbGUiLAogICAgICAgICJwZXJzb25hbCIKICAgICAgXQogICAgfQogIH0KfQo="

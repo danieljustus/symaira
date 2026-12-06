@@ -16,6 +16,7 @@ mod inventory;
 mod inventory_read;
 mod json;
 mod json_parser;
+mod jsonc;
 mod registry;
 mod server_info;
 mod toml_backend;
@@ -116,7 +117,7 @@ pub(crate) fn trusted_root<T: AsRef<std::ffi::OsStr>>(
     };
     match kind {
         registry::PathKind::Home(_) => home(),
-        registry::PathKind::Xdg(_) => {
+        registry::PathKind::OpenCode => {
             if let Some(value) = get("XDG_CONFIG_HOME") {
                 Ok(std::path::PathBuf::from(value))
             } else {
@@ -153,10 +154,18 @@ pub(crate) fn trusted_root<T: AsRef<std::ffi::OsStr>>(
     }
 }
 
+/// Relative `OpenCode` configuration candidates in the order `OpenCode` reads them.
+pub(crate) const OPENCODE_CONFIG_CANDIDATES: &[&[&str]] = &[
+    &["opencode", "opencode.jsonc"],
+    &["opencode", "opencode.json"],
+    &["opencode", "config.json"],
+];
+
 /// Returns the native relative components for a registry path kind.
 pub(crate) fn relative_path(kind: registry::PathKind, target_os: &str) -> std::path::PathBuf {
     let parts: &[&str] = match kind {
-        registry::PathKind::Home(parts) | registry::PathKind::Xdg(parts) => parts,
+        registry::PathKind::Home(parts) => parts,
+        registry::PathKind::OpenCode => OPENCODE_CONFIG_CANDIDATES[0],
         registry::PathKind::ClaudeDesktop => match target_os {
             "darwin" | "macos" => &[
                 "Library",
@@ -169,6 +178,33 @@ pub(crate) fn relative_path(kind: registry::PathKind, target_os: &str) -> std::p
         registry::PathKind::Unsupported => &[],
     };
     target_join("", parts, target_os)
+}
+
+/// Picks the `OpenCode` configuration file `OpenCode` itself would read: the first
+/// candidate below `root` that exists as a regular file, otherwise the 2.x
+/// default. Symlinks are not followed here; the capability layer still refuses
+/// them, so nothing outside the trusted root can be opened.
+fn opencode_config_parts(root: &std::path::Path, target_os: &str) -> &'static [&'static str] {
+    OPENCODE_CONFIG_CANDIDATES
+        .iter()
+        .copied()
+        .find(|parts| {
+            let relative = target_join("", parts, target_os);
+            std::fs::symlink_metadata(root.join(&relative))
+                .is_ok_and(|metadata| metadata.file_type().is_file())
+        })
+        .unwrap_or(OPENCODE_CONFIG_CANDIDATES[0])
+}
+
+pub(crate) fn relative_path_for(
+    kind: registry::PathKind,
+    target_os: &str,
+    root: &std::path::Path,
+) -> std::path::PathBuf {
+    if matches!(kind, registry::PathKind::OpenCode) {
+        return target_join("", opencode_config_parts(root, target_os), target_os);
+    }
+    relative_path(kind, target_os)
 }
 
 fn target_join(base: &str, parts: &[&str], target_os: &str) -> std::path::PathBuf {
@@ -220,11 +256,12 @@ pub(crate) fn resolve_path(
     let join = |base: String, parts: &[&str]| target_join(&base, parts, target_os);
     let result = match kind {
         registry::PathKind::Home(parts) => join(home()?, parts),
-        registry::PathKind::Xdg(parts) => {
+        registry::PathKind::OpenCode => {
             let base = match get("XDG_CONFIG_HOME") {
                 Some(value) => value.to_owned(),
                 None => join(home()?, &[".config"]).to_string_lossy().into_owned(),
             };
+            let parts = opencode_config_parts(std::path::Path::new(&base), target_os);
             join(base, parts)
         }
         registry::PathKind::ClaudeDesktop => match target_os {

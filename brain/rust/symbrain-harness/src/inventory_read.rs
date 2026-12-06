@@ -95,18 +95,21 @@ fn decode_servers(harness: &Harness, bytes: &[u8]) -> Result<Vec<ServerInfo>, St
     let key = harness.server_key().unwrap_or_default();
     match harness.format {
         Format::Json => {
-            let root = crate::go_json::decode_object(bytes)?;
-            let Some(servers) = crate::json::server_map(&root, key) else {
-                return Ok(Vec::new());
-            };
-            let mut names = servers.keys.clone();
-            names.sort();
-            Ok(names
+            let root = crate::json::decode_harness_json(harness, bytes)?;
+            let maps = crate::json::read_server_maps(&root, key, harness.uses_opencode_json());
+            let mut names = maps
                 .iter()
+                .flat_map(|map| map.keys.iter().map(String::as_str))
+                .collect::<Vec<_>>();
+            names.sort_unstable();
+            names.dedup();
+            Ok(names
+                .into_iter()
                 .filter_map(|name| {
-                    servers
-                        .get(name)
-                        .and_then(|value| crate::json::server_info(name, value))
+                    maps.iter().find_map(|map| {
+                        map.get(name)
+                            .and_then(|value| crate::json::server_info(name, value))
+                    })
                 })
                 .collect())
         }
