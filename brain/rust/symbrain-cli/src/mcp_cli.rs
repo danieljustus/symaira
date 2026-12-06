@@ -337,6 +337,7 @@ pub(crate) fn vault_child_args(subcommand: &str, agent: &str) -> Vec<String> {
 pub(crate) fn vault_stdio_subcommand(path: &Path) -> &'static str {
     let advertised = std::process::Command::new(path)
         .args(["mcp", "--help"])
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
