@@ -442,8 +442,18 @@ def record_run(
     persist_manifest(output_dir, manifest)
     if not success:
         reason = launch_error or ("process timed out" if timed_out else f"exit {return_code}, expected {expected_exit}")
-        raise RuntimeError(f"{role}:{case_id} failed ({reason}); raw output retained at {stdout_path} and {stderr_path}")
+        raise RuntimeError(
+            f"{role}:{case_id} failed ({reason}); "
+            f"stdout={_bounded_stream(stdout)!r} stderr={_bounded_stream(stderr)!r}; "
+            f"raw output retained at {stdout_path} and {stderr_path}"
+        )
     return run
+
+
+def _bounded_stream(data: bytes, limit: int = 400) -> str:
+    """Diagnostic prefix of captured bytes; the raw file stays the full evidence."""
+    shown = data[:limit].decode("utf-8", errors="backslashreplace")
+    return f"{shown}... [{len(data)} bytes]" if len(data) > limit else shown
 
 
 def seed_go_index(
