@@ -2,7 +2,9 @@
 # Rust server image (DIST-004). The build stage runs natively per platform
 # (.github/workflows/container.yml builds each architecture on its own runner).
 ARG RUST_VERSION=1.100.1
-FROM rust:${RUST_VERSION}-bookworm AS build
+# Digest of rust:1.100.1-bookworm; bump it together with RUST_VERSION so the
+# container build is reproducible and supply-chain-pinned.
+FROM rust:${RUST_VERSION}-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS build
 ARG RUST_VERSION
 ARG VERSION=dev
 WORKDIR /src
@@ -16,7 +18,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && mkdir -p /out && cp target/release/symdesk /out/symdesk \
     && /out/symdesk version
 
-FROM debian:bookworm-slim
+# Digest of debian:bookworm-slim; bump it deliberately when refreshing the base.
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl gosu poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/* \
