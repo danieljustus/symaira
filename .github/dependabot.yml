@@ -13,6 +13,15 @@ updates:
       # not on their own. Remove after CoreKit moves (plan D5).
       - dependency-name: "rusqlite"
       - dependency-name: "libsqlite3-sys"
+      # Held until danieljustus/symaira#1501 is decided, so the grouped update
+      # does not turn red on every run:
+      # noyalib >= 0.0.62 rejects the plain base64 scalar that dataset Markdown
+      # and the frozen Go fixtures use (needs a shim or a deliberate re-seal).
+      - dependency-name: "noyalib"
+      # notify 9 relicenses to CC0-1.0 and pulls xxhash-rust (BSL-1.0); it needs
+      # a licence-policy decision and the watcher differentials.
+      - dependency-name: "notify"
+        update-types: ["version-update:semver-major"]
     # Own library: report a CoreKit release at once instead of after the
     # default 3-day cooldown; third-party crates keep the cooldown.
     cooldown:

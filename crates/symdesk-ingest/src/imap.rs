@@ -248,6 +248,10 @@ pub fn default_tls_config() -> Result<Arc<ClientConfig>, String> {
 
 /// A client configuration trusting exactly `roots`.
 pub fn tls_config_with_roots(roots: rustls::RootCertStore) -> Result<Arc<ClientConfig>, String> {
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
+    // The release build stays on pure-Rust ring until a provider decision lands
+    // (danieljustus/symaira#1501); allow only this call.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

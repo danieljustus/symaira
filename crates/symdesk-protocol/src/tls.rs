@@ -44,6 +44,10 @@ pub(crate) fn acceptor(cert_path: &str, key_path: &str) -> Result<TlsAcceptor, S
     }
     let key = PrivateKeyDer::from_pem_slice(&key_bytes)
         .map_err(|_| "tls: failed to find any PEM data in key input".to_owned())?;
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
+    // The release build stays on pure-Rust ring until a provider decision lands
+    // (danieljustus/symaira#1501); allow only this call.
+    #[allow(deprecated)]
     let mut config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|error| format!("tls: {error}"))?

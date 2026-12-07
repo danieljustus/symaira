@@ -119,6 +119,10 @@ fn server_config() -> Arc<rustls::ServerConfig> {
         .map(|c| c.unwrap())
         .collect();
     let key = PrivateKeyDer::from_pem_file(dir.join("server.key")).unwrap();
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
+    // The release build stays on pure-Rust ring until a provider decision lands
+    // (danieljustus/symaira#1501); allow only this call.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     Arc::new(
         rustls::ServerConfig::builder_with_provider(provider)

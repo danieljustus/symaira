@@ -1703,6 +1703,10 @@ mod tls {
         roots
             .add(CertificateDer::from(material.cert_der.clone()))
             .expect("trust the minted certificate");
+        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
+        // The release build stays on pure-Rust ring until a provider decision lands
+        // (danieljustus/symaira#1501); allow only this call.
+        #[allow(deprecated)]
         let provider = Arc::new(ring::default_provider());
         let builder = match version {
             "1.2" => ClientConfig::builder_with_provider(provider)
