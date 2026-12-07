@@ -153,7 +153,7 @@ pub(crate) fn install_target_inner_locked(
         name,
     )?;
     let changes = executable_changes(source, options.allow_executable)?;
-    let mut result = InstallResult {
+    let result = InstallResult {
         action: if options.dry_run {
             "planned"
         } else {
@@ -185,9 +185,12 @@ pub(crate) fn install_target_inner_locked(
     // A skills root linked into the render directory makes the destination
     // the render tree itself: there is no separate link to publish.
     let aliased = mode == "symlink" && destination_is_source(&destination, source)?;
+    let written_mode = if aliased { "copy" } else { mode };
     if !(aliased || mode == "symlink" && symlink_points_to(&destination, source)?) {
         check_destination(&destination, target, name, options.force)?;
     }
+    let mut result = result;
+    result.mode = written_mode.to_owned();
     let mut adoption_guard = AdoptionGuard::empty(destination.clone());
     if destination_exists && options.force && !aliased && is_unmanaged(&destination, target, name)?
     {
@@ -224,7 +227,7 @@ pub(crate) fn install_target_inner_locked(
         name,
         source,
         source_hash,
-        mode,
+        written_mode,
         options.allow_executable,
         previous,
     )?;
@@ -252,6 +255,12 @@ pub(crate) fn install_target_inner_locked(
             )?;
         } else if mode == "symlink" {
             install_symlink(source, &destination, &marker_bytes, options.fault)?;
+            if !is_symlink(&destination) {
+                return Err(SkillError(format!(
+                    "expected symlink at {} after symlink install",
+                    destination.display()
+                )));
+            }
         } else {
             install_copy_tree(source, &destination, &marker_bytes, options)?;
         }

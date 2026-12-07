@@ -160,6 +160,7 @@ fn install_rendered_inner(
         // unmanaged collision must not refresh or replace the cache tree.
         preflight_destination(&rendered.target, &rendered.name, options)?;
         let home = effective_home(&options.home_dir)?;
+        let cache = home.join(".local/share/symskills/rendered");
         // Go links at `<RenderDir>/<target>/<name>`; only a caller that has no
         // render root (a direct install without the runner) falls back to the
         // per-user cache.
@@ -169,9 +170,17 @@ fn install_rendered_inner(
             render_dir.join(&rendered.target).join(&rendered.name)
         } else {
             // A direct install with no render root keeps the per-user cache.
-            let cache = home.join(".local/share/symskills/rendered");
             cache_path(&cache, rendered, options)?
         };
+        let legacy_doubled = (super::destination::scope_name(options) == "user")
+            .then(|| {
+                cache
+                    .join(&rendered.target)
+                    .join("user")
+                    .join("user")
+                    .join(&rendered.name)
+            })
+            .filter(|path| path != &stable);
         let _locks =
             install_locks_for(&rendered.target, &rendered.name, options, &[stable.clone()])?;
         // Keep the previous cache tree until destination and base publication
@@ -197,6 +206,9 @@ fn install_rendered_inner(
                 if let Some(backup) = cache_backup {
                     remove_tree(&backup)?;
                 }
+                if let Some(legacy) = legacy_doubled {
+                    cleanup_superseded_legacy_render(&legacy, &rendered.target, &rendered.name);
+                }
                 Ok(result)
             }
             Err(error) => {
@@ -215,4 +227,22 @@ fn install_rendered_inner(
         &materialized.source_hash,
         options,
     )
+}
+
+fn cleanup_superseded_legacy_render(legacy: &Path, target: &str, name: &str) {
+    let Ok(Some(metadata)) = super::destination::entry_metadata(legacy) else {
+        return;
+    };
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return;
+    }
+    if !super::destination::is_unmanaged(legacy, target, name).unwrap_or(true) {
+        let _ = remove_tree(legacy);
+        if let Some(user_inner) = legacy.parent() {
+            let _ = std::fs::remove_dir(user_inner);
+            if let Some(user_outer) = user_inner.parent() {
+                let _ = std::fs::remove_dir(user_outer);
+            }
+        }
+    }
 }

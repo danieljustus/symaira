@@ -77,12 +77,16 @@ pub(super) fn resolve_target_scope(
 /// when neither `SYMSKILLS_*` variables nor config files customise the run;
 /// every other run reports Go's bytes exactly.
 pub(super) fn render_extension(env: &Env, target: Option<&str>) -> Option<PathBuf> {
-    let target = target?;
     if env.customised {
         return None;
     }
     let rendered = super::skills_data_root().join("rendered");
-    (target == "opencode" || rendered.join(target).is_dir()).then_some(rendered)
+    match target {
+        Some(target) => {
+            (target == "opencode" || rendered.join(target).is_dir()).then_some(rendered)
+        }
+        None => rendered.is_dir().then_some(rendered),
+    }
 }
 
 /// Go's `os.UserHomeDir` error text for the scan.

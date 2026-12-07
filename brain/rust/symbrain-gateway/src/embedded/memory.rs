@@ -747,7 +747,9 @@ mod tests {
         let payload = serde_json::to_value(resp).expect("serialize response");
         let live_tools = payload["result"]["tools"].as_array().expect("tools array");
         assert!(
-            live_tools.iter().any(|entry| entry["name"] == "memory_search"),
+            live_tools
+                .iter()
+                .any(|entry| entry["name"] == "memory_search"),
             "tools/list should expose memory_search"
         );
 

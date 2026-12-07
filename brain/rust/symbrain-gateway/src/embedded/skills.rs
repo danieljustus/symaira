@@ -27,7 +27,7 @@ pub(crate) fn dispatch(name: &str, value: &Value) -> Result<String, GatewayError
     }
 }
 
-pub(super) fn resolve_skills_dirs() -> (PathBuf, PathBuf, PathBuf) {
+pub(super) fn resolve_skills_dirs() -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     // Same data root as `symbrain skills` (legacy `symskills` fallback, #1017).
     let home = symbrain_core::xdg::home_dir().unwrap_or_else(|| PathBuf::from("."));
     let data_root = symbrain_skills::runner::skills_data_root()
@@ -36,8 +36,10 @@ pub(super) fn resolve_skills_dirs() -> (PathBuf, PathBuf, PathBuf) {
         .map_or_else(|| data_root.join("library"), PathBuf::from);
     let base_dir = symbrain_core::env_alias::var_os("SYMBRAIN_SKILLS_BASE_DIR")
         .map_or_else(|| data_root.join("base"), PathBuf::from);
+    let render_dir = symbrain_core::env_alias::var_os("SYMBRAIN_SKILLS_RENDER_DIR")
+        .map_or_else(|| data_root.join("rendered"), PathBuf::from);
 
-    (library_dir, base_dir, home)
+    (library_dir, base_dir, render_dir, home)
 }
 
 #[derive(Debug, Serialize)]
@@ -56,7 +58,7 @@ struct ListResult {
 }
 
 fn list(_value: &Value) -> Result<String, GatewayError> {
-    let (library_dir, _, _) = resolve_skills_dirs();
+    let (library_dir, _, _, _) = resolve_skills_dirs();
     let mut skills = Vec::new();
     let mut category_counts = BTreeMap::new();
     let mut issues = Vec::new();
@@ -115,7 +117,7 @@ fn resolve_bundle_path(value: &Value) -> Result<PathBuf, GatewayError> {
         return Ok(path);
     }
     if let Some(name_str) = value.get("name").and_then(Value::as_str) {
-        let (library_dir, _, _) = resolve_skills_dirs();
+        let (library_dir, _, _, _) = resolve_skills_dirs();
         let path = library_dir.join(name_str);
         if !path.exists() {
             return Err(GatewayError::InvalidArguments(format!(
@@ -196,11 +198,15 @@ fn install_tool(value: &Value) -> Result<String, GatewayError> {
         .get("dry_run")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let mode = value
-        .get("mode")
-        .and_then(Value::as_str)
-        .unwrap_or("copy")
-        .to_string();
+    let mode = match value.get("mode").and_then(Value::as_str).map(str::trim) {
+        None | Some("" | "symlink") => "symlink".to_string(),
+        Some("copy") => "copy".to_string(),
+        Some(other) => {
+            return Err(GatewayError::InvalidArguments(format!(
+                "unknown mode {other:?} (known: symlink, copy)"
+            )));
+        }
+    };
 
     let bundle = load_bundle(&path)
         .map_err(|err| GatewayError::InvalidArguments(format!("load skill bundle: {err}")))?;
@@ -208,16 +214,12 @@ fn install_tool(value: &Value) -> Result<String, GatewayError> {
     let rendered = render_target(&bundle, target_name, &RenderMetadata::default())
         .map_err(|err| GatewayError::InvalidArguments(format!("render skill: {err}")))?;
 
-    let (_, base_dir, home_dir) = resolve_skills_dirs();
+    let (_, base_dir, render_dir, home_dir) = resolve_skills_dirs();
     let install_opts = InstallOptions {
         home_dir,
         project_dir: None,
         base_dir: Some(base_dir),
-        // No render root here: this gateway path renders in memory and installs
-        // directly, so it keeps the per-user cache as the symlink target rather
-        // than the runner's `RenderDir`. Parity for the runner is asserted in
-        // symbrain-skills' runner_env_tests.
-        render_dir: None,
+        render_dir: Some(render_dir),
         mode,
         allow_executable: false,
         force: false,

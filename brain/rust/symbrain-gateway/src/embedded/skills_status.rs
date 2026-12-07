@@ -25,7 +25,7 @@ pub(super) fn targets_status(value: &Value) -> Result<String, GatewayError> {
             })
         })
         .transpose()?;
-    let (_, _, home_dir) = super::resolve_skills_dirs();
+    let (_, _, _, home_dir) = super::resolve_skills_dirs();
     let mut targets = Vec::new();
 
     for harness in symbrain_harness::all() {

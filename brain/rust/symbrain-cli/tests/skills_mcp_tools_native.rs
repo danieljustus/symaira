@@ -161,3 +161,97 @@ fn all_skills_tools_are_listed_and_answer_natively() {
     let (again, _) = serve(&sandbox, &calls[..1]);
     assert_eq!(again[&2], replies[&2], "tool catalog must be deterministic");
 }
+
+#[test]
+fn mcp_install_defaults_to_symlink_clean_paths_and_consistent_status() {
+    let sandbox = Sandbox::new();
+    let source = sandbox.source("alpha", "# Alpha v1");
+    assert_eq!(
+        sandbox.skills(&["import", source.to_str().unwrap()]).code,
+        0
+    );
+
+    // Omitting `mode` on MCP `skills_install` must default to symlink into `rendered/<target>/<name>`.
+    let (replies, stderr) = serve(
+        &sandbox,
+        &[(
+            "skills_install",
+            json!({"name": "alpha", "target": "hermes", "dry_run": false}),
+        )],
+    );
+    assert!(stderr.is_empty(), "stderr: {stderr}");
+    let install_reply = payload(&replies[&10]);
+    assert_eq!(install_reply["action"], "installed", "{install_reply}");
+    let installed_path = std::path::PathBuf::from(install_reply["path"].as_str().unwrap());
+    assert!(
+        std::fs::symlink_metadata(&installed_path)
+            .expect("installed meta")
+            .file_type()
+            .is_symlink(),
+        "MCP skills_install without mode must create a symlink"
+    );
+    let link_target = std::fs::read_link(&installed_path).expect("read_link");
+    assert!(
+        link_target.ends_with("rendered/hermes/alpha")
+            && !link_target.to_string_lossy().contains("user/user"),
+        "unexpected link target: {}",
+        link_target.display()
+    );
+
+    // CLI `--mode symlink` across non-aliased targets must produce real symlinks.
+    let cli_install = sandbox.skills(&[
+        "install",
+        "--target",
+        "claude,codex,opencode,antigravity",
+        "--mode",
+        "symlink",
+        "alpha",
+    ]);
+    assert_eq!(cli_install.code, 0, "{}", cli_install.err);
+    for expected in [
+        sandbox.path("home/.claude/skills/alpha"),
+        sandbox.path("home/.agents/skills/alpha"),
+        sandbox.path("home/.config/opencode/skills/alpha"),
+        sandbox.path("home/.gemini/config/skills/alpha"),
+    ] {
+        assert!(
+            std::fs::symlink_metadata(&expected)
+                .unwrap_or_else(|_| panic!("missing {}", expected.display()))
+                .file_type()
+                .is_symlink(),
+            "{} must be a symlink",
+            expected.display()
+        );
+    }
+
+    // Update library skill and reinstall hermes via MCP; unscoped and --target hermes must agree.
+    std::fs::write(
+        sandbox.path("data/symbrain/skills/library/alpha/SKILL.md"),
+        "---\nname: alpha\ndescription: demo alpha skill\n---\n# Alpha v2\n",
+    )
+    .unwrap();
+    let _ = serve(
+        &sandbox,
+        &[(
+            "skills_install",
+            json!({"name": "alpha", "target": "hermes", "dry_run": false}),
+        )],
+    );
+
+    let unscoped = sandbox.skills(&["status", "--scope", "user", "--json"]);
+    assert_eq!(unscoped.code, 0, "{}", unscoped.err);
+    let scoped = sandbox.skills(&["status", "--scope", "user", "--target", "hermes", "--json"]);
+    assert_eq!(scoped.code, 0, "{}", scoped.err);
+
+    let unscoped_hermes = unscoped.json()["installs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["target"] == "hermes" && row["name"] == "alpha")
+        .expect("hermes row in unscoped status")
+        .clone();
+    let scoped_hermes = scoped.json()["installs"][0].clone();
+    assert_eq!(unscoped_hermes, scoped_hermes);
+    assert_eq!(unscoped_hermes["status"], "in-sync");
+    assert_eq!(unscoped_hermes["render_status"], "in-sync");
+}

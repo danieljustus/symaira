@@ -17,9 +17,29 @@ use crate::model::SkillError;
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 const LOCK_POLL: Duration = Duration::from_millis(10);
 
+struct HeldLock {
+    parent_dir: cap_std::fs::Dir,
+    lock_name: String,
+    #[expect(dead_code, reason = "holds OS flock open until Drop")]
+    file: File,
+    exclusive: bool,
+    cleanup_on_drop: bool,
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        if self.exclusive && self.cleanup_on_drop {
+            // Unlink while the exclusive flock is still held on `self.file`,
+            // before `self.file` is dropped and releases the lock.
+            let _ = self.parent_dir.remove_file(&self.lock_name);
+        }
+    }
+}
+
 /// An ordered set of advisory locks held for the duration of one operation.
 pub(crate) struct InstallLocks {
-    _files: Vec<File>,
+    #[expect(dead_code, reason = "holds ordered locks open until Drop")]
+    locks: Vec<HeldLock>,
 }
 
 /// Locks all paths exclusively in lexical order, preventing transaction and
@@ -45,16 +65,75 @@ fn acquire_with_timeout(
     paths.sort();
     paths.dedup();
     let deadline = Instant::now() + timeout;
-    let mut files = Vec::with_capacity(paths.len());
+    let mut locks = Vec::with_capacity(paths.len());
     for path in paths {
         let lock_name = lock_name(&path);
-        let Some(file) = open_lock_file(&path, &lock_name, existing_only, deadline)? else {
+        let Some(held) = acquire_one_lock(&path, &lock_name, shared, existing_only, deadline)?
+        else {
             continue;
         };
-        lock_file(&file, &path, shared, deadline)?;
-        files.push(file);
+        locks.push(held);
     }
-    Ok(InstallLocks { _files: files })
+    for lock in &mut locks {
+        lock.cleanup_on_drop = lock.exclusive;
+    }
+    Ok(InstallLocks { locks })
+}
+
+#[cfg(unix)]
+fn same_inode(parent_dir: &cap_std::fs::Dir, lock_name: &str, file: &File) -> bool {
+    use cap_fs_ext::MetadataExt as CapMetadataExt;
+    use std::os::unix::fs::MetadataExt as StdMetadataExt;
+    let Ok(fd_meta) = file.metadata() else {
+        return false;
+    };
+    let Ok(path_meta) = parent_dir.symlink_metadata(Path::new(lock_name)) else {
+        return false;
+    };
+    path_meta.is_file()
+        && CapMetadataExt::dev(&path_meta) == StdMetadataExt::dev(&fd_meta)
+        && CapMetadataExt::ino(&path_meta) == StdMetadataExt::ino(&fd_meta)
+}
+
+#[cfg(not(unix))]
+fn same_inode(parent_dir: &cap_std::fs::Dir, lock_name: &str, _file: &File) -> bool {
+    parent_dir
+        .symlink_metadata(Path::new(lock_name))
+        .is_ok_and(|meta| meta.is_file())
+}
+
+fn acquire_one_lock(
+    path: &Path,
+    lock_name: &str,
+    shared: bool,
+    existing_only: bool,
+    deadline: Instant,
+) -> Result<Option<HeldLock>, SkillError> {
+    loop {
+        let Some((parent_dir, file)) = open_lock_file(path, lock_name, existing_only, deadline)?
+        else {
+            return Ok(None);
+        };
+        lock_file(&file, path, shared, deadline)?;
+        if existing_only || same_inode(&parent_dir, lock_name, &file) {
+            return Ok(Some(HeldLock {
+                parent_dir,
+                lock_name: lock_name.to_owned(),
+                file,
+                exclusive: !shared,
+                cleanup_on_drop: false,
+            }));
+        }
+        // Another holder unlinked or replaced this lock file before our flock landed.
+        drop(file);
+        if Instant::now() >= deadline {
+            return Err(SkillError(format!(
+                "timed out waiting for install lock {}",
+                path.display()
+            )));
+        }
+        thread::sleep(LOCK_POLL);
+    }
 }
 
 fn open_lock_file(
@@ -62,7 +141,7 @@ fn open_lock_file(
     lock_name: &str,
     existing_only: bool,
     deadline: Instant,
-) -> Result<Option<File>, SkillError> {
+) -> Result<Option<(cap_std::fs::Dir, File)>, SkillError> {
     let parent = path
         .parent()
         .ok_or_else(|| SkillError("lock path has no parent".to_owned()))?;
@@ -100,7 +179,7 @@ fn open_lock_file(
                         path.display()
                     )));
                 }
-                return Ok(Some(file.into_std()));
+                return Ok(Some((root, file.into_std())));
             }
             Err(error) if existing_only && error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(None);

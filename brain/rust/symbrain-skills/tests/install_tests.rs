@@ -248,3 +248,134 @@ fn marker_round_trip_keeps_unknown_fields() {
     let round_trip: serde_json::Value = serde_json::from_slice(&encoded).expect("encoded JSON");
     assert_eq!(round_trip["future"], serde_json::json!([1, 2, 3]));
 }
+
+fn has_lock_file(path: &std::path::Path) -> bool {
+    if let Ok(entries) = std::fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|s| s.starts_with(".symskills-lock-"))
+            {
+                return true;
+            }
+            if p.is_dir() && has_lock_file(&p) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn direct_symlink_install_uses_flat_render_path_cleans_legacy_user_user_and_locks() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = std::fs::canonicalize(dir.path()).expect("canonical tempdir");
+    let home = root.join("home");
+    let library = root.join("library");
+    let skill_src = library.join("demo");
+    std::fs::create_dir_all(&skill_src).expect("skill src");
+    std::fs::write(
+        skill_src.join("SKILL.md"),
+        "---\nname: demo\ndescription: demo\n---\nbody\n",
+    )
+    .expect("skill md");
+
+    // Seed an orphaned legacy doubled `rendered/hermes/user/user/demo` directory.
+    let legacy = home.join(".local/share/symskills/rendered/hermes/user/user/demo");
+    std::fs::create_dir_all(&legacy).expect("legacy dir");
+    std::fs::write(legacy.join("SKILL.md"), "old\n").expect("legacy skill");
+    std::fs::write(
+        legacy.join(".symskills.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "schema_version": 1,
+            "managed_by": "symskills",
+            "target": "hermes",
+            "name": "demo",
+            "rendered_at": legacy.to_string_lossy(),
+            "mode": "symlink",
+            "installed": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap(),
+    )
+    .expect("legacy marker");
+
+    let bundle = symbrain_skills::load_bundle(&skill_src).expect("bundle");
+    let rendered = symbrain_skills::render_target(
+        &bundle,
+        "hermes",
+        &symbrain_skills::RenderMetadata::default(),
+    )
+    .expect("render");
+    let opts = InstallOptions {
+        home_dir: home.clone(),
+        ..Default::default()
+    };
+    let result = symbrain_skills::install::install_rendered(&bundle, &rendered, &opts)
+        .expect("install rendered");
+    assert_eq!(result.mode, "symlink");
+    assert!(
+        std::fs::symlink_metadata(&result.path)
+            .expect("dest meta")
+            .file_type()
+            .is_symlink()
+    );
+    let expected_render = home.join(".local/share/symskills/rendered/hermes/demo");
+    assert_eq!(std::fs::read_link(&result.path).unwrap(), expected_render);
+    assert!(!legacy.exists(), "legacy user/user render must be removed");
+    assert!(
+        !home
+            .join(".local/share/symskills/rendered/hermes/user")
+            .exists(),
+        "empty user dirs and lock files must be pruned"
+    );
+
+    assert!(
+        !has_lock_file(&home),
+        "lock files should be removed after install"
+    );
+}
+
+#[test]
+fn aliased_skills_root_writes_truthful_copy_manifest_mode() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = std::fs::canonicalize(dir.path()).expect("canonical tempdir");
+    let home = root.join("home");
+    let library = root.join("library");
+    let skill_src = library.join("demo");
+    std::fs::create_dir_all(&skill_src).expect("skill src");
+    std::fs::write(
+        skill_src.join("SKILL.md"),
+        "---\nname: demo\ndescription: demo\n---\nbody\n",
+    )
+    .expect("skill md");
+
+    let render_dir = root.join("rendered");
+    std::fs::create_dir_all(render_dir.join("claude")).expect("render claude");
+    std::fs::create_dir_all(home.join(".claude")).expect("claude dir");
+    std::os::unix::fs::symlink(render_dir.join("claude"), home.join(".claude/skills"))
+        .expect("alias symlink");
+
+    let bundle = symbrain_skills::load_bundle(&skill_src).expect("bundle");
+    let rendered = symbrain_skills::render_target(
+        &bundle,
+        "claude",
+        &symbrain_skills::RenderMetadata::default(),
+    )
+    .expect("render");
+    let res = symbrain_skills::install::install_rendered(
+        &bundle,
+        &rendered,
+        &InstallOptions {
+            home_dir: home,
+            render_dir: Some(render_dir),
+            mode: "symlink".to_owned(),
+            ..Default::default()
+        },
+    )
+    .expect("aliased install");
+    assert_eq!(res.mode, "copy");
+    let marker: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(res.path.join(".symskills.json")).unwrap()).unwrap();
+    assert_eq!(marker["mode"], "copy");
+}

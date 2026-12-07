@@ -15,7 +15,7 @@ pub(crate) fn cache_path(
     options: &InstallOptions,
 ) -> Result<PathBuf, SkillError> {
     let scope = scope_name(options);
-    let identity = if scope == "project" {
+    if scope == "project" {
         let project = options
             .project_dir
             .as_deref()
@@ -23,13 +23,11 @@ pub(crate) fn cache_path(
         let absolute = std::path::absolute(project)
             .map_err(|error| SkillError(format!("resolve project cache identity: {error}")))?;
         let digest = Sha256::digest(absolute.to_string_lossy().as_bytes());
-        symbrain_core::hex::lower(digest)
-    } else {
-        "user".to_owned()
-    };
-    Ok(cache
-        .join(&rendered.target)
-        .join(scope)
-        .join(identity)
-        .join(&rendered.name))
+        return Ok(cache
+            .join(&rendered.target)
+            .join("project")
+            .join(symbrain_core::hex::lower(digest))
+            .join(&rendered.name));
+    }
+    Ok(cache.join(&rendered.target).join(&rendered.name))
 }
