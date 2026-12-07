@@ -22,7 +22,14 @@ pub use history::{HistoryBucket, HistoryModel, LocalHistory, scan_grok_history};
 mod model;
 mod parser;
 mod providers;
+mod reset_claim;
+#[cfg(test)]
+#[path = "reset_claim_tests.rs"]
+mod reset_claim_tests;
 mod retry_after;
+#[cfg(test)]
+#[path = "retry_after_report_tests.rs"]
+mod retry_after_report_tests;
 mod snapshot_extra;
 mod transport;
 
@@ -32,6 +39,9 @@ pub use providers::{
     Provider, ProviderSelection, ProviderSpec, UsageError, all_providers, is_secret_reference,
     is_vault_uri, resolve_reference, resolve_reference_or_env, secretref_timeout,
     selected_providers, set_secretref_timeout,
+};
+pub use reset_claim::{
+    ClaimError, ClaimLogin, ClaimOutcome, ClaimPlan, claim_reset, claim_reset_with,
 };
 pub use retry_after::parse_retry_after;
 pub use snapshot_extra::{OrgBilling, ResetGrant, ResetGrantStatus};
@@ -54,6 +64,18 @@ pub struct Service {
     opencode_history_selected: bool,
     claude_history_selected: bool,
     codex_history_selected: bool,
+    /// Report switches outside provider selection (#1432, #1434). Off by
+    /// default so every recorded report keeps its bytes; the CLI opts in.
+    options: ReportOptions,
+}
+
+/// Additive report switches; both keep the default report byte-identical.
+#[derive(Debug, Clone, Copy, Default)]
+struct ReportOptions {
+    /// Emit `retry_after_seconds` on rate-limited rows (#1432).
+    retry_after: bool,
+    /// Report each discovered local login as its own row (#1434).
+    all_accounts: bool,
 }
 
 impl Service {
@@ -71,6 +93,7 @@ impl Service {
             transport: Arc::new(go_request::GoClient(Arc::new(UreqTransport::default()))),
             provider_timeout: DEFAULT_PROVIDER_TIMEOUT,
             max_concurrency: MAX_CONCURRENT_PROVIDERS,
+            options: ReportOptions::default(),
         }
     }
     #[must_use]
@@ -83,7 +106,23 @@ impl Service {
             transport: Arc::new(go_request::GoClient(transport)),
             provider_timeout: DEFAULT_PROVIDER_TIMEOUT,
             max_concurrency: MAX_CONCURRENT_PROVIDERS,
+            options: ReportOptions::default(),
         }
+    }
+    /// Emits the parsed `Retry-After` as a machine field next to the unchanged
+    /// message (#1432). Recorded reports never enable it.
+    #[must_use]
+    pub const fn with_retry_after_field(mut self) -> Self {
+        self.options.retry_after = true;
+        self
+    }
+    /// Reports every discovered local login as its own row (#1434). Off by
+    /// default; the single-row report stays the contract.
+    #[must_use]
+    pub fn with_all_accounts(mut self) -> Self {
+        self.options.all_accounts = true;
+        self.providers = expand_local_logins(std::mem::take(&mut self.providers));
+        self
     }
     #[must_use]
     pub const fn with_provider_timeout(mut self, timeout: Duration) -> Self {
@@ -138,6 +177,7 @@ impl Service {
     /// provider batches. Existing per-provider timeouts remain independently
     /// enforced when they expire first.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one bounded batch loop; splitting it hides the cancel ordering.
     pub fn report_with_cancel_until(
         &self,
         cancelled: impl Fn() -> bool,
@@ -229,6 +269,10 @@ impl Service {
                             match result {
                                 Ok(snapshot) => report.providers[index].snapshot = Some(snapshot),
                                 Err(error) => {
+                                    if self.options.retry_after {
+                                        report.providers[index].retry_after_seconds =
+                                            error.retry_after_seconds();
+                                    }
                                     report.providers[index].error = Some(error.to_string());
                                 }
                             }
@@ -244,6 +288,19 @@ impl Service {
         }
         report
     }
+}
+
+fn expand_local_logins(providers: Vec<Provider>) -> Vec<Provider> {
+    let mut expanded = Vec::with_capacity(providers.len());
+    for provider in providers {
+        let variants = providers::local_login_providers(&provider);
+        if variants.is_empty() {
+            expanded.push(provider);
+        } else {
+            expanded.extend(variants);
+        }
+    }
+    expanded
 }
 
 fn mark_unstarted_cancelled(

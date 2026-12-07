@@ -8,6 +8,12 @@ mod grants;
 #[path = "parser_claude_grants_tests.rs"]
 mod grants_tests;
 
+/// Reset-grant block of a Claude usage document, for the claim flow: the claim
+/// reads the grants check on its own, without requiring usage meters (#1431).
+pub(crate) fn reset_grants(document: &Value) -> Option<crate::ResetGrantStatus> {
+    grants::parse_reset_grants(document.get("cedar_ember"))
+}
+
 pub(super) fn parse_claude(v: &Value, s: &mut UsageSnapshot) {
     s.reset_grants = grants::parse_reset_grants(v.get("cedar_ember"));
     if let Some(v) = number(obj(v, "total_cost_usd")) {

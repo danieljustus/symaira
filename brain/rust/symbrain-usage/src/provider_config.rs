@@ -62,6 +62,7 @@ include!("provider_config/keychain.rs");
 include!("provider_config/registry.rs");
 include!("provider_config/account_scan.rs");
 include!("provider_config/accounts.rs");
+include!("provider_config/multi_account.rs");
 include!("provider_config/other_accounts.rs");
 include!("provider_config/opencode_api.rs");
 include!("provider_config/opencode_history.rs");
@@ -79,6 +80,10 @@ mod claude_plan_tests;
 #[cfg(test)]
 #[path = "provider_config/account_scan_tests.rs"]
 mod account_scan_tests;
+
+#[cfg(test)]
+#[path = "multi_account_tests.rs"]
+mod multi_account_tests;
 
 #[cfg(test)]
 #[path = "kimi_expiry_tests.rs"]

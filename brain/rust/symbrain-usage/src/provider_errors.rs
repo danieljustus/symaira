@@ -25,6 +25,9 @@ pub enum UsageError {
     Chain {
         provider: String,
         failures: Vec<String>,
+        /// The provider-requested wait of the failure that carried one; kept
+        /// structured so a chained attempt does not lose it (#1432).
+        retry_after_seconds: Option<u64>,
     },
     NotRunning,
     Exact(String),
@@ -51,9 +54,30 @@ impl UsageError {
         }
     }
     pub(crate) fn chain(provider: &str, errors: Vec<Self>) -> Self {
+        // A 429 anywhere in the chain is the wait the next attempt must obey;
+        // keep the longest so a later, shorter denial does not hide it.
+        let retry_after_seconds = errors.iter().filter_map(Self::retry_after_seconds).max();
         Self::Chain {
             provider: provider.into(),
             failures: errors.into_iter().map(|e| e.to_string()).collect(),
+            retry_after_seconds,
+        }
+    }
+    /// Seconds a provider asked to wait before the next request, when it
+    /// answered 429 with a parseable `Retry-After`. Machine-readable twin of the
+    /// `; retry in Ns` text in the message.
+    pub(crate) fn retry_after_seconds(&self) -> Option<u64> {
+        match self {
+            Self::Status {
+                status: 429,
+                retry_after: Some(value),
+                ..
+            } => retry_after_value(value),
+            Self::Chain {
+                retry_after_seconds: Some(seconds),
+                ..
+            } => Some(*seconds),
+            _ => None,
         }
     }
     pub(crate) fn not_running() -> Self {
@@ -187,6 +211,18 @@ pub(super) fn status_error(
         detail,
     }
 }
+/// Parsed `Retry-After` delta-seconds as a whole, non-negative second count.
+/// Go's integer conversion semantics are not reused here: the JSON field only
+/// carries a value a client can actually wait for.
+fn retry_after_value(value: &str) -> Option<u64> {
+    let seconds = crate::retry_after::parse_retry_after(value)?;
+    if !seconds.is_finite() || seconds < 0.0 || seconds >= 1e18 {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(seconds as u64)
+}
+
 fn redact(value: &str) -> String {
     if value.contains("token") || value.contains("secret") || value.contains("Bearer") {
         "redacted provider transport error".into()

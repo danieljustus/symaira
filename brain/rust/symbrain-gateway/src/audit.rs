@@ -242,6 +242,8 @@ mod tests {
             accounts: Vec::new(),
             snapshot: snapshot.then(UsageSnapshot::default),
             error: error.map(str::to_owned),
+            retry_after_seconds: None,
+            account_label: None,
         }
     }
 

@@ -42,6 +42,7 @@ use provider_fetch::fetch_one;
 
 #[path = "provider_config.rs"]
 pub(crate) mod provider_config;
+pub(crate) use provider_config::local_login_providers;
 pub use provider_config::{
     ProviderSelection, all_providers, is_secret_reference, is_vault_uri, resolve_reference,
     resolve_reference_or_env, secretref_timeout, selected_providers, set_secretref_timeout,
@@ -89,6 +90,9 @@ pub struct Provider {
     plan: Option<String>,
     /// Claude/Codex accounts, set only when attribution is ambiguous (#1000).
     pub(crate) accounts: Vec<crate::AccountRef>,
+    /// Non-secret login label when this provider is one row of an all-accounts
+    /// report (#1434); absent on the default single row.
+    pub(crate) account_label: Option<String>,
 }
 
 impl std::fmt::Debug for Provider {
@@ -137,6 +141,7 @@ impl Provider {
             kimi_api_failure: None,
             plan: None,
             accounts: Vec::new(),
+            account_label: None,
         }
     }
 

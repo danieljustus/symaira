@@ -6,74 +6,13 @@ use symbrain_core::exit;
 use symbrain_core::output::{self, OutputFormat};
 use symbrain_usage::{ProviderSelection, Report, Service, UsageMeter};
 
+mod args;
+mod claim;
 mod details;
 
-const HELP: &str = "symbrain usage — AI subscription/token usage per provider\n\nUsage:\n  symbrain usage [--providers ID,ID]\n\n--providers selects only those providers before credential discovery.\nDefault IDs: claude,codex,copilot,cursor,kimi,moonshot,nous,opencode,openrouter,antigravity.\nOpt-in IDs: zai (ZAI_API_KEY), devin (DEVIN_API_KEY, Codeium-compatible),\ngrok (GROK_ACCESS_TOKEN or GROK_HOME/auth.json), ollama (local signing key only).\n\nThe global --output table|json flag (or --json) selects the output format.\n\nProviders: Claude, Codex, Copilot, Cursor, Kimi, Moonshot, Nous Portal,\nOpenCode, OpenRouter, Antigravity. Credential resolution: an explicit env\nvar per provider, whose value may be a symvault://<path> URI resolved\nthrough the secret store; providers with a native CLI credential file\nfall back to it read-only when the env var is unset. See each provider's\ndoc comment in internal/usage for the macOS-Keychain / local-database\nstrategies not ported from the Swift original.\n";
+const HELP: &str = "symbrain usage — AI subscription/token usage per provider\n\nUsage:\n  symbrain usage [--providers ID,ID] [--accounts one|all]\n  symbrain usage claim-reset <provider> <grant-id> [--confirm]\n\n--providers selects only those providers before credential discovery.\nDefault IDs: claude,codex,copilot,cursor,kimi,moonshot,nous,opencode,openrouter,antigravity.\nOpt-in IDs: zai (ZAI_API_KEY), devin (DEVIN_API_KEY, Codeium-compatible),\ngrok (GROK_ACCESS_TOKEN or GROK_HOME/auth.json), ollama (local signing key only).\n\n--accounts all reports every local login of a provider as its own row (Claude\ntoday): each row is read with its own credential and named by its non-secret\nlabel. The default, --accounts one, keeps one row per provider.\n\nclaim-reset reads the reset-grant block of the login this report reads and\nprints what the grant would clear, sending nothing. With --confirm it spends\nthe grant (Claude only; this is irreversible and rate limited).\n\nThe global --output table|json flag (or --json) selects the output format.\n\nProviders: Claude, Codex, Copilot, Cursor, Kimi, Moonshot, Nous Portal,\nOpenCode, OpenRouter, Antigravity. Credential resolution: an explicit env\nvar per provider, whose value may be a symvault://<path> URI resolved\nthrough the secret store; providers with a native CLI credential file\nfall back to it read-only when the env var is unset. See each provider's\ndoc comment in internal/usage for the macOS-Keychain / local-database\nstrategies not ported from the Swift original.\n";
 
-/// A Usage invocation classified before any credential admission or reads.
-pub(crate) enum Invocation {
-    Report(ProviderSelection),
-    SelectionError(String),
-    MissingProviders,
-    Help,
-    BadSyntax(Vec<u8>),
-    UndefinedFlag(Vec<u8>),
-    Unexpected(OsString),
-}
-
-pub(crate) fn classify(args: &[OsString]) -> Invocation {
-    let args = crate::normalize_flags(args);
-    let selection = ProviderSelection::default();
-    let mut selector = None;
-    let mut index = 0;
-    while let Some(arg) = args.get(index) {
-        let bytes = arg.as_encoded_bytes();
-        if bytes == b"--" {
-            return args.get(index + 1).map_or_else(
-                || selected_invocation(selector, selection),
-                |arg| Invocation::Unexpected(arg.clone()),
-            );
-        }
-        if bytes.len() < 2 || !bytes.starts_with(b"-") {
-            return Invocation::Unexpected(arg.clone());
-        }
-        let name = &bytes[if bytes[1] == b'-' { 2 } else { 1 }..];
-        if name.is_empty() || matches!(name[0], b'-' | b'=') {
-            return Invocation::BadSyntax(bytes.to_vec());
-        }
-        let mut parts = name.splitn(2, |byte| *byte == b'=');
-        let name = parts.next().unwrap_or_default();
-        if matches!(name, b"h" | b"help") {
-            return Invocation::Help;
-        }
-        if name != b"providers" {
-            return Invocation::UndefinedFlag(name.to_vec());
-        }
-        let value = if let Some(value) = parts.next() {
-            value
-        } else {
-            index += 1;
-            let Some(value) = args.get(index) else {
-                return Invocation::MissingProviders;
-            };
-            value.as_encoded_bytes()
-        };
-        selector = Some(String::from_utf8_lossy(value).into_owned());
-        index += 1;
-    }
-    // Match FlagSet: the final repeated flag wins, then validate all IDs.
-    selected_invocation(selector, selection)
-}
-
-fn selected_invocation(selector: Option<String>, default: ProviderSelection) -> Invocation {
-    match selector {
-        None => Invocation::Report(default),
-        Some(value) => match ProviderSelection::parse(&value) {
-            Ok(selection) => Invocation::Report(selection),
-            Err(error) => Invocation::SelectionError(error),
-        },
-    }
-}
+const CLAIM_USAGE: &str = "usage: symbrain usage claim-reset <provider> <grant-id> [--confirm]";
 
 // Free-function entry point keeps `lib.rs` byte-identical to the inherited
 // global-output owner pinned by the Skills argv oracle (novel.py).
@@ -86,7 +25,11 @@ pub fn run(
     classify(args).run(stdout, stderr, format)
 }
 
-impl Invocation {
+pub(crate) fn classify(args: &[OsString]) -> args::Invocation {
+    args::classify(args)
+}
+
+impl args::Invocation {
     pub(crate) fn run(
         self,
         stdout: &mut dyn Write,
@@ -94,13 +37,35 @@ impl Invocation {
         format: OutputFormat,
     ) -> u8 {
         match self {
-            Self::Report(selection) => run_report(&selection, stdout, stderr, format),
+            Self::Report {
+                selection,
+                all_accounts,
+            } => run_report(&selection, all_accounts, stdout, stderr, format),
+            Self::Claim {
+                provider,
+                grant_id,
+                confirm,
+            } => run_claim(&provider, &grant_id, confirm, stdout, stderr, format),
+            Self::ClaimHelp => {
+                let _ = writeln!(stderr, "{CLAIM_USAGE}");
+                let _ = stderr.write_all(HELP.as_bytes());
+                exit::USAGE
+            }
+            Self::ClaimUsage => {
+                let _ = writeln!(stderr, "{CLAIM_USAGE}");
+                exit::USAGE
+            }
             Self::SelectionError(error) => {
                 let _ = writeln!(stderr, "symbrain usage: {error}");
                 exit::USAGE
             }
             Self::MissingProviders => {
                 flag_error(stderr, b"flag needs an argument: -", b"providers")
+            }
+            Self::MissingAccounts => flag_error(stderr, b"flag needs an argument: -", b"accounts"),
+            Self::BadAccounts => {
+                let _ = writeln!(stderr, "symbrain usage: --accounts must be one or all");
+                exit::USAGE
             }
             Self::Help => {
                 let _ = stderr.write_all(HELP.as_bytes());
@@ -124,11 +89,16 @@ impl Invocation {
 
 fn run_report(
     selection: &ProviderSelection,
+    all_accounts: bool,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
     format: OutputFormat,
 ) -> u8 {
-    let report = Service::with_selection(selection).report();
+    let mut service = Service::with_selection(selection).with_retry_after_field();
+    if all_accounts {
+        service = service.with_all_accounts();
+    }
+    let report = service.report();
     let result = output::render(stdout, format, &report, |writer| {
         render_report_table(writer, &report)
     });
@@ -137,6 +107,23 @@ fn run_report(
         return exit::GENERIC;
     }
     exit::OK
+}
+
+fn run_claim(
+    provider: &str,
+    grant_id: &str,
+    confirm: bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    format: OutputFormat,
+) -> u8 {
+    match symbrain_usage::claim_reset(provider, grant_id, confirm) {
+        Ok(outcome) => claim::render(stdout, stderr, format, &outcome),
+        Err(error) => {
+            let _ = writeln!(stderr, "symbrain usage: {error}");
+            exit::GENERIC
+        }
+    }
 }
 
 fn flag_error(stderr: &mut dyn Write, prefix: &[u8], value: &[u8]) -> u8 {
@@ -150,6 +137,9 @@ fn flag_error(stderr: &mut dyn Write, prefix: &[u8], value: &[u8]) -> u8 {
 fn render_report_table(writer: &mut dyn Write, report: &Report) -> std::io::Result<()> {
     for provider in &report.providers {
         write!(writer, "{}\t{}\t", provider.id, provider.display_name)?;
+        if let Some(label) = &provider.account_label {
+            write!(writer, "account={label}\t")?;
+        }
         if !provider.configured {
             writeln!(writer, "not configured\t{}", provider.auth_status.detail)?;
         } else if let Some(error) = &provider.error {
@@ -257,6 +247,8 @@ mod tests {
                 history: None,
                 accounts: Vec::new(),
                 error: None,
+                retry_after_seconds: None,
+                account_label: None,
             }],
         };
         let mut out = Vec::new();
@@ -264,6 +256,62 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).expect("utf8"),
             "x\tX\tok\tsource=api\n  quota\t1/2\t%\n"
+        );
+    }
+
+    #[test]
+    fn an_account_label_prefixes_the_row_without_touching_the_default() {
+        let row = |label: Option<&str>| symbrain_usage::ProviderUsage {
+            id: "x".into(),
+            display_name: "X".into(),
+            configured: false,
+            auth_status: symbrain_usage::AuthStatus {
+                detail: "none".into(),
+                ..symbrain_usage::AuthStatus::default()
+            },
+            account_label: label.map(str::to_owned),
+            ..symbrain_usage::ProviderUsage::default()
+        };
+        let report = Report {
+            schema_version: 1,
+            providers: vec![row(None), row(Some("claude-aaaa"))],
+        };
+        let mut out = Vec::new();
+        render_report_table(&mut out, &report).expect("render");
+        assert_eq!(
+            String::from_utf8(out).expect("utf8"),
+            "x\tX\tnot configured\tnone\nx\tX\taccount=claude-aaaa\tnot configured\tnone\n"
+        );
+    }
+
+    #[test]
+    fn claim_usage_and_bad_accounts_are_usage_exit_codes() {
+        let args = |values: &[&str]| values.iter().map(OsString::from).collect::<Vec<_>>();
+        for incomplete in [vec!["claim-reset"], vec!["claim-reset", "claude"]] {
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+            let code =
+                classify(&args(&incomplete)).run(&mut stdout, &mut stderr, OutputFormat::Table);
+            assert_eq!(code, exit::USAGE, "{incomplete:?}");
+            assert_eq!(stdout, [] as [u8; 0], "{incomplete:?}");
+            assert!(
+                String::from_utf8(stderr)
+                    .expect("utf8")
+                    .starts_with("usage: symbrain usage claim-reset"),
+                "{incomplete:?}"
+            );
+        }
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        assert_eq!(
+            classify(&args(&["--accounts", "many"])).run(
+                &mut stdout,
+                &mut stderr,
+                OutputFormat::Json
+            ),
+            exit::USAGE
+        );
+        assert_eq!(
+            String::from_utf8(stderr).expect("utf8"),
+            "symbrain usage: --accounts must be one or all\n"
         );
     }
 }

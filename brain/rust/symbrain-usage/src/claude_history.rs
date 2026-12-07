@@ -283,14 +283,18 @@ pub(crate) fn collect_enabled(
                 },
                 std::path::PathBuf::from,
             );
+        let mut history_filled = false;
         for p in &mut report.providers {
-            if p.id == "claude" {
+            // Local history is one aggregate per machine, not per login: only
+            // the first Claude row carries it in an all-accounts report (#1434).
+            if p.id == "claude" && p.history.is_none() && !history_filled {
                 p.history = Some(scan_claude_history(
                     &home,
                     &chrono::Local::now(),
                     "local",
                     &cancel,
                 ));
+                history_filled = true;
             }
         }
     }

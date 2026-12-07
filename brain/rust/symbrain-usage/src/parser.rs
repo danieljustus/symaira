@@ -17,6 +17,13 @@ mod parser_quota;
 #[path = "parser_unit_tests.rs"]
 mod unit_tests;
 
+/// Reset-grant block of a raw Claude usage document (#1431): the claim reads
+/// the grants check alone, where a payload without meters is still valid.
+pub(crate) fn parse_reset_grant_block(body: &[u8]) -> Option<crate::ResetGrantStatus> {
+    let document: serde_json::Value = serde_json::from_slice(body).ok()?;
+    parser_claude::reset_grants(&document)
+}
+
 pub(crate) fn parse_snapshot(
     id: &str,
     source: &str,

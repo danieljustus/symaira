@@ -41,6 +41,16 @@ pub struct ProviderUsage {
     pub snapshot: Option<UsageSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Seconds a rate-limited provider asked to wait, when it answered 429 with
+    /// a parseable `Retry-After` header (#1432). The machine-readable twin of
+    /// the text already carried in `error`; only populated when the caller
+    /// enables it, so recorded reports stay byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_seconds: Option<u64>,
+    /// Non-secret login label when the report holds one row per local account
+    /// (#1434). Absent in every single-row report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
     /// Local accounts behind this row; emitted only when more than one login
     /// exists or the credential in use cannot be tied to one (#1000).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -63,6 +73,8 @@ impl ProviderUsage {
             history: None,
             snapshot: None,
             error: resolution_failed.then(|| provider.auth_status.detail.clone()),
+            retry_after_seconds: None,
+            account_label: provider.account_label.clone(),
             accounts: provider.accounts.clone(),
         }
     }

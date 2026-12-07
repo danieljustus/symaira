@@ -565,7 +565,7 @@ Implemented today:
 | `symbrain config path \| get \| set` | Inspect the global configuration path and read or update configuration values |
 | `symbrain harness list [--project DIR]` | Inspect every known harness, its global/project config state, and registered MCP servers with transport detail (`--output table\|json`); Hermes is listed read-only from `$HERMES_HOME` (`config.yaml` and every profile config) |
 | `symbrain harness health [--harness NAME] [--project DIR]` | Probe the MCP `initialize` handshake of every registered server (stdio servers only; concurrent, bounded per server) |
-| `symbrain usage` | AI subscription/token usage per provider |
+| `symbrain usage [--providers ID,ID] [--accounts one\|all]` | AI subscription/token usage per provider; `--accounts all` reports every local login of a provider as its own row, named by its non-secret label (default: one row per provider) |
 | `symbrain mcp --profile <name> \| --profile-file <path> [--vault-agent <name>]` | Run the MCP gateway over stdio: merges the vault/memory/skills catalog per the bound profile and routes `tools/call` to the right child. `--profile-file` loads the profile from an explicit TOML file (e.g. a room-local profile) instead of the profiles directory; the two flags are mutually exclusive. `serve` is a deprecated alias for this command (stderr-only notice; see below) |
 | `symbrain install --harness <name> --profile <name> [--project DIR] [--dry-run]` | Register symbrain as an MCP server in a harness's config |
 | `symbrain uninstall --harness <name> [--project DIR] [--dry-run]` | Remove symbrain's entry from a harness's config (only that entry) |
@@ -693,6 +693,13 @@ filtered:
   A reference that cannot be resolved is reported as `configured: true` with
   a credential-resolution error, not as an absent credential; no provider
   request is started for that failure.
+- **Reset grants stay a confirmed CLI action.** Claude's reset grants are
+  reported read-only (`reset_grants` in the snapshot). Spending one is
+  `symbrain usage claim-reset claude <grant-id>`: it prints what the grant
+  would clear and sends nothing; adding `--confirm` spends it with the login
+  the report reads. It is deliberately not a gateway tool, and a `429` with a
+  parseable `Retry-After` also carries the parsed wait as
+  `retry_after_seconds` next to the unchanged message.
 
 ### Migration from `recipes`
 
