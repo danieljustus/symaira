@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import SymairaTheme
 import SymDeskCore
 
@@ -114,6 +115,11 @@ struct DashboardView: View {
                         .topoProtected(hill: true)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        // POINTER-2: a card carries its action in a menu too.
+                        Button("Show in Documents") { onNavigate(.docs) }
+                    }
+                    .help("Show \(preset.label) in Documents")
                 }
             }
         }
@@ -135,12 +141,7 @@ struct DashboardView: View {
             } else {
                 ForEach(recentNotes) { note in
                     Button(action: {
-                        // Open the note itself, not an empty Vault view (issue #649).
-                        if let onOpenNote {
-                            onOpenNote(note)
-                        } else {
-                            onNavigate(.vault)
-                        }
+                        openNote(note)
                     }) {
                         HStack {
                             SymairaIconView(.document, size: 16)
@@ -156,6 +157,12 @@ struct DashboardView: View {
                         .topoProtected(hill: true)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        // POINTER-2: a card carries its actions in a menu too.
+                        Button("Open Note") { openNote(note) }
+                        Button("Reveal in Finder") { revealInFinder(note) }
+                    }
+                    .help("Open “\(note.title)”")
                 }
             }
         }
@@ -189,6 +196,27 @@ struct DashboardView: View {
     }
 
     // MARK: - Helpers
+
+    /// Opens the note itself, not an empty Vault view (issue #649).
+    private func openNote(_ note: Note) {
+        if let onOpenNote {
+            onOpenNote(note)
+        } else {
+            onNavigate(.vault)
+        }
+    }
+
+    private func revealInFinder(_ note: Note) {
+        let path: String
+        if note.path.hasPrefix("/") {
+            path = note.path
+        } else if let vaultPath = core.vaultPath {
+            path = (vaultPath as NSString).appendingPathComponent(note.path)
+        } else {
+            path = note.path
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
 
     private func shortDate(_ raw: String) -> String {
         let f = ISO8601DateFormatter()

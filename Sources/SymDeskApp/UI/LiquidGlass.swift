@@ -42,3 +42,31 @@ extension View {
         modifier(SymDeskLiquidGlass(cornerRadius: cornerRadius, prominence: prominence))
     }
 }
+
+/// Hover affordance for icon-only `.plain` buttons (POINTER-1).
+///
+/// The shared button styles bring their own hover, but a `.plain` wrapper opts
+/// out of them, which left icon buttons that only changed on press (issue
+/// #1399). The circle is a quiet `raised` fill, never a tint: state stays with
+/// the icon and its `.help`.
+struct SymDeskIconHover: ViewModifier {
+    @State private var isHovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(4)
+            .background {
+                Circle()
+                    .fill(SymairaTokens.raised)
+                    .opacity(isHovering ? 1 : 0)
+            }
+            .onHover { isHovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+    }
+}
+
+extension View {
+    func symDeskIconHover() -> some View {
+        modifier(SymDeskIconHover())
+    }
+}

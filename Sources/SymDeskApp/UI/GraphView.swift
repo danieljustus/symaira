@@ -5,6 +5,9 @@ import SymDeskCore
 struct GraphView: View {
     @EnvironmentObject var core: DeskCore
     @State private var graphData: GraphData?
+    /// Why the graph could not be loaded. Previously only printed, which left
+    /// the panel showing a spinner forever (STATE-3, issue #1399).
+    @State private var loadError: String?
     @State private var nodePositions: [String: CGPoint] = [:]
     @RetainedState("graph.filterText") private var filterText = ""
     @State private var canvasSize = CGSize.zero
@@ -74,32 +77,78 @@ struct GraphView: View {
 
             GeometryReader { geo in
                 if let data = filteredData {
-                    graphCanvas(data: data, size: geo.size)
-                        .onAppear {
-                            canvasSize = geo.size
-                            refitGraph(data: data, size: geo.size)
-                        }
-                        .onChange(of: geo.size) { _, newSize in
-                            canvasSize = newSize
-                            // Recompute instead of clamping old coordinates. This
-                            // avoids stale bounds after a window resize.
-                            refitGraph(data: data, size: newSize)
-                        }
-                        .onChange(of: data) { _, newData in
-                            refitGraph(data: newData, size: canvasSize)
-                        }
+                    if data.nodes.isEmpty {
+                        emptyState
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        graphCanvas(data: data, size: geo.size)
+                            .onAppear {
+                                canvasSize = geo.size
+                                refitGraph(data: data, size: geo.size)
+                            }
+                            .onChange(of: geo.size) { _, newSize in
+                                canvasSize = newSize
+                                // Recompute instead of clamping old coordinates. This
+                                // avoids stale bounds after a window resize.
+                                refitGraph(data: data, size: newSize)
+                            }
+                            .onChange(of: data) { _, newData in
+                                refitGraph(data: newData, size: canvasSize)
+                            }
+                    }
+                } else if let loadError {
+                    errorState(loadError)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     SymairaLoadingState("Loading graph…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
-        .task {
-            do {
-                graphData = try await core.getGraph()
-            } catch {
-                print("Graph error: \(error)")
+        .task { await load() }
+    }
+
+    /// Error state with the cause and the next step, where the canvas would
+    /// start (STATE-3, NN-5).
+    private func errorState(_ message: String) -> some View {
+        SymairaEmptyState(
+            icon: .warning,
+            title: "Graph Unavailable",
+            message: message
+        ) {
+            Button("Retry") {
+                Task { await load() }
             }
+            .symairaButtonStyle(.secondary)
+        }
+        .padding(SymairaSpacing.section)
+    }
+
+    /// The graph loaded but holds no nodes at all, or none match the filter.
+    private var emptyState: some View {
+        SymairaEmptyState(
+            icon: .network,
+            title: filterText.isEmpty ? "No Links Yet" : "Nothing Matches the Filter",
+            message: filterText.isEmpty
+                ? "Links between notes appear here once notes reference each other with [[wiki links]]."
+                : "Clear the filter to see the whole graph again."
+        ) {
+            if !filterText.isEmpty {
+                Button("Clear Filter") { filterText = "" }
+                    .symairaButtonStyle(.secondary)
+            }
+        }
+        .padding(SymairaSpacing.section)
+    }
+
+    private func load() async {
+        loadError = nil
+        do {
+            graphData = try await core.getGraph()
+        } catch {
+            graphData = nil
+            loadError = "The link graph could not be loaded: \(error.localizedDescription) "
+                + "Check that the vault is open and the core is running, then try again."
         }
     }
 

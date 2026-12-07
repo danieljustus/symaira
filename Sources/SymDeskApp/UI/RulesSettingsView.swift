@@ -15,6 +15,9 @@ struct RulesSettingsView: View {
     @State private var pendingDeleteRule: ClassificationRule?
     @State private var pendingDeleteMail: MailAccount?
     @State private var showingChangeVaultConfirmation = false
+    /// Disconnecting resets the vault configuration and quits, so it asks
+    /// first (NN-8, ACTION-3).
+    @State private var showingDisconnectConfirmation = false
     @State private var consumeFolderStatus: DeskCore.ConsumeFolderStatus?
     @State private var consumeFolderError: String?
     @State private var editingConsumeFolderPath = false
@@ -140,6 +143,17 @@ struct RulesSettingsView: View {
         } message: {
             Text("This clears the current vault association and returns you to setup. Your files are not deleted.")
         }
+        .confirmationDialog("Disconnect from the server?", isPresented: $showingDisconnectConfirmation, titleVisibility: .visible) {
+            Button("Disconnect and Quit", role: .destructive) {
+                VaultConfig.reset()
+                core.disconnectServer()
+                NSApplication.shared.terminate(nil)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Symaira forgets this server connection and its token, then quits so it can start "
+                + "again as a local vault. The documents on the server are not touched.")
+        }
     }
 
     private var header: some View {
@@ -173,9 +187,7 @@ struct RulesSettingsView: View {
 	            Spacer()
 	            if core.isRemote {
 	                Button("Disconnect", role: .destructive) {
-	                    VaultConfig.reset()
-	                    core.disconnectServer()
-	                    NSApplication.shared.terminate(nil)
+	                    showingDisconnectConfirmation = true
 	                }
 	                .symairaButtonStyle(.secondary)
 	            } else if !core.isDemoMode {

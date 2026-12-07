@@ -55,6 +55,9 @@ struct DocumentGridView: View {
     @State private var contactName: ContactNameSelection?
     @State private var tagFilteredPaths: Set<String>? = nil
     @State private var loadError: String?
+    /// Document awaiting the Move to Trash confirmation (NN-8, ACTION-3). The
+    /// row-level delete lives in the context menu, so it asks before acting.
+    @State private var pendingTrashDocument: DocumentItem?
 
 
     private var selectedDocs: [DocumentItem] {
@@ -150,6 +153,25 @@ struct DocumentGridView: View {
         } message: {
             Text(batchSummary ?? "")
         }
+        .confirmationDialog(
+            "Move “\(pendingTrashDocument?.title ?? "")” to Trash?",
+            isPresented: Binding(
+                get: { pendingTrashDocument != nil },
+                set: { if !$0 { pendingTrashDocument = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Move to Trash", role: .destructive) {
+                if let doc = pendingTrashDocument {
+                    deleteDocument(doc: doc)
+                }
+                pendingTrashDocument = nil
+            }
+            Button("Cancel", role: .cancel) { pendingTrashDocument = nil }
+        } message: {
+            Text("The file moves to the macOS Trash and can be put back from there. "
+                + "The vault index is refreshed afterwards.")
+        }
     }
 
     // MARK: - Search Field
@@ -178,6 +200,7 @@ struct DocumentGridView: View {
                                 .foregroundStyle(SymairaTokens.ink3)
                         }
                         .buttonStyle(.plain)
+                        .symDeskIconHover()
                         .help("Clear tag filter")
                         .accessibilityLabel("Clear tag filter")
                     }
@@ -221,6 +244,7 @@ struct DocumentGridView: View {
                         .foregroundStyle(SymairaTokens.ink3)
                 }
                 .buttonStyle(.plain)
+                .symDeskIconHover()
                 .accessibilityLabel("Clear Search")
                 .help("Clear Search")
             }
@@ -234,6 +258,7 @@ struct DocumentGridView: View {
                             .foregroundStyle(SymairaTokens.ink3)
                     }
                     .buttonStyle(.plain)
+                    .symDeskIconHover()
                     .help("Clear selection")
                     .accessibilityLabel("Clear selection")
                 }
@@ -245,6 +270,7 @@ struct DocumentGridView: View {
                     .foregroundStyle(sortByASN ? SymairaTokens.ink : SymairaTokens.ink3)
             }
             .buttonStyle(.plain)
+            .symDeskIconHover()
             .help(sortByASN ? "Use default order" : "Sort by archive serial number")
         }
         .padding(.horizontal, 12)
@@ -486,7 +512,7 @@ struct DocumentGridView: View {
             }
         }
         Divider()
-        Button(role: .destructive, action: { deleteDocument(doc: doc) }) {
+        Button(role: .destructive, action: { pendingTrashDocument = doc }) {
             Label { Text("Move to Trash") } icon: { Image(symairaIcon: .delete, size: 16) }
         }
     }
@@ -770,12 +796,17 @@ struct DocumentGridView: View {
     }
 
     private func deleteDocument(doc: DocumentItem) {
-        guard let url = DocumentPreviewResolver.noteURL(documentPath: doc.path, vaultPath: core.vaultPath) else { return }
+        guard let url = DocumentPreviewResolver.noteURL(documentPath: doc.path, vaultPath: core.vaultPath) else {
+            loadError = "Could not locate “\(doc.title)” in the vault, so nothing was moved to the Trash."
+            return
+        }
         do {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
             Task { await fetchDocs() }
         } catch {
-            print("deleteDocument failed: \(error)")
+            // Previously only printed: the document stayed in place and the
+            // grid said nothing (STATE-3).
+            loadError = "Could not move “\(doc.title)” to the Trash: \(error.localizedDescription)"
         }
     }
 

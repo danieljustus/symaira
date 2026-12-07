@@ -991,6 +991,10 @@ private struct MobileSettingsView: View {
                         .symairaButtonStyle(.secondary)
                         .confirmationDialog("Disconnect this vault?", isPresented: $isDisconnectConfirmationPresented, titleVisibility: .visible) {
                             Button("Disconnect vault", role: .destructive) { vault.resetVault() }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("Symaira forgets this vault on the iPhone. The vault itself and "
+                                + "your notes stay where they are.")
                         }
 
                         SymairaFormSection(vault.isRemote ? "Self-hosted by design" : "Local-first by design") {
@@ -1032,6 +1036,14 @@ private struct MobileSettingsView: View {
 /// actions, so a rejected or conflicted write is never invisible.
 private struct MobileFailedWritesSection: View {
     @EnvironmentObject private var vault: MobileVaultStore
+    /// Write whose draft is about to be discarded. Removing it deletes the
+    /// only copy of that change, so it asks first (NN-8, ACTION-3).
+    @State private var pendingRemoval: MobileOutboxEntry?
+
+    private var pendingRemovalName: String {
+        guard let entry = pendingRemoval else { return "" }
+        return entry.originalFilename ?? URL(fileURLWithPath: entry.path).lastPathComponent
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1062,7 +1074,7 @@ private struct MobileFailedWritesSection: View {
                         .symairaButtonStyle(.secondary)
 
                         Button(role: .destructive) {
-                            Task { await vault.removeWrite(id: entry.id) }
+                            pendingRemoval = entry
                         } label: {
                             Label("Remove", symairaIcon: .delete)
                         }
@@ -1073,6 +1085,25 @@ private struct MobileFailedWritesSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .symairaCard(padding: 0)
             }
+        }
+        .confirmationDialog(
+            "Discard “\(pendingRemovalName)”?",
+            isPresented: Binding(
+                get: { pendingRemoval != nil },
+                set: { if !$0 { pendingRemoval = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Discard Write", role: .destructive) {
+                if let entry = pendingRemoval {
+                    Task { await vault.removeWrite(id: entry.id) }
+                }
+                pendingRemoval = nil
+            }
+            Button("Cancel", role: .cancel) { pendingRemoval = nil }
+        } message: {
+            Text("The unsent change and its draft are deleted. This cannot be undone — "
+                + "retry first if the vault may be reachable again.")
         }
     }
 }

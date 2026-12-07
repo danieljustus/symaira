@@ -155,6 +155,9 @@ private struct NotebookDetailView: View {
     @State private var errorMessage: String?
     @State private var newSourcePath = ""
     @State private var isAddingSource = false
+    /// Deleting a notebook removes it and its artifacts, so the header action
+    /// asks first with the verb in the button (NN-8, ACTION-3).
+    @State private var isConfirmingDelete = false
 
     @State private var query = ""
     @State private var chatHistory: [ChatEntry] = []
@@ -203,6 +206,19 @@ private struct NotebookDetailView: View {
             audioError = nil
             await load()
         }
+        .confirmationDialog(
+            "Delete “\(detail?.title ?? notebookID)”?",
+            isPresented: $isConfirmingDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Notebook", role: .destructive) {
+                Task { await deleteNotebook() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The notebook and its generated artifacts are removed from the vault. "
+                + "The notes and documents it cites are not deleted.")
+        }
     }
 
     private var header: some View {
@@ -216,11 +232,14 @@ private struct NotebookDetailView: View {
                 }
             }
             Spacer()
-            Button(role: .destructive, action: { Task { await deleteNotebook() } }) {
+            Button(role: .destructive, action: { isConfirmingDelete = true }) {
                 Label("Delete", symairaIcon: .delete)
             }
             .buttonStyle(.plain)
             .foregroundStyle(SymairaTokens.critical)
+            .symDeskIconHover()
+            .help("Delete Notebook")
+            .accessibilityLabel("Delete Notebook")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

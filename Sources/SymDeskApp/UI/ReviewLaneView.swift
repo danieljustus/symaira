@@ -121,6 +121,13 @@ struct ReviewLaneView: View {
             }
             .background(selectedDoc?.id == doc.id ? SymairaTokens.selection : Color.clear)
             .cornerRadius(8)
+            .contextMenu {
+                // POINTER-2: the row carries its actions in a menu as well.
+                Button("Review Metadata") { selectDoc(doc) }
+                Button("Ignore Document", role: .destructive) {
+                    Task { await ignoreDoc(doc) }
+                }
+            }
             Divider()
                 .overlay(SymairaTokens.line)
         }
