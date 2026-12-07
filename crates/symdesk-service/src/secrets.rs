@@ -271,10 +271,13 @@ mod tests {
 
     #[test]
     fn process_runner_discards_stderr() {
+        // The production 2 s budget is about a hung credential tool; on a loaded
+        // CI host merely starting /bin/sh can exceed it, and the deadline path
+        // returns None. This test checks stderr handling, so give it room.
         let output = run_process(
             "/bin/sh",
             &["-c", "printf 'stderr-secret' >&2\nprintf 'stdout-key\\n'"],
-            PROCESS_TIMEOUT,
+            Duration::from_secs(30),
             PATH,
         );
         assert_eq!(output, Some(b"stdout-key\n".to_vec()));
