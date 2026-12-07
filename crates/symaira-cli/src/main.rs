@@ -48,6 +48,12 @@ fn main() -> ExitCode {
         ));
     }
 
+    // `symaira migrate-layout` runs the one-time copy on purpose, outside any
+    // MCP handshake (#1498): MCP clients give up long before a large copy ends.
+    if invoked_as == "symaira" && args.get(1).is_some_and(|arg| arg == "migrate-layout") {
+        return migrate_layout_report(&copy);
+    }
+
     let code = match invoked_as {
         "symdesk" => {
             notice("symdesk", "\"symaira\" (see symaira help)");
@@ -107,10 +113,60 @@ fn needs_state(args: &[OsString]) -> bool {
 /// Legacy roots are copied into the unified configuration/data locations once.
 /// Caches are derived and stay where they are.
 fn start_layout_copy() -> Option<io::Result<symaira_cutover::Outcome>> {
-    use symaira_cutover::migration::Pair;
     let homes = symaira_cutover::Homes::from_env()?;
+    let pairs = layout_pairs(&homes);
+    let store = homes.store();
+    if copy_pending(&pairs, &store) {
+        // Without this line a large copy looks like a hung process; MCP stdout
+        // stays clean because it goes to stderr.
+        message(
+            "copying legacy state into the symaira layout once; large data directories can take minutes (run `symaira migrate-layout` before starting MCP clients to keep them from timing out)",
+        );
+    }
+    Some(symaira_cutover::migration::ensure(
+        "symaira-layout",
+        &pairs,
+        &store,
+    ))
+}
+
+/// True when the copy has not run yet and at least one legacy root would be
+/// copied, the same eligibility `migration::ensure` applies.
+fn copy_pending(pairs: &[symaira_cutover::migration::Pair], store: &Path) -> bool {
+    std::fs::symlink_metadata(store.join("symaira-layout.json")).is_err()
+        && pairs
+            .iter()
+            .any(|pair| pair.from.is_dir() && !pair.to.exists())
+}
+
+/// Result of an explicit `symaira migrate-layout`: one stderr line, exit 0
+/// when the layout is in place, 1 when the copy failed (and will be retried).
+fn migrate_layout_report(copy: &Option<io::Result<symaira_cutover::Outcome>>) -> ExitCode {
+    use symaira_cutover::Outcome;
+    match copy {
+        Some(Ok(Outcome::Created { files, .. })) => {
+            message(&format!(
+                "copied {files} state files into the symaira layout; old directories were left untouched"
+            ));
+            ExitCode::SUCCESS
+        }
+        Some(Ok(_)) => {
+            message("the symaira layout is already in place; nothing to copy");
+            ExitCode::SUCCESS
+        }
+        // The failure line was already printed above.
+        Some(Err(_)) => ExitCode::from(1),
+        None => {
+            message("no home directory found; nothing to copy");
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn layout_pairs(homes: &symaira_cutover::Homes) -> Vec<symaira_cutover::migration::Pair> {
+    use symaira_cutover::migration::Pair;
     let pair = |label, from: PathBuf, to: PathBuf| Pair { label, from, to };
-    let pairs = vec![
+    vec![
         pair(
             "config",
             homes.config.join("symdesk"),
@@ -131,12 +187,7 @@ fn start_layout_copy() -> Option<io::Result<symaira_cutover::Outcome>> {
             homes.data.join("symbrain"),
             homes.data.join("symaira").join("agents"),
         ),
-    ];
-    Some(symaira_cutover::migration::ensure(
-        "symaira-layout",
-        &pairs,
-        &homes.store(),
-    ))
+    ]
 }
 
 /// One deprecation line per process for legacy user-facing variables. It goes

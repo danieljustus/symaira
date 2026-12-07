@@ -5,6 +5,13 @@ Notable changes to this repository. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `symaira migrate-layout` runs the one-time copy of the legacy `symdesk`/`symbrain` state into the `symaira`
+  layout on purpose. Run it once after upgrading from 0.16.x or earlier, before MCP clients start: with a large data
+  directory the copy takes minutes, longer than MCP clients wait for `initialize`. Any state command still copies
+  on first use, and now prints one stderr line before a copy starts so it does not look hung (#1498).
+
 ## [0.17.0] - 2026-12-02
 
 First unified release: Symaira Desktop and Symaira Brain ship from this repository under one `v0.17.0` tag

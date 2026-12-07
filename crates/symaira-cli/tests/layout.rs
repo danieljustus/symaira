@@ -276,3 +276,37 @@ fn legacy_alias_uses_the_new_paths_too_but_the_test_binary_does_not() {
     assert_path(&frozen["config_dir"], &other.join("config/symdesk"));
     assert!(!other.join("config/symaira").exists());
 }
+
+#[test]
+fn migrate_layout_copies_once_outside_any_handshake_and_announces_the_copy() {
+    let root = scratch("layout-migrate");
+    seed_old(&root);
+
+    let first = command(&root, &unified(), &["migrate-layout"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&first.stderr);
+    assert!(first.status.success(), "{stderr}");
+    assert!(first.stdout.is_empty(), "stdout must stay clean");
+    assert!(
+        stderr.contains("copying legacy state into the symaira layout once"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("state files into the symaira layout"),
+        "{stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("data/symaira/state.db")).unwrap(),
+        "old-state"
+    );
+
+    // Already migrated: no progress line, a plain report, exit 0.
+    let second = command(&root, &unified(), &["migrate-layout"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(second.status.success(), "{stderr}");
+    assert!(!stderr.contains("copying legacy state"), "{stderr}");
+    assert!(stderr.contains("already in place"), "{stderr}");
+}
