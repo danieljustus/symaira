@@ -50,7 +50,7 @@ notify.workspace = true
 [dev-dependencies]
 base64.workspace = true
 symaira-core-mcp.workspace = true
-rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "=0.14.11", default-features = false, features = ["ring", "pem"] }
 regex.workspace = true
 flate2.workspace = true
 rustls.workspace = true
