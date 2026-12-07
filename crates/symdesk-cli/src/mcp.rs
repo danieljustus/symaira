@@ -2,6 +2,8 @@
 
 mod additions;
 mod args;
+#[cfg(test)]
+mod catalog_size_tests;
 mod ingest_tools;
 mod paperless_tool;
 mod pdf;

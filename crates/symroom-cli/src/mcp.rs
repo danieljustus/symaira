@@ -2293,3 +2293,30 @@ mod go_io_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+/// Size gate for the `tools/list` catalog this server answers (#1415). Every MCP
+/// client loads the whole catalog into the model context once per session, so
+/// the committed record pins its tool count and byte length; the gate fails on a
+/// different tool count or more than 10 % byte drift. Regenerate the record after
+/// an intended catalog change with `make update-mcp-catalog`.
+#[cfg(test)]
+mod catalog_size_tests {
+    use symaira_core_mcp::catalog_gate::{McpCatalogSize, assert_mcp_catalog_size};
+
+    const RECORD: &[u8] = include_bytes!("../assets/mcp-catalog.json");
+
+    #[test]
+    fn catalog_matches_its_size_record() {
+        let catalog = serde_json::to_string(&serde_json::json!({ "tools": super::tools() }))
+            .expect("serialize the tools/list result");
+        if std::env::var_os("SYMAIRA_UPDATE_MCP_CATALOG").is_some() {
+            let size = McpCatalogSize::measure(catalog.as_bytes()).expect("measure the catalog");
+            let path =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/mcp-catalog.json");
+            let text = serde_json::to_string_pretty(&size).expect("serialize the size record");
+            std::fs::write(&path, format!("{text}\n")).expect("write the size record");
+            return;
+        }
+        assert_mcp_catalog_size(catalog.as_bytes(), RECORD, "make update-mcp-catalog");
+    }
+}

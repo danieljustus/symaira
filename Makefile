@@ -248,6 +248,15 @@ build:
 
 test: rust-test
 
+.PHONY: update-mcp-catalog
+# Regenerate the committed tools/list size records (crates/symdesk-cli/assets/
+# mcp-catalog.*.json, crates/symroom-cli/assets/mcp-catalog.json) after an
+# intended MCP catalog change; the catalog_size_tests gate fails on a different
+# tool count or more than 10 % byte drift.
+update-mcp-catalog:
+	SYMAIRA_UPDATE_MCP_CATALOG=1 $(CARGO) test --locked -p symdesk-cli -p symroom-cli catalog_size_tests
+
+
 lint: rust-lint release-signing-guard
 
 # Current renderer aggregate only; full RUST-011 (PDF artifacts/archive/draw) is open.
