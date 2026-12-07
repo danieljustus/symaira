@@ -782,7 +782,7 @@
     },
     "cargo test -p symdesk-render --locked": {
       "ignored": 0,
-      "passed": 101
+      "passed": 110
     },
     "cargo test -p symdesk-render --locked --examples --test pdfops_frozen": {
       "ignored": 0,
