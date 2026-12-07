@@ -76,6 +76,10 @@ while IFS= read -r path || [ -n "$path" ]; do
   case "$rel" in
     docs/* | *.md | LICENSE | .gitignore)
       if referenced "$rel"; then native=true; gui=true; fi ;;
+    # Harness integrations (the Hermes memory provider) are Python with their
+    # own unit tests in the Linux differential-harness-tests job; no native job
+    # builds or reads them.
+    integrations/*) ;;
     # Scripts that the gui job or the Swift app build reads, and this table.
     scripts/ci-changed-areas.sh | scripts/test-ci-changed-areas.sh | \
     scripts/check-app-icons.sh | scripts/build-module-packages.sh | \

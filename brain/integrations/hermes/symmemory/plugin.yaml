@@ -1,0 +1,5 @@
+manifest_version: 2
+name: symmemory
+description: Local Symaira Memory semantic recall with safe explicit fact storage.
+version: 1.1.0
+requires_hermes: ">=0.20.0"

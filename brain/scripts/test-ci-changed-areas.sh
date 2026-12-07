@@ -84,6 +84,9 @@ expect "true false true" deny.toml
 expect "true false true" .cargo/audit.toml
 expect "true false true" Cargo.lock crates/x/src/lib.rs
 
+# Harness integrations run only the Linux Brain jobs (their unit tests).
+expect "false false true" brain/integrations/hermes/symmemory/__init__.py
+
 # Inert Brain documentation skips every macOS job; non-macOS Brain jobs still run.
 expect "false false true" brain/docs/adr/lonely.md
 expect "false false true" brain/LICENSE
