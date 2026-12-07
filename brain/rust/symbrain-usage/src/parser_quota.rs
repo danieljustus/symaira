@@ -21,7 +21,7 @@ fn reset(v: Option<&Value>, millis: bool) -> Result<Option<OffsetDateTime>, ()> 
             return Err(());
         }
         let ms: i64 = n.trunc().to_string().parse().map_err(|_| ())?;
-        return go_time::from_unix_millis(ms).map(|t| Some(t)).ok_or(());
+        return go_time::from_unix_millis(ms).map(Some).ok_or(());
     }
     if !(0.0..=253_402_300_799.0).contains(&n) {
         return Err(());
@@ -33,9 +33,7 @@ fn reset(v: Option<&Value>, millis: bool) -> Result<Option<OffsetDateTime>, ()> 
         .to_string()
         .parse()
         .map_err(|_| ())?;
-    go_time::from_unix(seconds, nanos)
-        .map(|t| Some(t))
-        .ok_or(())
+    go_time::from_unix(seconds, nanos).map(Some).ok_or(())
 }
 pub(super) fn parse(
     id: &str,

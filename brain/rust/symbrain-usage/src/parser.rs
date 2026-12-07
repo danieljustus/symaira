@@ -175,7 +175,7 @@ fn parse_time(v: Option<&Value>) -> Option<OffsetDateTime> {
     number(v).and_then(|value| {
         let millis = value.abs() >= 1_000_000_000_000.0;
         let seconds = if millis { value / 1000.0 } else { value };
-        whole_f64(seconds).and_then(|value| go_time::from_unix(value, 0).map(|time| time))
+        whole_f64(seconds).and_then(|value| go_time::from_unix(value, 0))
     })
 }
 fn whole_f64(value: f64) -> Option<i64> {
@@ -235,16 +235,12 @@ fn parse_rate(v: &Value, s: &mut UsageSnapshot, prefix: &str) {
             .or_else(|| {
                 number(w.get("reset_at"))
                     .and_then(whole_f64)
-                    .and_then(|x| go_time::from_unix(x, 0).map(|time| time))
+                    .and_then(|x| go_time::from_unix(x, 0))
             })
             .or_else(|| {
                 number(w.get("reset_after_seconds"))
                     .and_then(whole_f64)
-                    .and_then(|x| {
-                        go_time::now()
-                            .checked_add(time::Duration::seconds(x))
-                            .map(|time| time)
-                    })
+                    .and_then(|x| go_time::now().checked_add(time::Duration::seconds(x)))
             });
         s.meters.push(meter(
             label,
@@ -278,7 +274,7 @@ fn parse_copilot(v: &Value, s: &mut UsageSnapshot) {
         let reset = parse_time(v.get("quota_reset_date_utc")).or_else(|| {
             text(v.get("quota_reset_date"))
                 .and_then(|x| go_time::parse_strftime(x, "%Y-%m-%d"))
-                .map(|d| d.assume_utc())
+                .map(time::PlainDateTime::assume_utc)
         });
         for id in ["premium_interactions", "chat", "completions"]
             .into_iter()

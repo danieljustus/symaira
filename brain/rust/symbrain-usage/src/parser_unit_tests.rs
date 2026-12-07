@@ -15,7 +15,7 @@ fn meters(id: &str, body: &str) -> Vec<UsageMeter> {
 }
 
 fn reset(meter: &UsageMeter) -> Option<String> {
-    meter.resets_at.map(|time| go_time::rfc3339_plain(time))
+    meter.resets_at.map(go_time::rfc3339_plain)
 }
 
 #[test]

@@ -6,6 +6,7 @@
 use super::util::{from_millis, home_dir};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
 use crate::consolidation_prompts::{PROMPT_FAMILY_CODE, PROMPT_MODE_KEY};
+use symbrain_core::go_time;
 use time::OffsetDateTime;
 
 use rusqlite::{Connection, OpenFlags};
@@ -112,7 +113,7 @@ impl SessionImporter for OpenCode {
             .prepare("SELECT id, title, directory, time_created, time_updated, agent, model FROM session WHERE time_updated > ? ORDER BY time_updated DESC")
             .map_err(wrap)?;
         let rows = statement
-            .query_map([since.unix_timestamp_nanos() as i64 / 1_000_000], |r| {
+            .query_map([go_time::unix_millis(since)], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
@@ -214,10 +215,7 @@ mod tests {
     use rusqlite::params;
 
     fn ms(day: u32) -> i64 {
-        go_time::utc(2026, 6, day, 12, 0, 0)
-            .unwrap()
-            .unix_timestamp_nanos() as i64
-            / 1_000_000
+        go_time::unix_millis(go_time::utc(2026, 6, day, 12, 0, 0).unwrap())
     }
 
     fn fixture(dir: &TestDir) -> String {
@@ -291,10 +289,7 @@ mod tests {
         assert_eq!(sessions.len(), 1);
         let s = &sessions[0];
         assert_eq!(
-            (
-                s.session_id.as_str(),
-                s.modified_at.unix_timestamp_nanos() as i64 / 1_000_000
-            ),
+            (s.session_id.as_str(), go_time::unix_millis(s.modified_at)),
             ("ses_new", ms(20))
         );
         assert_eq!(s.metadata["prompt_mode"], "code");
@@ -311,10 +306,7 @@ mod tests {
         );
         assert_eq!(facts[0].metadata["model"], "anthropic/sonnet");
         assert_eq!(facts[0].metadata["message_id"], "m2");
-        assert_eq!(
-            facts[0].timestamp.unix_timestamp_nanos() as i64 / 1_000_000,
-            ms(20)
-        );
+        assert_eq!(go_time::unix_millis(facts[0].timestamp), ms(20));
         assert_eq!(
             (
                 importer.category(),

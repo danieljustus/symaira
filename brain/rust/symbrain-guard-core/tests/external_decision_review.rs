@@ -1,4 +1,4 @@
-use time::{OffsetDateTime, UtcOffset};
+use time::OffsetDateTime;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

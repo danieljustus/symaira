@@ -71,7 +71,7 @@ impl ClaimPlan {
     /// here so CLI callers do not need a date library (#1431).
     #[must_use]
     pub fn ends_at_rfc3339(&self) -> Option<String> {
-        self.ends_at.map(|ends_at| go_time::rfc3339_secs(ends_at))
+        self.ends_at.map(go_time::rfc3339_secs)
     }
 }
 

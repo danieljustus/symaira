@@ -12,7 +12,7 @@
 
 use std::fmt;
 use std::fmt::Write as _;
-use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
+use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
 /// A timestamp that does not parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,10 +82,7 @@ pub fn local_at(value: OffsetDateTime) -> OffsetDateTime {
 /// Go's zero `time.Time`: 1 January of year 1, 00:00:00 UTC.
 #[must_use]
 pub fn go_zero() -> OffsetDateTime {
-    Date::from_calendar_date(1, Month::January, 1)
-        .expect("year 1 is representable")
-        .midnight()
-        .assume_utc()
+    OffsetDateTime::UNIX_EPOCH - Duration::days(719_162)
 }
 
 /// A calendar date, or `None` when the fields are out of range.
@@ -167,6 +164,7 @@ pub fn from_unix_millis(millis: i64) -> Option<OffsetDateTime> {
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000).ok()
 }
 
+#[derive(Clone, Copy)]
 enum Precision {
     None,
     Fixed(usize),
@@ -237,19 +235,18 @@ fn render(value: OffsetDateTime, precision: Precision, use_z: bool) -> String {
     write_date_time(&mut out, value);
     let nanos = value.nanosecond();
     match precision {
-        Precision::None => {}
         Precision::Fixed(digits) => write_fraction(&mut out, nanos, digits),
         Precision::Auto if nanos != 0 => {
-            let digits = if nanos % 1_000_000 == 0 {
+            let digits = if nanos.is_multiple_of(1_000_000) {
                 3
-            } else if nanos % 1_000 == 0 {
+            } else if nanos.is_multiple_of(1_000) {
                 6
             } else {
                 9
             };
             write_fraction(&mut out, nanos, digits);
         }
-        Precision::Auto => {}
+        Precision::None | Precision::Auto => {}
     }
     write_offset(&mut out, value.offset(), use_z);
     out
@@ -308,6 +305,9 @@ fn write_numeric_offset(out: &mut String, offset: UtcOffset, colon: bool) {
 ///
 /// # Errors
 /// Returns [`ParseTimeError`] when the text is not such a timestamp.
+///
+/// # Panics
+/// Never: every slice index is checked against the input length first.
 pub fn parse_rfc3339(text: &str) -> Result<OffsetDateTime, ParseTimeError> {
     let bytes = text.as_bytes();
     if !text.is_ascii() {
@@ -350,7 +350,7 @@ pub fn parse_rfc3339(text: &str) -> Result<OffsetDateTime, ParseTimeError> {
         if digits == 0 {
             return Err(ParseTimeError::invalid());
         }
-        let kept = &rest[1..1 + digits.min(9)];
+        let kept = &rest[1..=digits.min(9)];
         let mut value: u32 = std::str::from_utf8(kept)
             .ok()
             .and_then(|digits| digits.parse().ok())
@@ -524,6 +524,7 @@ pub fn format_strftime(value: OffsetDateTime, layout: &str) -> String {
 ///
 /// Supported directives: `%Y`, `%m`, `%d`, `%H`, `%M`, `%S`, `%.f`, `%.Nf`.
 #[must_use]
+#[allow(clippy::too_many_lines)] // One linear walk over the layout; splitting it would hide the cursor contract.
 pub fn parse_strftime(text: &str, layout: &str) -> Option<PrimitiveDateTime> {
     let rest = text;
     let mut cursor = 0_usize;
@@ -620,9 +621,9 @@ pub fn parse_strftime(text: &str, layout: &str) -> Option<PrimitiveDateTime> {
         year?,
         u32::try_from(month?).ok()?,
         day?,
-        u32::try_from(hour.unwrap_or(0)).ok()?,
-        u32::try_from(minute.unwrap_or(0)).ok()?,
-        u32::try_from(second.unwrap_or(0)).ok()?,
+        hour.unwrap_or(0),
+        minute.unwrap_or(0),
+        second.unwrap_or(0),
         nanos,
     )?;
     Some(value)
@@ -640,7 +641,7 @@ fn scaled_nanos(digits: &str) -> Option<u32> {
     let kept = &digits[..digits.len().min(9)];
     let mut value: u32 = kept.parse().ok()?;
     for _ in kept.len()..9 {
-        value = value * 10;
+        value *= 10;
     }
     Some(value)
 }

@@ -23,7 +23,7 @@ fn opencode_history_independent_and_private_cleanup() {
         "INSERT INTO message VALUES(?,?,?)",
         rusqlite::params![
             "wal-synthetic",
-            go_time::now().unix_timestamp_nanos() as i64 / 1_000_000 - 1000,
+            go_time::unix_millis(go_time::now()) - 1000,
             body
         ],
     )

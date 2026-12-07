@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use symbrain_core::go_time;
 
 use base64::Engine;
-use time::{OffsetDateTime, UtcOffset};
+use time::OffsetDateTime;
 
 use serde::Deserialize;
 use symbrain_guard_core::external_decision::{

@@ -28,7 +28,6 @@ pub(super) fn parse(body: &[u8], now: OffsetDateTime) -> Result<UsageSnapshot, U
             #[allow(clippy::cast_possible_truncation)]
             let reset = reset.and_then(|value| {
                 now.checked_add(time::Duration::nanoseconds((value * 1e9) as i64))
-                    .map(|time| time)
             });
             meter(
                 if index == 0 { "5h window" } else { "This week" },

@@ -180,7 +180,7 @@ impl MemoryExtras {
 
 /// An instant as RFC 3339 UTC text, or the raw text when it is not a time.
 pub(crate) fn wire_time(raw: &str) -> String {
-    crate::gotime::parse(raw).map_or_else(|| raw.to_owned(), |time| go_time::rfc3339_auto(time))
+    crate::gotime::parse(raw).map_or_else(|| raw.to_owned(), go_time::rfc3339_auto)
 }
 
 /// The stored spelling of a wire instant.
