@@ -8,7 +8,9 @@
 //! exactly this rendering and reports anything else as unsupported so the
 //! caller keeps the shipped implementation.
 
-use chrono::{DateTime, NaiveDateTime, TimeZone, Timelike, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::OptionalExtension;
 use rusqlite::types::Value;
 
@@ -20,22 +22,22 @@ pub enum StoredCursor {
     /// No row: the shipped client starts from the zero time.
     Absent,
     /// A row in the shipped rendering.
-    At(DateTime<Utc>),
+    At(OffsetDateTime),
     /// A row whose spelling the shipped driver would not read as a time.
     Unsupported,
 }
 
 /// The Go zero `time.Time` (`0001-01-01T00:00:00Z`).
 #[must_use]
-pub fn zero_time() -> DateTime<Utc> {
+pub fn zero_time() -> OffsetDateTime {
     // -62135596800 is 0001-01-01T00:00:00Z; the fallback is unreachable.
-    DateTime::from_timestamp(-62_135_596_800, 0).unwrap_or(DateTime::UNIX_EPOCH)
+    go_time::from_unix(-62_135_596_800, 0).unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
 }
 
 /// Renders an instant the way the shipped driver stores it.
 #[must_use]
-pub fn render_cursor(time: DateTime<Utc>) -> String {
-    let base = time.format("%Y-%m-%d %H:%M:%S").to_string();
+pub fn render_cursor(time: OffsetDateTime) -> String {
+    let base = go_time::format_strftime(time, "%Y-%m-%d %H:%M:%S");
     let nanos = time.nanosecond();
     if nanos == 0 {
         return format!("{base} +0000 UTC");
@@ -46,7 +48,7 @@ pub fn render_cursor(time: DateTime<Utc>) -> String {
 
 /// Parses exactly the shipped rendering (UTC only, one to nine fraction digits).
 #[must_use]
-pub fn parse_cursor(raw: &str) -> Option<DateTime<Utc>> {
+pub fn parse_cursor(raw: &str) -> Option<OffsetDateTime> {
     let body = raw.strip_suffix(" +0000 UTC")?;
     let (stamp, fraction) = match body.split_once('.') {
         Some((stamp, fraction)) => (stamp, Some(fraction)),
@@ -63,7 +65,7 @@ pub fn parse_cursor(raw: &str) -> Option<DateTime<Utc>> {
     {
         return None;
     }
-    let naive = NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M:%S").ok()?;
+    let naive = go_time::parse_strftime(stamp, "%Y-%m-%d %H:%M:%S")?;
     let nanos = match fraction {
         None => 0,
         Some(digits) => {
@@ -76,7 +78,7 @@ pub fn parse_cursor(raw: &str) -> Option<DateTime<Utc>> {
             format!("{digits:0<9}").parse::<u32>().ok()?
         }
     };
-    Some(Utc.from_utc_datetime(&naive.with_nanosecond(nanos)?))
+    Some(naive.replace_nanosecond(nanos).ok()?.assume_utc())
 }
 
 impl Store {
@@ -106,7 +108,7 @@ impl Store {
     ///
     /// # Errors
     /// Returns a `StoreError` when the write fails.
-    pub fn set_sync_cursor(&self, remote: &str, at: DateTime<Utc>) -> Result<(), StoreError> {
+    pub fn set_sync_cursor(&self, remote: &str, at: OffsetDateTime) -> Result<(), StoreError> {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO sync_state (remote, last_sync) VALUES (?, ?)\n\t\t ON CONFLICT(remote) DO UPDATE SET last_sync = excluded.last_sync",
@@ -124,7 +126,7 @@ impl Store {
     /// # Errors
     /// Returns a `StoreError` when a probe query fails (for example on
     /// malformed metadata), in which case the shipped client would fail too.
-    pub fn has_pending_sync_changes(&self, since: DateTime<Utc>) -> Result<bool, StoreError> {
+    pub fn has_pending_sync_changes(&self, since: OffsetDateTime) -> Result<bool, StoreError> {
         let conn = self.lock()?;
         pending_changes(&conn, since)
     }
@@ -134,7 +136,7 @@ impl Store {
 /// transaction.
 pub(crate) fn pending_changes(
     conn: &rusqlite::Connection,
-    since: DateTime<Utc>,
+    since: OffsetDateTime,
 ) -> Result<bool, StoreError> {
     let bound = render_cursor(since);
     let memories: Option<i64> = conn

@@ -1,5 +1,7 @@
 //! `RFC3339Nano` parsing and diagnostics from the frozen Go 1.26.7 contract.
-use chrono::{DateTime, NaiveDate, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use std::fmt::Write;
 const LAYOUT: &str = "2006-01-02T15:04:05.999999999Z07:00";
 
@@ -61,7 +63,7 @@ impl Parser<'_> {
         Ok(number)
     }
 }
-pub(super) fn parse(value: &[u8]) -> Result<DateTime<Utc>, String> {
+pub(super) fn parse(value: &[u8]) -> Result<OffsetDateTime, String> {
     let mut p = Parser {
         original: value,
         rest: value,
@@ -142,11 +144,16 @@ pub(super) fn parse(value: &[u8]) -> Result<DateTime<Utc>, String> {
             quote(p.rest)
         ));
     }
-    let date = NaiveDate::from_ymd_opt(i32::try_from(year).expect("four-digit year"), month, day)
+    let date = go_time::date(i32::try_from(year).expect("four-digit year"), month, day)
         .ok_or_else(|| p.range("day"))?;
     let local = date
-        .and_hms_nano_opt(hour, minute, second, nanos)
+        .with_hms_nano(
+            u8::try_from(hour).expect("validated hour"),
+            u8::try_from(minute).expect("validated minute"),
+            u8::try_from(second).expect("validated second"),
+            nanos,
+        )
         .expect("validated time")
-        .and_utc();
-    Ok(local - chrono::Duration::seconds(offset))
+        .assume_utc();
+    Ok(local - time::Duration::seconds(offset))
 }

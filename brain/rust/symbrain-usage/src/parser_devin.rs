@@ -1,6 +1,7 @@
 use super::{numeric, reset};
 use crate::{UsageMeter, UsageSnapshot};
 use serde_json::Value;
+use time::OffsetDateTime;
 
 pub(super) fn parse(root: &Value, s: &mut UsageSnapshot) -> Result<(), ()> {
     let ps = root
@@ -54,11 +55,7 @@ pub(super) fn parse(root: &Value, s: &mut UsageSnapshot) -> Result<(), ()> {
     }
     Ok(())
 }
-fn quota(
-    label: &str,
-    remaining: f64,
-    resets_at: Option<chrono::DateTime<chrono::FixedOffset>>,
-) -> UsageMeter {
+fn quota(label: &str, remaining: f64, resets_at: Option<OffsetDateTime>) -> UsageMeter {
     UsageMeter {
         label: label.into(),
         used: Some((100.0 - remaining).clamp(0.0, 100.0).to_string()),

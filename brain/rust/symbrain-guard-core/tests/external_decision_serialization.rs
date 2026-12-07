@@ -4,6 +4,7 @@ use symbrain_guard_core::external_decision::{
     ExternalDecision, ExternalDecisionAudit, ExternalDecisionResponse,
 };
 use symbrain_guard_core::go_json::{format_go_rfc3339, to_go_json_vec};
+use time::OffsetDateTime;
 
 #[test]
 fn audit_serialization_omits_optional_empty_fields_like_go() {
@@ -28,8 +29,8 @@ fn audit_serialization_omits_optional_empty_fields_like_go() {
 
 #[test]
 fn go_timestamp_is_utc_seconds_precision_for_audit_records() {
-    let timestamp: chrono::DateTime<chrono::FixedOffset> =
-        "2026-09-14T12:00:00.123456789+02:00".parse().unwrap();
+    let timestamp: OffsetDateTime =
+        symbrain_core::go_time::parse_flexible("2026-09-14T12:00:00.123456789+02:00").unwrap();
     assert_eq!(format_go_rfc3339(timestamp), "2026-09-14T10:00:00Z");
 }
 
@@ -46,8 +47,8 @@ fn matches_pinned_go_generated_audit_and_response_fixture() {
         .join("tests/fixtures/go_json_parity.json");
     let fixture: GoParityFixture =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let timestamp: chrono::DateTime<chrono::FixedOffset> =
-        "2026-09-14T12:00:00.123456789+02:00".parse().unwrap();
+    let timestamp: OffsetDateTime =
+        symbrain_core::go_time::parse_flexible("2026-09-14T12:00:00.123456789+02:00").unwrap();
     assert_eq!(fixture.timestamp, format_go_rfc3339(timestamp));
     let record = ExternalDecisionAudit {
         id: "evt_1_decide_1".into(),

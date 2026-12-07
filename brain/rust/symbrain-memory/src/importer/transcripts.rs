@@ -9,7 +9,8 @@ use super::util::{
     base_name, dir_name, home_dir, modified_at, parse_timestamp, scan_lines, walk_files,
 };
 use super::{ImportResult, ImportedFact, SessionImporter, SessionRef};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -70,7 +71,7 @@ impl SessionImporter for ClaudeCode {
     fn is_transcript(&self) -> bool {
         true
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let base = base_or_home(&self.custom_path, &[".claude", "projects"])?;
         Ok(walk_files(&base)
             .into_iter()
@@ -162,7 +163,7 @@ impl SessionImporter for Codex {
     fn is_transcript(&self) -> bool {
         true
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let base = base_or_home(&self.custom_path, &[".codex"])?;
         Ok(walk_files(&base.join("archived_sessions"))
             .into_iter()
@@ -225,7 +226,7 @@ impl SessionImporter for Aider {
     fn name(&self) -> &'static str {
         "aider"
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let roots: Vec<PathBuf> = if self.custom_paths.is_empty() {
             vec![home_dir()?]
         } else {

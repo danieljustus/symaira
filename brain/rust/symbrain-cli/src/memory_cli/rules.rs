@@ -3,6 +3,7 @@
 use super::{
     MEMORY_RULES_USAGE, OsString, OutputFormat, Write, exit, flags, open_store, table_content,
 };
+use symbrain_core::go_time;
 
 pub(super) fn run_rules(
     args: &[OsString],
@@ -59,9 +60,10 @@ pub(super) fn run_rules(
                 let _ = writeln!(stdout, "ID\tSCOPE\tCREATED\tCONTENT");
                 for rule in &rules {
                     let created = rule.created_at.map_or_default(|time| {
-                        time.with_timezone(&chrono::Utc)
-                            .format("%Y-%m-%dT%H:%M:%SZ")
-                            .to_string()
+                        go_time::format_strftime(
+                            time.to_offset(time::UtcOffset::UTC),
+                            "%Y-%m-%dT%H:%M:%SZ",
+                        )
                     });
                     super::read::write_row(
                         stdout,

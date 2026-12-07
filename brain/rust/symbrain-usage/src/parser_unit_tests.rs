@@ -1,10 +1,11 @@
 //! Provider-neutral parser edges: body errors, windows, times and quotas.
 use super::parse_snapshot;
 use crate::{UsageError, UsageMeter};
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
-fn now() -> DateTime<Utc> {
-    DateTime::from_timestamp(1_700_000_000, 0).unwrap()
+fn now() -> OffsetDateTime {
+    go_time::from_unix(1_700_000_000, 0).unwrap()
 }
 
 fn meters(id: &str, body: &str) -> Vec<UsageMeter> {
@@ -14,7 +15,7 @@ fn meters(id: &str, body: &str) -> Vec<UsageMeter> {
 }
 
 fn reset(meter: &UsageMeter) -> Option<String> {
-    meter.resets_at.map(|time| time.to_rfc3339())
+    meter.resets_at.map(|time| go_time::rfc3339_plain(time))
 }
 
 #[test]

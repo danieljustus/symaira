@@ -1,4 +1,6 @@
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde_json::Value;
 
 use crate::{UsageError, UsageMeter, UsageSnapshot};
@@ -28,7 +30,7 @@ pub(crate) fn parse_snapshot(
     id: &str,
     source: &str,
     body: &[u8],
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<UsageSnapshot, UsageError> {
     if id == "grok" {
         return parser_grok::parse(body, now);
@@ -151,7 +153,7 @@ fn meter(
     used: Option<String>,
     limit: Option<String>,
     unit: &str,
-    reset: Option<DateTime<chrono::FixedOffset>>,
+    reset: Option<OffsetDateTime>,
 ) -> UsageMeter {
     UsageMeter {
         label: label.into(),
@@ -161,22 +163,19 @@ fn meter(
         resets_at: reset,
     }
 }
-fn parse_time(v: Option<&Value>) -> Option<DateTime<chrono::FixedOffset>> {
+fn parse_time(v: Option<&Value>) -> Option<OffsetDateTime> {
     if let Some(s) = text(v) {
-        if let Ok(time) = DateTime::parse_from_rfc3339(s) {
+        if let Ok(time) = go_time::parse_rfc3339(s) {
             return Some(time);
         }
-        if let Ok(date) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-            return date.and_hms_opt(0, 0, 0).map(|value| {
-                DateTime::<Utc>::from_naive_utc_and_offset(value, Utc).fixed_offset()
-            });
+        if let Some(date) = go_time::parse_strftime(s, "%Y-%m-%d") {
+            return Some(date.assume_utc());
         }
     }
     number(v).and_then(|value| {
         let millis = value.abs() >= 1_000_000_000_000.0;
         let seconds = if millis { value / 1000.0 } else { value };
-        whole_f64(seconds)
-            .and_then(|value| DateTime::from_timestamp(value, 0).map(|time| time.fixed_offset()))
+        whole_f64(seconds).and_then(|value| go_time::from_unix(value, 0).map(|time| time))
     })
 }
 fn whole_f64(value: f64) -> Option<i64> {
@@ -236,15 +235,15 @@ fn parse_rate(v: &Value, s: &mut UsageSnapshot, prefix: &str) {
             .or_else(|| {
                 number(w.get("reset_at"))
                     .and_then(whole_f64)
-                    .and_then(|x| DateTime::from_timestamp(x, 0).map(|time| time.fixed_offset()))
+                    .and_then(|x| go_time::from_unix(x, 0).map(|time| time))
             })
             .or_else(|| {
                 number(w.get("reset_after_seconds"))
                     .and_then(whole_f64)
                     .and_then(|x| {
-                        Utc::now()
-                            .checked_add_signed(chrono::Duration::seconds(x))
-                            .map(|time| time.fixed_offset())
+                        go_time::now()
+                            .checked_add(time::Duration::seconds(x))
+                            .map(|time| time)
                     })
             });
         s.meters.push(meter(
@@ -278,9 +277,8 @@ fn parse_copilot(v: &Value, s: &mut UsageSnapshot) {
     if let Some(map) = obj(v, "quota_snapshots").and_then(Value::as_object) {
         let reset = parse_time(v.get("quota_reset_date_utc")).or_else(|| {
             text(v.get("quota_reset_date"))
-                .and_then(|x| chrono::NaiveDate::parse_from_str(x, "%Y-%m-%d").ok())
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
-                .map(|x| DateTime::<Utc>::from_naive_utc_and_offset(x, Utc).fixed_offset())
+                .and_then(|x| go_time::parse_strftime(x, "%Y-%m-%d"))
+                .map(|d| d.assume_utc())
         });
         for id in ["premium_interactions", "chat", "completions"]
             .into_iter()

@@ -1,5 +1,6 @@
 use super::parse_snapshot;
-use chrono::Utc;
+use symbrain_core::go_time;
+
 use serde_json::Value;
 
 #[test]
@@ -11,7 +12,7 @@ fn claude_current_fixtures() {
             "claude",
             "oauth",
             &serde_json::to_vec(&case["body"]).unwrap(),
-            Utc::now(),
+            go_time::now(),
         );
         if case["error"] == true {
             assert!(result.is_err());

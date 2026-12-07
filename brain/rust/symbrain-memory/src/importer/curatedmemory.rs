@@ -8,7 +8,9 @@ use super::runner::truncate_bytes;
 use super::util::{base_name, home_dir, modified_at, scan_lines, walk_files};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
 use crate::pii::go_regex;
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -47,7 +49,7 @@ struct Parsed {
     frontmatter: BTreeMap<String, String>,
     links: Vec<String>,
     word_count: usize,
-    modified: Option<DateTime<Utc>>,
+    modified: Option<OffsetDateTime>,
 }
 
 fn parse(path: &Path) -> std::io::Result<Parsed> {
@@ -110,7 +112,7 @@ impl SessionImporter for CuratedMemory {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Confidential)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let home = self.home_dir()?;
         let mut sessions = Vec::new();
         let claude = home.join(".claude").join("projects");
@@ -180,7 +182,7 @@ impl SessionImporter for CuratedMemory {
             ("word_count".to_owned(), file.word_count.to_string()),
             (
                 "modified".to_owned(),
-                modified.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                go_time::format_strftime(modified, "%Y-%m-%dT%H:%M:%SZ"),
             ),
         ]);
         if let Some(project) = session.metadata.get("project").filter(|p| !p.is_empty()) {
@@ -222,10 +224,9 @@ impl SessionImporter for CuratedMemory {
 mod tests {
     use super::*;
     use crate::importer::test_support::{TestDir, touch};
-    use chrono::TimeZone;
 
-    fn at(day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 11, day, 6, 0, 0).unwrap()
+    fn at(day: u32) -> OffsetDateTime {
+        go_time::utc(2026, 11, day, 6, 0, 0).unwrap()
     }
 
     fn home() -> TestDir {

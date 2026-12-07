@@ -4,8 +4,10 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use symbrain_core::go_time;
 
-use chrono::{DateTime, FixedOffset};
+use time::OffsetDateTime;
+
 use symbrain_audit::RawJsonlAppender;
 use symbrain_core::{GoText, exit};
 use symbrain_guard_core::external_decision::{
@@ -57,7 +59,7 @@ pub fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) ->
                 &mut input,
                 stdout,
                 audit_path(),
-                chrono::Utc::now().fixed_offset(),
+                go_time::now(),
             ))
         }
         "scan" => Some(guard_scan::run(&args[1..], stdout, stderr)),
@@ -87,7 +89,7 @@ pub fn run_at_path<R: Read, W: Write>(
     mut input: R,
     mut output: W,
     path: PathBuf,
-    now: DateTime<FixedOffset>,
+    now: OffsetDateTime,
 ) -> u8 {
     let mut bytes = Vec::with_capacity(MAX_REQUEST_BYTES + 1);
     let read_result = input
@@ -213,7 +215,7 @@ mod tests {
             br#"{"command":"open"}x"#.as_slice(),
             &mut output,
             data.path().join("symguard/audit.log"),
-            "2026-09-14T12:00:00Z".parse().expect("fixed time"),
+            symbrain_core::go_time::parse_flexible("2026-09-14T12:00:00Z").expect("fixed time"),
         );
         assert_eq!(code, exit::OK);
         assert_eq!(

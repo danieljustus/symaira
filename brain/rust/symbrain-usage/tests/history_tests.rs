@@ -1,4 +1,6 @@
-use chrono::{DateTime, FixedOffset};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -32,7 +34,7 @@ fn fixture(files: &BTreeMap<String, String>) -> tempfile::TempDir {
 #[test]
 fn grok_history_paired_cases() {
     let cases = cases();
-    let now: DateTime<FixedOffset> = cases.now.parse().unwrap();
+    let now: OffsetDateTime = go_time::parse_flexible(&cases.now).unwrap();
     for c in cases.cases {
         let home = fixture(&c.files);
         let h = scan_grok_history(home.path(), &now, &cases.timezone, &Cancellation::default());
@@ -73,7 +75,7 @@ fn history_legacy_contract() {
     let mut r: Report = serde_json::from_str(data).unwrap();
     assert_eq!(serde_json::to_string(&r).unwrap(), data);
     let home = tempfile::tempdir().unwrap();
-    let now = chrono::Utc::now();
+    let now = go_time::now();
     r.providers[0].history = Some(scan_grok_history(
         home.path(),
         &now,
@@ -161,7 +163,7 @@ fn safety_case(kind: &str) {
         _ => unreachable!(),
     }
     let started = std::time::Instant::now();
-    let h = scan_grok_history(&root, &chrono::Utc::now(), "UTC", &cancel);
+    let h = scan_grok_history(&root, &go_time::now(), "UTC", &cancel);
     assert_eq!(h.status, "unavailable", "{kind}");
     assert_eq!(h.daily, [] as [symbrain_usage::HistoryBucket; 0]);
     assert!(started.elapsed() < std::time::Duration::from_secs(3));

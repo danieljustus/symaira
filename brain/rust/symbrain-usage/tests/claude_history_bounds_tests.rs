@@ -1,3 +1,4 @@
+use symbrain_core::go_time;
 use symbrain_usage::{Cancellation, scan_claude_history};
 #[test]
 fn claude_history_native_bounds() {
@@ -68,7 +69,7 @@ fn claude_history_native_bounds() {
             }
             _ => unreachable!(),
         }
-        let h = scan_claude_history(&dir, &chrono::Utc::now(), "fixture", &cancel);
+        let h = scan_claude_history(&dir, &go_time::now(), "fixture", &cancel);
         assert_eq!(h.status, "unavailable", "{mode}");
         assert_eq!(h.daily, [] as [symbrain_usage::HistoryBucket; 0]);
         assert_eq!(h.periods, [] as [symbrain_usage::HistoryBucket; 0]);

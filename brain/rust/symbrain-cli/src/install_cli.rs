@@ -1,8 +1,8 @@
-use chrono::Utc;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use symbrain_core::go_time;
 
 use symbrain_core::exit;
 use symbrain_core::xdg;
@@ -693,8 +693,10 @@ fn install_into(
         },
     };
     if let (Some(snapshot), true) = (snapshot.as_ref(), existed) {
-        match capability.backup_snapshot(snapshot, &Utc::now().format("%Y%m%dT%H%M%SZ").to_string())
-        {
+        match capability.backup_snapshot(
+            snapshot,
+            &go_time::format_strftime(go_time::now(), "%Y%m%dT%H%M%SZ"),
+        ) {
             Ok(backup) => {
                 say!(stdout, "backed up ", location.path, " to ", backup);
                 if !migrated.is_empty() {
@@ -819,7 +821,10 @@ fn uninstall_from(
     let Some(capability) = capability else {
         return exit::GENERIC;
     };
-    match capability.backup_snapshot(&snapshot, &Utc::now().format("%Y%m%dT%H%M%SZ").to_string()) {
+    match capability.backup_snapshot(
+        &snapshot,
+        &go_time::format_strftime(go_time::now(), "%Y%m%dT%H%M%SZ"),
+    ) {
         Ok(backup) => {
             say!(stdout, "backed up ", location.path, " to ", backup);
         }

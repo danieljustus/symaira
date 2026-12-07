@@ -1,6 +1,8 @@
 //! JSON and timestamp formatting compatible with Go's `encoding/json`.
 
-use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Serialize;
 use serde_json::ser::{Formatter, Serializer};
 use std::io;
@@ -33,10 +35,8 @@ pub fn to_go_json_pretty_vec<T: Serialize>(value: &T) -> Result<Vec<u8>, serde_j
 /// Format a timestamp as Go's UTC `time.RFC3339` layout: seconds precision
 /// and a literal `Z`, regardless of the input offset or fractional seconds.
 #[must_use]
-pub fn format_go_rfc3339(timestamp: DateTime<FixedOffset>) -> String {
-    timestamp
-        .with_timezone(&Utc)
-        .to_rfc3339_opts(SecondsFormat::Secs, true)
+pub fn format_go_rfc3339(timestamp: OffsetDateTime) -> String {
+    go_time::rfc3339_secs(timestamp.to_offset(time::UtcOffset::UTC))
 }
 
 struct GoFormatter;
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn formats_utc_seconds_from_fractional_offset_time() {
-        let input: DateTime<FixedOffset> = "2026-09-14T14:00:00.123456789+02:00".parse().unwrap();
+        let input = go_time::parse_flexible("2026-09-14T14:00:00.123456789+02:00").unwrap();
         assert_eq!(format_go_rfc3339(input), "2026-09-14T12:00:00Z");
     }
 }

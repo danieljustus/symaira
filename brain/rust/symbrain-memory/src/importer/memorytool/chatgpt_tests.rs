@@ -4,7 +4,8 @@ use super::chatgpt::ChatGptImporter;
 use super::chatgpt_fs::MAX_EXPORT_BYTES;
 use super::{ExportRef, MemoryToolImporter};
 use crate::importer::test_support::TestDir;
-use chrono::Utc;
+use symbrain_core::go_time;
+
 use std::path::Path;
 
 const LONG: &str = "Hello! How can I help you today? This is a longer response that exceeds the fifty character minimum.";
@@ -14,7 +15,7 @@ fn export_ref(path: &Path) -> ExportRef {
         tool: "chatgpt".into(),
         path: path.to_string_lossy().into_owned(),
         format: "json".into(),
-        modified_at: Utc::now(),
+        modified_at: go_time::now(),
     }
 }
 
@@ -52,7 +53,7 @@ fn imports_long_assistant_messages_only() {
         assert_eq!(facts.len(), want, "{name}");
         if let Some(fact) = facts.first() {
             assert_eq!(fact.source, "chatgpt");
-            assert_eq!(fact.timestamp.timestamp(), 1_700_000_000);
+            assert_eq!(fact.timestamp.unix_timestamp(), 1_700_000_000);
             assert_eq!(fact.metadata["title"].sprint(), "Test Chat");
             assert_eq!(fact.metadata["prompt_mode"].sprint(), "code");
         }

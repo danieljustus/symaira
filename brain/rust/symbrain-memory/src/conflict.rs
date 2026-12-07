@@ -4,7 +4,8 @@
 //! replaced by the newer row, and the contradiction band gets a verdict from
 //! the optional LLM tier (ambiguous when absent or failing).
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::conflict_llm::{self, LlmSettings};
@@ -87,7 +88,7 @@ pub(crate) struct NewMemory<'a> {
     pub embedding: &'a [f32],
     pub embedding_source: &'a str,
     pub created_by: &'a [u8],
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
     pub importance: f64,
 }
 
@@ -138,7 +139,9 @@ fn policy_winner(new: &NewMemory<'_>, candidate: &SearchRow) -> (bool, &'static 
     if new.importance != candidate.importance {
         return (new.importance > candidate.importance, "importance");
     }
-    let candidate_created = candidate.created_at.unwrap_or_default();
+    let candidate_created = candidate
+        .created_at
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
     if new.created_at != candidate_created {
         return (new.created_at > candidate_created, "recency");
     }

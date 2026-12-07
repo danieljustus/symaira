@@ -1,5 +1,6 @@
 use super::*;
 use ring::signature::{ED25519, UnparsedPublicKey};
+use symbrain_core::go_time;
 
 fn string(out: &mut Vec<u8>, value: &[u8]) {
     out.extend(u32::try_from(value.len()).unwrap().to_be_bytes());
@@ -141,7 +142,7 @@ fn quotas_and_no_data() {
             None,
         ),
     ] {
-        let snapshot = parse_balance(body.as_bytes(), chrono::Utc::now()).unwrap();
+        let snapshot = parse_balance(body.as_bytes(), go_time::now()).unwrap();
         assert_eq!(snapshot.meters.len(), count);
         assert_eq!(snapshot.meters[0].used.as_deref(), Some(used));
         assert_eq!(snapshot.balance.as_deref(), balance);
@@ -157,7 +158,7 @@ fn quotas_and_no_data() {
         "null",
         "not JSON",
     ] {
-        assert!(parse_balance(body.as_bytes(), chrono::Utc::now()).is_err());
+        assert!(parse_balance(body.as_bytes(), go_time::now()).is_err());
     }
 }
 

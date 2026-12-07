@@ -13,7 +13,8 @@ use super::{
 use crate::model::StoreError;
 use crate::pii::redact;
 use crate::summarizer::summarize_session;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -26,7 +27,7 @@ pub struct Assembler<'a> {
     pub(super) source: Option<&'a dyn ContextSource>,
     pub(super) embedder: Option<Embedder<'a>>,
     pub(super) estimator: Option<Estimator<'a>>,
-    pub(super) now: &'a dyn Fn() -> DateTime<Utc>,
+    pub(super) now: &'a dyn Fn() -> OffsetDateTime,
     pub(super) config: ContextConfig,
     pub(super) working: Option<WorkingMemoryConfig>,
     pub(super) degradation: Option<DegradationConfig>,
@@ -64,7 +65,7 @@ impl<'a> Assembler<'a> {
     pub fn new(
         source: Option<&'a dyn ContextSource>,
         config: ContextConfig,
-        now: &'a dyn Fn() -> DateTime<Utc>,
+        now: &'a dyn Fn() -> OffsetDateTime,
     ) -> Self {
         Self {
             source,

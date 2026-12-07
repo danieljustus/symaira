@@ -4,6 +4,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use symbrain_core::json_order::SortedValue;
 use symbrain_core::memory_config::{self, Setting};
+use time::OffsetDateTime;
+
 use symbrain_memory::{
     EmbeddingGenerator, HybridSearchRequest, ListRequest, PolicyFilter, QueryLogRequest,
     SearchFilters, Store, TrustFilter, parse_bound_timestamp, parse_max_age_duration,
@@ -170,7 +172,7 @@ fn parse_policy_filter(value: &Value) -> Result<PolicyFilter, GatewayError> {
 fn parse_as_of(
     value: &Value,
     policy: &PolicyFilter,
-) -> Result<Option<chrono::DateTime<chrono::Utc>>, GatewayError> {
+) -> Result<Option<OffsetDateTime>, GatewayError> {
     let raw = optional_str(value, "as_of")?;
     if raw.is_empty() {
         return Ok(None);
@@ -286,7 +288,7 @@ fn conflict_json(marker: &symbrain_memory::MemoryConflictMarker) -> Value {
 
 /// The `created_at` window a temporal query constrains (#1429).
 fn search_window(query: &str) -> Option<symbrain_memory::temporal::TimeWindow> {
-    symbrain_memory::temporal::window_for_query(query, chrono::Utc::now())
+    symbrain_memory::temporal::window_for_query(query, symbrain_core::go_time::now())
 }
 
 fn memory_get(store: &Store, value: &Value) -> Result<String, GatewayError> {
@@ -436,7 +438,7 @@ fn parse_opt_bound(
     value: &Value,
     key: &str,
     end_of_day: bool,
-) -> Result<Option<chrono::DateTime<chrono::Utc>>, GatewayError> {
+) -> Result<Option<OffsetDateTime>, GatewayError> {
     let raw = optional_str(value, key)?;
     if raw.is_empty() {
         return Ok(None);

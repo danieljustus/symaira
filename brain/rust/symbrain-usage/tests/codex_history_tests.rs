@@ -1,6 +1,7 @@
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
 use std::sync::Arc;
+use symbrain_core::go_time;
 use symbrain_usage::{FixtureTransport, ProviderSelection, Service, selected_providers};
 #[test]
 fn codex_history_checkpoint_selected_report() {
@@ -18,7 +19,7 @@ fn codex_history_checkpoint_selected_report() {
     }
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("sessions")).unwrap();
-    let at = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
+    let at = go_time::rfc3339_plain(go_time::now() - time::Duration::seconds(1));
     let line=serde_json::json!({"type":"turn_context","payload":{"model":"gpt-5.4"}}).to_string()+"\n"+&serde_json::json!({"type":"event_msg","timestamp":at,"payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":20,"reasoning_output_tokens":10,"total_tokens":120}}}}).to_string()+"\n";
     std::fs::write(root.path().join("sessions/session.jsonl"), line).unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())

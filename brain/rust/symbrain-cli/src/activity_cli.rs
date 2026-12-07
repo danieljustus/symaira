@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
+use symbrain_core::go_time;
 
 use crate::go_json;
 #[path = "activity_args.rs"]
@@ -265,7 +266,7 @@ fn run_search(
                 let _ = writeln!(
                     stdout,
                     "{}\t{}\t{}",
-                    item.started_at.format("%Y-%m-%dT%H:%M:%SZ"),
+                    go_time::format_strftime(item.started_at, "%Y-%m-%dT%H:%M:%SZ"),
                     item.kind,
                     item.summary
                 );
@@ -367,7 +368,7 @@ fn run_get(
             let _ = writeln!(
                 stdout,
                 "{}\t{}\t{}",
-                item.started_at.format("%Y-%m-%dT%H:%M:%SZ"),
+                go_time::format_strftime(item.started_at, "%Y-%m-%dT%H:%M:%SZ"),
                 item.kind,
                 item.summary
             );

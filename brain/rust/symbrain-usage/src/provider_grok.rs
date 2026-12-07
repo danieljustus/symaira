@@ -3,7 +3,7 @@ fn grok() -> Provider {
     let resolved = resolve_env("GROK_ACCESS_TOKEN");
     if let Some(raw) = env_raw("GROK_ACCESS_TOKEN") {
         return match resolved {
-            Ok(Some((source, token))) => grok_from_token(&token, source, chrono::Utc::now()),
+            Ok(Some((source, token))) => grok_from_token(&token, source, go_time::now()),
             _ => grok_unavailable(
                 "missing",
                 "Could not resolve GROK_ACCESS_TOKEN; check the credential reference",
@@ -12,7 +12,7 @@ fn grok() -> Provider {
         };
     }
     let path = env_path("GROK_HOME", home().join(".grok")).join("auth.json");
-    grok_from_file(&path, chrono::Utc::now())
+    grok_from_file(&path, go_time::now())
 }
 
 fn grok_unavailable(status: &str, detail: &str, source: Option<String>) -> Provider {
@@ -33,11 +33,11 @@ const GROK_LOGIN_HINT: &str =
     "Grok auth expired. Run `grok login` again; usage never refreshes or writes credentials.";
 
 #[allow(clippy::cast_precision_loss)]
-fn grok_token_expired(token: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
-    jwt_expiry(token).is_some_and(|expiry| expiry <= now.timestamp() as f64)
+fn grok_token_expired(token: &str, now: OffsetDateTime) -> bool {
+    jwt_expiry(token).is_some_and(|expiry| expiry <= now.unix_timestamp() as f64)
 }
 
-fn grok_from_token(token: &str, source: String, now: chrono::DateTime<chrono::Utc>) -> Provider {
+fn grok_from_token(token: &str, source: String, now: OffsetDateTime) -> Provider {
     let token = token.trim();
     if token.is_empty() || token.chars().any(char::is_control) {
         return grok_unavailable(
@@ -65,7 +65,7 @@ struct GrokAuthEntry {
     expires: Option<String>,
 }
 
-fn grok_from_file(path: &Path, now: chrono::DateTime<chrono::Utc>) -> Provider {
+fn grok_from_file(path: &Path, now: OffsetDateTime) -> Provider {
     let missing = || {
         grok_unavailable(
             "missing",
@@ -100,11 +100,11 @@ fn grok_from_file(path: &Path, now: chrono::DateTime<chrono::Utc>) -> Provider {
             );
         }
         token = candidate.into();
-        let expiry = chrono::DateTime::parse_from_rfc3339(
+        let expiry = go_time::parse_rfc3339(
             entry.expires_at.as_deref().unwrap_or_default().trim(),
         )
         .or_else(|_| {
-            chrono::DateTime::parse_from_rfc3339(
+            go_time::parse_rfc3339(
                 entry.expires.as_deref().unwrap_or_default().trim(),
             )
         });

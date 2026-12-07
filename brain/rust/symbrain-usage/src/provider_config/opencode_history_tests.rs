@@ -33,7 +33,7 @@ mod opencode_history_tests {
             }
             let h = scan_opencode_history(
                 root.path(),
-                &chrono::Utc::now(),
+                &go_time::now(),
                 "UTC",
                 &crate::Cancellation::default(),
             );
@@ -86,10 +86,7 @@ mod opencode_history_tests {
                     .collect()
             };
             let before = inventory();
-            let now = case["now"]
-                .as_str()
-                .unwrap()
-                .parse::<chrono::DateTime<chrono::Utc>>()
+            let now = symbrain_core::go_time::parse_flexible(case["now"].as_str().unwrap())
                 .unwrap();
             let actual =
                 scan_opencode_history(root.path(), &now, "UTC", &crate::Cancellation::default());

@@ -1,4 +1,6 @@
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +18,10 @@ pub const MAX_QUERY_LENGTH: usize = 512;
 pub struct ActivitySearch {
     pub query: String,
     pub source: String,
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub from: OffsetDateTime,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub to: OffsetDateTime,
     pub limit: usize,
     pub max_tokens: usize,
     #[serde(default)]
@@ -36,8 +40,10 @@ pub struct ActivityItem {
     pub title: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub scope: String,
-    pub started_at: DateTime<Utc>,
-    pub ended_at: DateTime<Utc>,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub started_at: OffsetDateTime,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub ended_at: OffsetDateTime,
     #[serde(skip_serializing_if = "is_zero")]
     pub confidence: f64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -72,10 +78,16 @@ pub struct ActivityStatus {
     pub active_episodes: usize,
     pub segment_ttl: String,
     pub episode_ttl: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub earliest: Option<DateTime<Utc>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub latest: Option<DateTime<Utc>>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "symbrain_core::go_time::serde_rfc3339_option"
+    )]
+    pub earliest: Option<OffsetDateTime>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "symbrain_core::go_time::serde_rfc3339_option"
+    )]
+    pub latest: Option<OffsetDateTime>,
 }
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(v: &f64) -> bool {
@@ -83,9 +95,9 @@ fn is_zero(v: &f64) -> bool {
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn parse_time(raw: String) -> rusqlite::Result<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(&raw)
-        .map(|v| v.with_timezone(&Utc))
+fn parse_time(raw: String) -> rusqlite::Result<OffsetDateTime> {
+    go_time::parse_rfc3339(&raw)
+        .map(|v| v.to_offset(time::UtcOffset::UTC))
         .map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(
                 raw.len(),
@@ -112,7 +124,7 @@ impl Store {
     /// Returns an error when the SQLite query or timestamp decoding fails.
     pub fn activity_get(&self, id: &str) -> Result<Option<ActivityItem>, StoreError> {
         let conn = self.activity_conn()?;
-        let now = crate::gotime::format(Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let segment=conn.query_row("SELECT id,source,granularity,started_at,ended_at,applications,redacted_summary,raw_ref,prior_segment_ids,superseded_by FROM activity_segments WHERE id=? AND expires_at > ?",params![id,now],|r|{Ok(ActivityItem{id:r.get(0)?,kind:"segment".into(),source:r.get(1)?,granularity:r.get(2)?,started_at:parse_time(r.get(3)?)?,ended_at:parse_time(r.get(4)?)?,applications:serde_json::from_str(&r.get::<_,String>(5)?).unwrap_or_default(),summary:r.get(6)?,title:String::new(),scope:String::new(),confidence:0.0,provenance:Provenance{source:r.get(1)?,reference:r.get(7)?,prior_segment_ids:serde_json::from_str(&r.get::<_,String>(8)?).unwrap_or_default(),derived_from:nonempty(r.get(9)?),citations:Vec::new()},tokens:0})}).optional()?;
         if segment.is_some() {
             return Ok(segment);
@@ -125,7 +137,7 @@ impl Store {
     /// Returns an error when the SQLite query or timestamp decoding fails.
     pub fn activity_status(&self) -> Result<ActivityStatus, StoreError> {
         let conn = self.activity_conn()?;
-        let now = crate::gotime::format(Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let segments: i64 = conn.query_row(
             "SELECT COUNT(*) FROM activity_segments WHERE expires_at > ?",
             [&now],

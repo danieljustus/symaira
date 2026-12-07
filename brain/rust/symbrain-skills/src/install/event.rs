@@ -162,7 +162,7 @@ pub fn read_events_go_exact(
 
 /// Appends one event using the current UTC timestamp when the event has none.
 pub fn record_event(path: Option<&Path>, event: OperationEvent) {
-    let timestamp = chrono::Utc::now().to_rfc3339();
+    let timestamp = symbrain_core::go_time::rfc3339_plain(symbrain_core::go_time::now());
     record_event_at(path, event, &timestamp);
 }
 
@@ -175,7 +175,7 @@ pub fn record_event_at(path: Option<&Path>, mut event: OperationEvent, timestamp
     let Some(path) = path else { return };
     if event.ts.is_empty() {
         if timestamp.is_empty() {
-            event.ts = chrono::Utc::now().to_rfc3339();
+            event.ts = symbrain_core::go_time::rfc3339_plain(symbrain_core::go_time::now());
         } else {
             timestamp.clone_into(&mut event.ts);
         }
@@ -296,7 +296,7 @@ pub(crate) fn event_for(
     error: &str,
 ) -> OperationEvent {
     event_for_at(
-        &chrono::Utc::now().to_rfc3339(),
+        &symbrain_core::go_time::rfc3339_plain(symbrain_core::go_time::now()),
         event,
         target,
         name,

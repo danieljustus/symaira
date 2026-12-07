@@ -11,7 +11,9 @@
 
 use super::runner::{Runner, SystemRunner, truncate_bytes};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -61,7 +63,7 @@ impl<'a> GitHub<'a> {
         format!("{}/{}", self.owner, self.repo)
     }
 
-    fn list(&self, kind: &str, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn list(&self, kind: &str, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let (noun, fields) = if kind == "pr" {
             (
                 "pr",
@@ -76,7 +78,7 @@ impl<'a> GitHub<'a> {
         let query = format!(
             "repo:{} is:{noun} created:>={}",
             self.slug(),
-            since.format("%Y-%m-%dT%H:%M:%SZ")
+            go_time::format_strftime(since, "%Y-%m-%dT%H:%M:%SZ")
         );
         let args: Vec<String> = [
             noun,
@@ -122,10 +124,10 @@ impl<'a> GitHub<'a> {
     }
 }
 
-fn parse(raw: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(raw).map_or_else(
+fn parse(raw: &str) -> OffsetDateTime {
+    go_time::parse_rfc3339(raw).map_or_else(
         |_| crate::sync_state::zero_time(),
-        |t| t.with_timezone(&Utc),
+        |t| t.to_offset(time::UtcOffset::UTC),
     )
 }
 
@@ -139,7 +141,7 @@ impl SessionImporter for GitHub<'_> {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Internal)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let mut sessions = Vec::new();
         for (kind, label) in [("pr", "PRs"), ("issue", "issues")] {
             match self.list(kind, since) {
@@ -214,13 +216,12 @@ impl SessionImporter for GitHub<'_> {
 mod tests {
     use super::*;
     use crate::importer::runner::fake::Fake;
-    use chrono::TimeZone;
 
     const PRS: &str = r#"[{"number":7,"title":"Add flag","state":"MERGED","author":"ann","createdAt":"2026-05-01T08:00:00Z","url":"https://example.test/pr/7"}]"#;
     const ISSUES: &str = r#"[{"number":3,"title":"Crash","state":"OPEN","author":"bob","createdAt":"2026-05-02T09:30:00.5Z","url":"https://example.test/issues/3"}]"#;
 
-    fn since() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 4, 1, 0, 0, 0).unwrap()
+    fn since() -> OffsetDateTime {
+        go_time::utc(2026, 4, 1, 0, 0, 0).unwrap()
     }
 
     #[test]
@@ -233,10 +234,8 @@ mod tests {
         assert_eq!(sessions[0].metadata["state"], "MERGED");
         assert_eq!(sessions[0].path, "https://example.test/pr/7");
         assert_eq!(
-            sessions[1].modified_at.timestamp(),
-            Utc.with_ymd_and_hms(2026, 5, 2, 9, 30, 0)
-                .unwrap()
-                .timestamp()
+            sessions[1].modified_at.unix_timestamp(),
+            go_time::utc(2026, 5, 2, 9, 30, 0).unwrap().unix_timestamp()
         );
         let calls = fake.calls.borrow();
         assert_eq!(

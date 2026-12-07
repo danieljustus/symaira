@@ -1,6 +1,7 @@
 //! Native memory read contracts.
 
 use super::{MEMORY_LIST_USAGE, OsString, OutputFormat, Write, exit, flags, open_store};
+use symbrain_core::go_time;
 
 pub(super) fn run_list(
     args: &[OsString],
@@ -62,9 +63,10 @@ pub(super) fn run_list(
                 let _ = writeln!(stdout, "ID\tSCOPE\tCREATED\tCONTENT");
                 for row in &rows {
                     let created = row.created_at.map_or_default(|time| {
-                        time.with_timezone(&chrono::Utc)
-                            .format("%Y-%m-%dT%H:%M:%SZ")
-                            .to_string()
+                        go_time::format_strftime(
+                            time.to_offset(time::UtcOffset::UTC),
+                            "%Y-%m-%dT%H:%M:%SZ",
+                        )
                     });
                     write_row(
                         stdout,

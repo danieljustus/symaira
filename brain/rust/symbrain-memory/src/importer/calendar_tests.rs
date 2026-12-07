@@ -4,9 +4,9 @@ use super::*;
 use crate::importer::http::fake::FakeHttp;
 use crate::importer::runner::fake::Fake;
 use crate::importer::test_support::TestDir;
-use chrono::TimeZone;
+use symbrain_core::go_time;
 
-const NOW: fn() -> DateTime<Utc> = || Utc.with_ymd_and_hms(2026, 8, 1, 0, 0, 0).unwrap();
+const NOW: fn() -> OffsetDateTime = || go_time::utc(2026, 8, 1, 0, 0, 0).unwrap();
 const TOKEN: &str = r#"{"access_token":"tok123","token_type":"Bearer"}"#;
 const EVENTS: &str = r#"{"items":[
   {"id":"e1","summary":"Standup","location":"Room 1","start":{"dateTime":"2026-08-02T09:00:00+02:00"},"organizer":{"email":"boss@x.test","name":"Boss"},"attendees":[{"email":"a@x.test","name":"Ann"},{"email":"b@x.test"}],"recurringEventId":"r9"},
@@ -22,13 +22,13 @@ fn discovers_events_with_a_file_token() {
     let http = FakeHttp::new(vec![("/events?", 200, EVENTS.to_owned())]);
     let vault = Fake::new(vec![]);
     let importer = Calendar::with_io("", &token.to_string_lossy(), false, 0, &http, &vault, &NOW);
-    let since = Utc.with_ymd_and_hms(2026, 7, 25, 0, 0, 0).unwrap();
+    let since = go_time::utc(2026, 7, 25, 0, 0, 0).unwrap();
     let sessions = importer.discover_sessions(since).unwrap();
     let ids: Vec<_> = sessions.iter().map(|s| s.session_id.as_str()).collect();
     assert_eq!(ids, ["e1", "e3"]);
     assert_eq!(
         sessions[0].modified_at,
-        Utc.with_ymd_and_hms(2026, 8, 2, 7, 0, 0).unwrap()
+        go_time::utc(2026, 8, 2, 7, 0, 0).unwrap()
     );
     assert_eq!(sessions[0].metadata["organizer"], "Boss");
     assert_eq!(sessions[0].metadata["attendees"], "Ann, b@x.test");
@@ -69,10 +69,7 @@ fn import_event_and_vault_fallback() {
         assert_eq!(fact.metadata["end"], "2026-08-02T10:30:00Z");
         assert_eq!(fact.metadata["recurring_id"], "r9");
         assert_eq!(fact.metadata["calendar"], "work");
-        assert_eq!(
-            fact.timestamp,
-            Utc.with_ymd_and_hms(2026, 8, 2, 9, 30, 0).unwrap()
-        );
+        assert_eq!(fact.timestamp, go_time::utc(2026, 8, 2, 9, 30, 0).unwrap());
         assert_eq!(
             http.calls.borrow()[0].0,
             "https://www.googleapis.com/calendar/v3/calendars/work/events/e1"

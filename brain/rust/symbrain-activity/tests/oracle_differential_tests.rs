@@ -1,10 +1,10 @@
 use std::fs;
 
-use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use symbrain_activity::{
     ActivityError, ReadItem, SearchOptions, SearchPage, bound_items, validate_search_options,
 };
+use symbrain_core::go_time;
 use symbrain_patterns::{Episode, Pattern, Store, name, promote};
 use tempfile::tempdir;
 
@@ -77,8 +77,8 @@ fn activity_validation_messages_match_go() {
         let options = SearchOptions {
             query: case.query,
             source: String::new(),
-            from: case.from.parse::<DateTime<Utc>>().expect("from"),
-            to: case.to.parse::<DateTime<Utc>>().expect("to"),
+            from: go_time::parse_flexible(&case.from).expect("from"),
+            to: go_time::parse_flexible(&case.to).expect("to"),
             limit: case.limit,
             max_tokens: case.max_tokens,
             include_episodes: false,

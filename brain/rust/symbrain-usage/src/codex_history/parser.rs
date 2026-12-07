@@ -1,5 +1,7 @@
 use crate::{claude_history::Entry, history::Event};
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -79,7 +81,7 @@ pub(super) struct Parser {
     session: String,
     meta: bool,
     child: bool,
-    created: Option<DateTime<Utc>>,
+    created: Option<OffsetDateTime>,
     poisoned: bool,
     last_only_seen: BTreeMap<String, [u64; 4]>,
     replay_seen: BTreeSet<String>,
@@ -102,7 +104,9 @@ impl Parser {
                 || non_null(&v["parent_thread_id"])
                 || v["thread_source"] == "subagent"
                 || non_null(&v["source"]["subagent"]);
-            self.created = o["timestamp"].as_str().and_then(|s| s.parse().ok());
+            self.created = o["timestamp"]
+                .as_str()
+                .and_then(|s| go_time::parse_flexible(s).ok());
             return true;
         }
         if o["type"] == "turn_context" {
@@ -127,11 +131,11 @@ impl Parser {
             let gate = self.created.or_else(|| {
                 o["timestamp"]
                     .as_str()
-                    .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+                    .and_then(|s| go_time::parse_flexible(s).ok())
             });
             if let Some((start, gate)) = v["started_at"].as_f64().zip(gate)
                 && start
-                    >= serde_json::Number::from(gate.timestamp())
+                    >= serde_json::Number::from(gate.unix_timestamp())
                         .as_f64()
                         .unwrap_or(f64::INFINITY)
             {
@@ -202,7 +206,7 @@ impl Parser {
         }
         let at = o["timestamp"]
             .as_str()
-            .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+            .and_then(|s| go_time::parse_flexible(s).ok())
             .ok_or(())?;
         if let Some(m) = model(v).or_else(|| model(info)) {
             self.model = m.into();

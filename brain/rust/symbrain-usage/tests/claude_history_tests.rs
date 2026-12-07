@@ -1,6 +1,7 @@
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
 use std::sync::Arc;
+use symbrain_core::go_time;
 use symbrain_usage::{FixtureTransport, ProviderSelection, Service, selected_providers};
 #[test]
 fn claude_history_checkpoint_selected_report() {
@@ -18,7 +19,7 @@ fn claude_history_checkpoint_selected_report() {
     }
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("projects")).unwrap();
-    let at = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
+    let at = go_time::rfc3339_plain(go_time::now() - time::Duration::seconds(1));
     let line=serde_json::json!({"type":"assistant","timestamp":at,"requestId":"req-synthetic","message":{"id":"msg-synthetic","role":"assistant","model":"claude-sonnet-4-5","stop_reason":"end_turn","usage":{"input_tokens":100,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40}}}).to_string()+"\n";
     std::fs::write(root.path().join("projects/session.jsonl"), line).unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())

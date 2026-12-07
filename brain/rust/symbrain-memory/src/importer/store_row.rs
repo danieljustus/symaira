@@ -3,7 +3,8 @@
 
 use crate::model::{Store, StoreError};
 use crate::{gotime, lsh, write};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::params;
 use std::collections::BTreeMap;
 
@@ -14,8 +15,8 @@ pub(super) struct AgentRow<'a> {
     /// Stored as given (the smart importer hashes the unredacted text).
     pub content_hash: &'a str,
     pub metadata: &'a BTreeMap<String, String>,
-    pub created: DateTime<Utc>,
-    pub now: DateTime<Utc>,
+    pub created: OffsetDateTime,
+    pub now: OffsetDateTime,
     pub staged: bool,
     /// Vector, embedding source and model.
     pub embedding: (&'a [f32], &'a str, &'a str),

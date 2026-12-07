@@ -95,7 +95,7 @@ pub fn new_marker(
         name: name.to_owned(),
         rendered_at: rendered_at.to_string_lossy().into_owned(),
         mode: "copy".to_owned(),
-        installed: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        installed: symbrain_core::go_time::rfc3339_secs(symbrain_core::go_time::now()),
         source_hash: source_hash.to_owned(),
         allow_executable,
         extra: std::collections::BTreeMap::new(),

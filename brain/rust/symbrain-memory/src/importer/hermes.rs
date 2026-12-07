@@ -6,7 +6,9 @@
 use super::util::home_dir;
 use super::{ImportResult, ImportedFact, SessionImporter, SessionRef};
 use crate::gotime;
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::BTreeMap;
@@ -131,7 +133,7 @@ impl SessionImporter for Hermes {
     fn is_transcript(&self) -> bool {
         true
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let path: PathBuf = if self.custom_path.is_empty() {
             home_dir()?.join(".hermes").join("state.db")
         } else {
@@ -164,7 +166,7 @@ impl SessionImporter for Hermes {
                 tool: "hermes".into(),
                 session_id,
                 path: path.to_string_lossy().into_owned(),
-                modified_at: Utc::now(),
+                modified_at: go_time::now(),
                 metadata: BTreeMap::new(),
             })
             .collect())
@@ -221,15 +223,14 @@ impl SessionImporter for Hermes {
 mod tests {
     use super::*;
     use crate::importer::test_support::TestDir;
-    use chrono::TimeZone;
 
     const LONG: &str = "A long assistant reply that is comfortably above fifty bytes in size.";
 
-    fn at(day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 5, day, 8, 0, 0).unwrap()
+    fn at(day: u32) -> OffsetDateTime {
+        go_time::utc(2026, 5, day, 8, 0, 0).unwrap()
     }
 
-    fn fixture(dir: &TestDir, ddl: &str, rows: &[(&str, &str, &str, DateTime<Utc>)]) -> String {
+    fn fixture(dir: &TestDir, ddl: &str, rows: &[(&str, &str, &str, OffsetDateTime)]) -> String {
         let path = dir.path().join("state.db");
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(ddl).unwrap();

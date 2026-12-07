@@ -91,8 +91,8 @@ fn kimi_file_credential(path: &Path) -> (Option<String>, Option<f64>) {
 #[allow(clippy::cast_precision_loss)] // Subsecond precision is sufficient for expiry.
 fn kimi_expiry_seconds(value: &serde_json::Value) -> Option<f64> {
     if let Some(text) = value.as_str() {
-        return chrono::DateTime::parse_from_rfc3339(text).ok()
-            .map(|time| time.timestamp_millis() as f64 / 1000.0);
+        return symbrain_core::go_time::parse_rfc3339(text).ok()
+            .map(|time| symbrain_core::go_time::unix_millis(time) as f64 / 1000.0);
     }
     value.as_f64().filter(|seconds| (-62_135_596_800.0..253_402_300_800.0).contains(seconds))
 }

@@ -6,7 +6,8 @@
 use super::Recalled;
 use super::format::prefix;
 use super::layers::age;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use std::fmt::Write as _;
 
 /// How much content a receipt quotes.
@@ -31,7 +32,7 @@ fn go_quote(text: &str) -> String {
 
 /// `◉ memory: "daemon runs on port 8787" (project, 3d)`.
 #[must_use]
-pub(crate) fn mint(item: &Recalled, now: DateTime<Utc>) -> String {
+pub(crate) fn mint(item: &Recalled, now: OffsetDateTime) -> String {
     let normalized = item
         .content
         .split_whitespace()

@@ -1,3 +1,4 @@
+use symbrain_core::go_time;
 use symbrain_usage::{Cancellation, scan_claude_history};
 #[test]
 fn claude_history_complete_json_corpus() {
@@ -10,7 +11,7 @@ fn claude_history_complete_json_corpus() {
         let path = project.join("agent.jsonl");
         let source = case["source"].as_str().unwrap().as_bytes();
         std::fs::write(&path, source).unwrap();
-        let now = chrono::DateTime::parse_from_rfc3339(case["now"].as_str().unwrap()).unwrap();
+        let now = go_time::parse_rfc3339(case["now"].as_str().unwrap()).unwrap();
         let history = scan_claude_history(root.path(), &now, "fixture", &Cancellation::default());
         let actual = serde_json::to_value(history).unwrap();
         assert_eq!(actual, case["expected"], "{}", case["name"]);

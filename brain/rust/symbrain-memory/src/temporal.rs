@@ -6,7 +6,9 @@
 //! the matching UTC window. The clock is injected; weak or future signals
 //! ("tomorrow", "bald") yield `None`.
 
-use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
+use symbrain_core::go_time;
+use time::{Date, Duration, OffsetDateTime};
+
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -19,15 +21,15 @@ pub const EXTRACTION_SETTING: &str = "search.temporal_extraction_enabled";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TimeWindow {
     /// Inclusive start.
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<OffsetDateTime>,
     /// Exclusive end.
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<OffsetDateTime>,
 }
 
 impl TimeWindow {
     /// Whether `at` falls inside the window: `from` inclusive, `to` exclusive.
     #[must_use]
-    pub fn contains(&self, at: DateTime<Utc>) -> bool {
+    pub fn contains(&self, at: OffsetDateTime) -> bool {
         self.from.is_none_or(|from| at >= from) && self.to.is_none_or(|to| at < to)
     }
 
@@ -147,13 +149,11 @@ fn rules() -> &'static Vec<(Regex, Rule)> {
     })
 }
 
-fn midnight(date: NaiveDate) -> DateTime<Utc> {
-    date.and_hms_opt(0, 0, 0)
-        .expect("midnight is valid")
-        .and_utc()
+fn midnight(date: Date) -> OffsetDateTime {
+    date.midnight().assume_utc()
 }
 
-fn day_window(start: NaiveDate) -> TimeWindow {
+fn day_window(start: Date) -> TimeWindow {
     let from = midnight(start);
     TimeWindow {
         from: Some(from),
@@ -161,23 +161,23 @@ fn day_window(start: NaiveDate) -> TimeWindow {
     }
 }
 
-fn monday_of(date: NaiveDate) -> NaiveDate {
-    date - Duration::days(i64::from(date.weekday().num_days_from_monday()))
+fn monday_of(date: Date) -> Date {
+    date - Duration::days(i64::from(date.weekday().number_days_from_monday()))
 }
 
-fn span(start: NaiveDate, months: u32) -> Option<TimeWindow> {
-    let end = start.checked_add_months(Months::new(months))?;
+fn span(start: Date, months: u32) -> Option<TimeWindow> {
+    let end = go_time::add_months(start, i32::try_from(months).ok()?)?;
     Some(TimeWindow {
         from: Some(midnight(start)),
         to: Some(midnight(end)),
     })
 }
 
-fn window(rule: Rule, now: DateTime<Utc>, count: Option<&str>) -> Option<TimeWindow> {
-    let today = now.date_naive();
-    let first_of_month = today.with_day(1)?;
+fn window(rule: Rule, now: OffsetDateTime, count: Option<&str>) -> Option<TimeWindow> {
+    let today = now.date();
+    let first_of_month = today.replace_day(1).ok()?;
     match rule {
-        Rule::Yesterday => Some(day_window(today.pred_opt()?)),
+        Rule::Yesterday => Some(day_window(today.previous_day()?)),
         Rule::Today => Some(day_window(today)),
         Rule::LastWeek | Rule::ThisWeek => {
             let this = monday_of(today);
@@ -192,15 +192,15 @@ fn window(rule: Rule, now: DateTime<Utc>, count: Option<&str>) -> Option<TimeWin
                 to: Some(from + Duration::hours(WEEK)),
             })
         }
-        Rule::LastMonth => span(first_of_month.checked_sub_months(Months::new(1))?, 1),
+        Rule::LastMonth => span(go_time::add_months(first_of_month, -1)?, 1),
         Rule::ThisMonth => span(first_of_month, 1),
-        Rule::LastYear => span(NaiveDate::from_ymd_opt(today.year() - 1, 1, 1)?, 12),
-        Rule::ThisYear => span(NaiveDate::from_ymd_opt(today.year(), 1, 1)?, 12),
+        Rule::LastYear => span(go_time::date(today.year() - 1, 1, 1)?, 12),
+        Rule::ThisYear => span(go_time::date(today.year(), 1, 1)?, 12),
         Rule::Back(hours) => {
             let n: i64 = count?.parse().ok().filter(|n| *n > 0)?;
-            let delta = Duration::try_hours(n.checked_mul(hours)?)?;
+            let delta = Duration::seconds(n.checked_mul(hours)?.checked_mul(3600)?);
             Some(TimeWindow {
-                from: Some(now.checked_sub_signed(delta)?),
+                from: Some(now.checked_sub(delta)?),
                 to: None,
             })
         }
@@ -209,7 +209,7 @@ fn window(rule: Rule, now: DateTime<Utc>, count: Option<&str>) -> Option<TimeWin
 
 /// Scans `s` for a supported expression relative to `now`.
 #[must_use]
-pub fn extract(s: &str, now: DateTime<Utc>) -> Option<Extracted> {
+pub fn extract(s: &str, now: OffsetDateTime) -> Option<Extracted> {
     let s = s.trim();
     if s.is_empty() {
         return None;
@@ -260,7 +260,7 @@ pub fn extraction_enabled() -> bool {
 pub fn window_for_query_in(
     entries: &[Entry],
     query: &str,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Option<TimeWindow> {
     if !extraction_enabled_in(entries) {
         return None;
@@ -270,7 +270,7 @@ pub fn window_for_query_in(
 
 /// [`window_for_query_in`] against the process-wide memory config.
 #[must_use]
-pub fn window_for_query(query: &str, now: DateTime<Utc>) -> Option<TimeWindow> {
+pub fn window_for_query(query: &str, now: OffsetDateTime) -> Option<TimeWindow> {
     window_for_query_in(memory_config::snapshot().unwrap_or_default(), query, now)
 }
 

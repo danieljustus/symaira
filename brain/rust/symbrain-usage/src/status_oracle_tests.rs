@@ -1,5 +1,6 @@
 //! All remote constructor/status paths over the production HTTPS builder.
 use super::*;
+use symbrain_core::go_time;
 fn file_state(root: &std::path::Path) -> BTreeMap<String, Value> {
     fn visit(path: &std::path::Path, root: &std::path::Path, values: &mut BTreeMap<String, Value>) {
         let metadata = std::fs::symlink_metadata(path).unwrap();
@@ -50,9 +51,9 @@ pub(super) fn compare_with_count(expected_cases: usize) -> Value {
             _ => panic!("complete remote registry"),
         };
         let transport = Arc::new(super::wire::wired(row));
-        let start = chrono::Utc::now();
+        let start = go_time::now();
         let report = Service::with_transport(vec![provider], transport.clone()).report();
-        let end = chrono::Utc::now();
+        let end = go_time::now();
         let raw = serde_json::to_value(&report).unwrap();
         assert_eq!(
             report_value(report, start, end),
@@ -85,7 +86,7 @@ pub(super) fn compare_with_count(expected_cases: usize) -> Value {
             "{} owned metadata/bytes untouched",
             row["id"]
         );
-        observed.push(json!({"id":row["id"],"report":raw,"started":start,"finished":end,"requests":requests,"filesystem":before,"read_only":true}));
+        observed.push(json!({"id":row["id"],"report":raw,"started":symbrain_core::go_time::go_rfc3339_nano(start),"finished":symbrain_core::go_time::go_rfc3339_nano(end),"requests":requests,"filesystem":before,"read_only":true}));
     }
     let output = json!({"cases":expected_cases,"records":observed,"full_reports":expected_cases,"read_only":expected_cases});
     std::fs::write(

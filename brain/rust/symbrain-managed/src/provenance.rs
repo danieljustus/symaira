@@ -5,9 +5,9 @@ use std::path::Path;
 
 use std::fs;
 
-use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use symbrain_core::go_time;
 
 use crate::{Core, ManagedError};
 
@@ -202,7 +202,7 @@ pub(super) fn record_release_provenance(
         source: "release",
         version: &core.version,
         repo: &core.repo,
-        built_at: Utc::now().to_rfc3339_opts(SecondsFormat::AutoSi, true),
+        built_at: go_time::rfc3339_auto(go_time::now()),
         binary_sha256: symbrain_core::hex::lower(Sha256::digest(binary)),
     };
     write_record(bin_dir, &core.binary_name, &provenance)

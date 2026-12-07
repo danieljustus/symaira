@@ -6,7 +6,8 @@
 use super::util::{from_millis, home_dir};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
 use crate::consolidation_prompts::{PROMPT_FAMILY_CODE, PROMPT_MODE_KEY};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -100,7 +101,7 @@ impl SessionImporter for OpenCode {
     fn is_transcript(&self) -> bool {
         true
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let path = self.db_path();
         if path.is_empty() || !std::path::Path::new(&path).exists() {
             return Ok(Vec::new());
@@ -111,7 +112,7 @@ impl SessionImporter for OpenCode {
             .prepare("SELECT id, title, directory, time_created, time_updated, agent, model FROM session WHERE time_updated > ? ORDER BY time_updated DESC")
             .map_err(wrap)?;
         let rows = statement
-            .query_map([since.timestamp_millis()], |r| {
+            .query_map([since.unix_timestamp_nanos() as i64 / 1_000_000], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
@@ -208,13 +209,15 @@ impl SessionImporter for OpenCode {
 mod tests {
     use super::*;
     use crate::importer::test_support::TestDir;
-    use chrono::TimeZone;
+    use symbrain_core::go_time;
+
     use rusqlite::params;
 
     fn ms(day: u32) -> i64 {
-        Utc.with_ymd_and_hms(2026, 6, day, 12, 0, 0)
+        go_time::utc(2026, 6, day, 12, 0, 0)
             .unwrap()
-            .timestamp_millis()
+            .unix_timestamp_nanos() as i64
+            / 1_000_000
     }
 
     fn fixture(dir: &TestDir) -> String {
@@ -283,12 +286,15 @@ mod tests {
         let path = fixture(&dir);
         let importer = OpenCode::new(&path);
         let sessions = importer
-            .discover_sessions(Utc.with_ymd_and_hms(2026, 6, 10, 0, 0, 0).unwrap())
+            .discover_sessions(go_time::utc(2026, 6, 10, 0, 0, 0).unwrap())
             .unwrap();
         assert_eq!(sessions.len(), 1);
         let s = &sessions[0];
         assert_eq!(
-            (s.session_id.as_str(), s.modified_at.timestamp_millis()),
+            (
+                s.session_id.as_str(),
+                s.modified_at.unix_timestamp_nanos() as i64 / 1_000_000
+            ),
             ("ses_new", ms(20))
         );
         assert_eq!(s.metadata["prompt_mode"], "code");
@@ -305,7 +311,10 @@ mod tests {
         );
         assert_eq!(facts[0].metadata["model"], "anthropic/sonnet");
         assert_eq!(facts[0].metadata["message_id"], "m2");
-        assert_eq!(facts[0].timestamp.timestamp_millis(), ms(20));
+        assert_eq!(
+            facts[0].timestamp.unix_timestamp_nanos() as i64 / 1_000_000,
+            ms(20)
+        );
         assert_eq!(
             (
                 importer.category(),

@@ -4,7 +4,9 @@ use super::{Server, auth::Claims, go_json, rfc3339, sync_decode, wire};
 use crate::gojson::{self, Members};
 use crate::serve_store::{ApplyMode, RelayBlob, SyncRow};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chrono::{DateTime, SecondsFormat, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use hyper::Method;
 use std::collections::BTreeMap;
 
@@ -17,7 +19,7 @@ fn parse_go_int(text: &str) -> Option<i64> {
     text.parse::<i64>().ok()
 }
 
-fn rfc3339_nano(time: DateTime<Utc>) -> String {
+fn rfc3339_nano(time: OffsetDateTime) -> String {
     gojson::timestamp(Some(time)).unwrap_or_default()
 }
 
@@ -180,10 +182,7 @@ impl Server {
         if let Some(cursor) = next_cursor {
             members.string("next_cursor", &cursor);
         }
-        members.string(
-            "server_time",
-            &Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
-        );
+        members.string("server_time", &go_time::rfc3339_secs(go_time::now()));
         wire::raw_json(200, members.finish())
     }
 
@@ -326,7 +325,7 @@ impl Server {
                 .collect::<Vec<_>>();
             let mut members = Members::default();
             members.raw("blobs", &array(&rendered));
-            members.string("server_time", &rfc3339_nano(Utc::now()));
+            members.string("server_time", &rfc3339_nano(go_time::now()));
             return wire::raw_json(200, members.finish());
         }
         if method != Method::POST {

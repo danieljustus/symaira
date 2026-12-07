@@ -1,3 +1,4 @@
+use symbrain_core::go_time;
 use symbrain_usage::{Cancellation, scan_codex_history};
 #[test]
 fn codex_history_complete_json_corpus() {
@@ -10,7 +11,7 @@ fn codex_history_complete_json_corpus() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, source.as_str().unwrap()).unwrap();
         }
-        let now = chrono::DateTime::parse_from_rfc3339(case["now"].as_str().unwrap()).unwrap();
+        let now = go_time::parse_rfc3339(case["now"].as_str().unwrap()).unwrap();
         let history = scan_codex_history(root.path(), &now, "fixture", &Cancellation::default());
         let actual = serde_json::to_value(history).unwrap();
         assert_eq!(actual, case["expected"], "{}", case["name"]);

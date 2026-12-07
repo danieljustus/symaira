@@ -3,6 +3,7 @@
 use super::test_support::*;
 use crate::schema::{INDEXES, SCHEMA};
 use rusqlite::Connection;
+use symbrain_core::go_time;
 
 fn changed_table(schema: &str, table: &str, old: &str, new: &str) -> String {
     let start = schema
@@ -220,10 +221,7 @@ fn proven_old_query_default_preserves_rows_ddl_and_reopen_then_accepts_writes() 
         let timestamp: String = conn
             .query_row("SELECT ts FROM sync_oplog LIMIT 1", [], |row| row.get(0))
             .unwrap();
-        assert!(
-            chrono::DateTime::parse_from_rfc3339(&timestamp).is_ok(),
-            "{timestamp}"
-        );
+        assert!(go_time::parse_rfc3339(&timestamp).is_ok(), "{timestamp}");
         assert_eq!(
             scalar(
                 &conn,

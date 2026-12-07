@@ -13,7 +13,9 @@ use super::{Provider, UsageError, request_for};
 use crate::parser::{fmt_num, parse_snapshot};
 use crate::transport::{Cancellation, Request, Response, Transport};
 use crate::{OrgBilling, UsageMeter, UsageSnapshot};
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -29,7 +31,7 @@ pub(super) fn fetch(
 ) -> Result<UsageSnapshot, UsageError> {
     let request = request_for(provider, "api", provider.credential(), None);
     let response = fetch_one_response(provider, transport, cancel, request)?;
-    let now = Utc::now();
+    let now = go_time::now();
     match parse_snapshot(&provider.id, "api", &response.body, now) {
         // Only an organization-billed seat: no per-seat meter and the explicit marker.
         Err(_) if token_based_billing(&response.body) => {
@@ -50,7 +52,7 @@ fn org_snapshot(
     provider: &Provider,
     transport: &Arc<dyn Transport>,
     cancel: &Cancellation,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> UsageSnapshot {
     let (meter, billing) = lookup(provider, transport, cancel);
     UsageSnapshot {

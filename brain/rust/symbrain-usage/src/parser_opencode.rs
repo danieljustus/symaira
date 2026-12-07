@@ -1,13 +1,14 @@
 //! `OpenCode` JSON-first, JS-literal fallback (`internal/usage/opencode_parse.go`).
 use super::{UsageError, UsageSnapshot, meter};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
 
 type Window = (f64, Option<f64>);
 
-pub(super) fn parse(body: &[u8], now: DateTime<Utc>) -> Result<UsageSnapshot, UsageError> {
+pub(super) fn parse(body: &[u8], now: OffsetDateTime) -> Result<UsageSnapshot, UsageError> {
     let mut windows = Vec::new();
     if let Ok(value) = serde_json::from_slice::<Value>(body) {
         collect_windows(&value, &mut windows);
@@ -26,8 +27,8 @@ pub(super) fn parse(body: &[u8], now: DateTime<Utc>) -> Result<UsageSnapshot, Us
             // Go converts seconds to integer nanoseconds, not integer seconds.
             #[allow(clippy::cast_possible_truncation)]
             let reset = reset.and_then(|value| {
-                now.checked_add_signed(chrono::Duration::nanoseconds((value * 1e9) as i64))
-                    .map(|time| time.fixed_offset())
+                now.checked_add(time::Duration::nanoseconds((value * 1e9) as i64))
+                    .map(|time| time)
             });
             meter(
                 if index == 0 { "5h window" } else { "This week" },

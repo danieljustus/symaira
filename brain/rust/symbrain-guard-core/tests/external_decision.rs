@@ -1,8 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
+use symbrain_core::go_time;
 
 use base64::Engine;
-use chrono::{DateTime, FixedOffset};
+use time::{OffsetDateTime, UtcOffset};
+
 use serde::Deserialize;
 use symbrain_guard_core::external_decision::{
     AuditSink, ExternalDecision, ExternalDecisionAudit, evaluate_at,
@@ -63,8 +65,8 @@ fn fixture() -> Fixture {
         .expect("valid oracle fixture")
 }
 
-fn fixed_now() -> DateTime<FixedOffset> {
-    "2026-09-14T12:00:00Z".parse().expect("fixed RFC3339 time")
+fn fixed_now() -> OffsetDateTime {
+    symbrain_core::go_time::parse_flexible("2026-09-14T12:00:00Z").expect("fixed RFC3339 time")
 }
 
 const PINNED_COMMIT: &str = "0b585d52915a824664e1377d0a995dff3f5405cd";
@@ -272,7 +274,7 @@ fn deadline_equality_is_expired_with_injected_time() {
     };
     let input = format!(
         r#"{{"command":"open","risk_class":"low","deadline":"{}"}}"#,
-        now.to_rfc3339()
+        go_time::rfc3339_plain(now)
     );
     let response = evaluate_at(input.as_bytes(), now, &mut sink);
     assert_eq!(response.decision, ExternalDecision::Deny);

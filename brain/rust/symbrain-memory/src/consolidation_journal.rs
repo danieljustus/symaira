@@ -13,6 +13,7 @@ use crate::model::{Store, StoreError};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use symbrain_core::go_time;
 
 /// The JSON payload stored in `summary_json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -173,7 +174,7 @@ impl Store {
             tx.execute("DELETE FROM memories WHERE id = ?", [id])
                 .map_err(|e| fail(format!("failed to delete consolidated memory {id}"), &e))?;
         }
-        let now = chrono::Utc::now();
+        let now = go_time::now();
         for id in &summary.archived_ids {
             update_status(&tx, id, "raw", None, now)
                 .map_err(|e| fail(format!("failed to re-activate memory {id}"), &e))?;
@@ -188,7 +189,7 @@ impl Store {
         Ok(format!(
             "Undid consolidation run {} (from {}):\n  Deleted consolidated memories: {}\n  Re-activated archived originals: {}\n  Reparented evidence pairs: {}",
             run.id.chars().take(8).collect::<String>(),
-            run_at.format("%Y-%m-%d %H:%M:%S"),
+            go_time::format_strftime(run_at, "%Y-%m-%d %H:%M:%S"),
             summary.new_memory_ids.len(),
             summary.archived_ids.len(),
             summary.replaced_to_new.len()

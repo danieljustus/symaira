@@ -3,7 +3,9 @@ use crate::{
     Cancellation,
     history::{Event, LocalHistory},
 };
-use chrono::{DateTime, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -87,7 +89,7 @@ fn parse(line: &[u8]) -> Result<Option<Entry>, ()> {
     }
     let at = obj["timestamp"]
         .as_str()
-        .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+        .and_then(|s| go_time::parse_flexible(s).ok())
         .ok_or(())?;
     let message = m["id"].as_str().filter(|s| valid_id(s)).ok_or(())?;
     let request = obj["requestId"]
@@ -197,9 +199,9 @@ fn dedup(entries: Vec<Entry>) -> (Vec<Entry>, usize) {
 
 /// Read-only local-machine history. No credentials, persistent cache, or network access.
 #[must_use]
-pub fn scan_claude_history<T: TimeZone>(
+pub fn scan_claude_history(
     dir: &Path,
-    now: &DateTime<T>,
+    now: &OffsetDateTime,
     timezone: &str,
     cancel: &Cancellation,
 ) -> LocalHistory {
@@ -290,7 +292,7 @@ pub(crate) fn collect_enabled(
             if p.id == "claude" && p.history.is_none() && !history_filled {
                 p.history = Some(scan_claude_history(
                     &home,
-                    &chrono::Local::now(),
+                    &go_time::now_local(),
                     "local",
                     &cancel,
                 ));

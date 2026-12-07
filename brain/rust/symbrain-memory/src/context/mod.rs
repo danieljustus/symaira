@@ -28,7 +28,8 @@ mod store_tests;
 #[cfg(test)]
 mod tests;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -267,7 +268,7 @@ pub struct Recalled {
     /// Tier.
     pub tier: String,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
     /// Retrieval score (aging already applied).
     pub score: f32,
     /// Pending write-path conflict this memory is part of (#1437).

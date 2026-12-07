@@ -1,3 +1,4 @@
+use symbrain_core::go_time;
 use symbrain_usage::{Cancellation, scan_codex_history};
 
 #[test]
@@ -21,7 +22,7 @@ fn codex_history_global_bounds() {
         }
         let h = scan_codex_history(
             root.path(),
-            &chrono::Utc::now(),
+            &go_time::now(),
             "fixture",
             &Cancellation::default(),
         );

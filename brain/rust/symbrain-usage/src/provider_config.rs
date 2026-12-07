@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 /// The service Claude Code stores its OAuth credentials under in the macOS
 /// login keychain. Current versions append a per-installation hex suffix that

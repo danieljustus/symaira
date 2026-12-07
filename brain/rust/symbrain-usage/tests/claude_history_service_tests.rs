@@ -1,6 +1,7 @@
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
 use std::{collections::BTreeMap, sync::Arc};
+use symbrain_core::go_time;
 use symbrain_usage::{FixtureTransport, ProviderSelection, Response, Service, selected_providers};
 #[test]
 fn claude_history_consent_and_quota_independence() {
@@ -43,7 +44,7 @@ fn claude_history_consent_and_quota_independence() {
     }
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("projects")).unwrap();
-    let at = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
+    let at = go_time::rfc3339_plain(go_time::now() - time::Duration::seconds(1));
     let source=serde_json::json!({"type":"assistant","timestamp":at,"requestId":"r","message":{"id":"m","role":"assistant","model":"claude-opus-5-5","stop_reason":"end_turn","content":"synthetic-private-sentinel","usage":{"input_tokens":0,"output_tokens":0}}}).to_string()+"\n";
     let path = root.path().join("projects/session.jsonl");
     std::fs::write(&path, &source).unwrap();

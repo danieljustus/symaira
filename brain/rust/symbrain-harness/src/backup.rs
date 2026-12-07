@@ -1,6 +1,7 @@
-use chrono::{DateTime, Utc};
 use std::io;
 use std::path::{Path, PathBuf};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 use crate::write::AtomicFile;
 
@@ -9,7 +10,7 @@ use crate::write::AtomicFile;
 /// # Errors
 /// Returns an I/O error when the source cannot be read or the atomic backup cannot be written.
 pub fn backup(path: &Path) -> Result<Option<PathBuf>, crate::HarnessError> {
-    backup_at(path, Utc::now())
+    backup_at(path, go_time::now())
 }
 
 /// Backup variant with an injected clock for deterministic contract tests.
@@ -18,7 +19,7 @@ pub fn backup(path: &Path) -> Result<Option<PathBuf>, crate::HarnessError> {
 /// Returns an I/O error when the source cannot be read or the atomic backup cannot be written.
 pub fn backup_at(
     path: &Path,
-    timestamp: DateTime<Utc>,
+    timestamp: OffsetDateTime,
 ) -> Result<Option<PathBuf>, crate::HarnessError> {
     let parent = path
         .parent()
@@ -36,7 +37,9 @@ pub fn backup_at(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(crate::HarnessError::Io(error)),
     };
-    let target =
-        capability.backup_snapshot(&snapshot, &timestamp.format("%Y%m%dT%H%M%SZ").to_string())?;
+    let target = capability.backup_snapshot(
+        &snapshot,
+        &go_time::format_strftime(timestamp, "%Y%m%dT%H%M%SZ"),
+    )?;
     Ok(Some(target))
 }

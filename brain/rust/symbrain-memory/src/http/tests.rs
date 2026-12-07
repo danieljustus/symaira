@@ -11,6 +11,7 @@ use std::{
     net::{TcpListener, TcpStream},
     sync::Arc,
 };
+use symbrain_core::go_time;
 
 const SECRET: &[u8] = b"owned-test-secret";
 
@@ -79,7 +80,7 @@ fn token(sub: &str, jti: &str, exp_offset: i64) -> String {
         "iss": "symaira-memory",
         "sub": sub,
         "jti": jti,
-        "exp": chrono::Utc::now().timestamp() + exp_offset,
+        "exp": go_time::now().unix_timestamp() + exp_offset,
     });
     let payload = URL_SAFE_NO_PAD.encode(claims.to_string());
     let mut mac = Hmac::<Sha256>::new_from_slice(SECRET).expect("mac");

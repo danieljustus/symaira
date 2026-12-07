@@ -179,7 +179,7 @@ pub(crate) fn write_tombstone(
     let stage = replace::unique_name(".symskills-tombstone-")?;
     let bytes = serde_json::to_vec_pretty(&serde_json::json!({
         "name": name,
-        "removed_at": chrono::Utc::now().to_rfc3339(),
+        "removed_at": symbrain_core::go_time::rfc3339_plain(symbrain_core::go_time::now()),
         "schema_version": BASE_SCHEMA_VERSION,
         "target": target,
     }))

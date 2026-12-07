@@ -2,6 +2,7 @@
 mod coverage;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use symbrain_core::go_time;
 use symbrain_usage::{FixtureTransport, ProviderSelection, Response, Service, selected_providers};
 
 // Child environment isolates opt-in and credential discovery from the developer's account.
@@ -45,7 +46,7 @@ fn history_service_independent_of_quota() {
     let home = tempfile::tempdir().unwrap();
     let p = home.path().join("sessions/p");
     std::fs::create_dir_all(&p).unwrap();
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = go_time::rfc3339_plain(go_time::now());
     let event = serde_json::json!({"timestamp":now,"params":{"_meta":{"eventId":"synthetic"},"update":{"sessionUpdate":"turn_completed","usage":{"modelUsage":{"grok-build":{"inputTokens":0,"outputTokens":0,"costUsdTicks":0}}}}}});
     std::fs::write(p.join("updates.jsonl"), format!("{event}\n")).unwrap();
     for mode in ["missing-auth", "quota-error", "disabled", "unselected"] {

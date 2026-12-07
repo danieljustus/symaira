@@ -1,6 +1,7 @@
 #![allow(clippy::too_many_lines)]
 
-use chrono::{DateTime, FixedOffset};
+use time::{OffsetDateTime, UtcOffset};
+
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -297,8 +298,7 @@ fn evaluate_case(case: &Case) -> std::result::Result<String, String> {
         "decide_response" => {
             let input: DecideRequestInput =
                 serde_json::from_value(case.input.clone()).map_err(|e| e.to_string())?;
-            let now: DateTime<FixedOffset> = DECIDE_RESPONSE_NOW
-                .parse::<DateTime<FixedOffset>>()
+            let now: OffsetDateTime = symbrain_core::go_time::parse_flexible(DECIDE_RESPONSE_NOW)
                 .map_err(|e| e.to_string())?;
             let sink_error = input.sink_error.clone();
             let mut sink = |_record: &ExternalDecisionAudit| {
@@ -321,10 +321,8 @@ fn evaluate_case(case: &Case) -> std::result::Result<String, String> {
         "decide_audit" => {
             let input: DecideAuditInput =
                 serde_json::from_value(case.input.clone()).map_err(|e| e.to_string())?;
-            let now: DateTime<FixedOffset> = input
-                .now
-                .parse::<DateTime<FixedOffset>>()
-                .map_err(|e| e.to_string())?;
+            let now: OffsetDateTime =
+                symbrain_core::go_time::parse_flexible(&input.now).map_err(|e| e.to_string())?;
             let mut captured: Option<ExternalDecisionAudit> = None;
             let mut sink = |record: &ExternalDecisionAudit| {
                 captured = Some(record.clone());
@@ -338,10 +336,8 @@ fn evaluate_case(case: &Case) -> std::result::Result<String, String> {
         "grant_authorizes" => {
             let input: GrantAuthorizesInput =
                 serde_json::from_value(case.input.clone()).map_err(|e| e.to_string())?;
-            let now: DateTime<FixedOffset> = input
-                .now
-                .parse::<DateTime<FixedOffset>>()
-                .map_err(|e| e.to_string())?;
+            let now: OffsetDateTime =
+                symbrain_core::go_time::parse_flexible(&input.now).map_err(|e| e.to_string())?;
             let authorized = input.grant.as_ref().is_some_and(|grant| {
                 grant.authorizes(
                     &input.capability,

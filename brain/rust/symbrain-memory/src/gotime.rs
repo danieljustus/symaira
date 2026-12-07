@@ -7,13 +7,14 @@
 //! `ORDER BY created_at`) only agree when both sides use the same rendering,
 //! so the native store writes, binds and parses exactly that form.
 
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 /// Renders an instant the way the shipped database contains it.
 #[must_use]
-pub(crate) fn format(time: DateTime<Utc>) -> String {
-    let base = time.format("%Y-%m-%d %H:%M:%S").to_string();
-    let micros = time.timestamp_subsec_micros();
+pub(crate) fn format(time: OffsetDateTime) -> String {
+    let base = go_time::format_strftime(time, "%Y-%m-%d %H:%M:%S");
+    let micros = time.microsecond();
     if micros == 0 {
         return format!("{base} +0000 UTC");
     }
@@ -26,9 +27,9 @@ pub(crate) fn format(time: DateTime<Utc>) -> String {
 /// Accepts the shipped driver rendering, RFC3339 (rows written by earlier
 /// native builds) and a bare `YYYY-MM-DD HH:MM:SS` (SQLite defaults).
 #[must_use]
-pub(crate) fn parse(raw: &str) -> Option<DateTime<Utc>> {
-    if let Ok(parsed) = DateTime::parse_from_rfc3339(raw) {
-        return Some(parsed.with_timezone(&Utc));
+pub(crate) fn parse(raw: &str) -> Option<OffsetDateTime> {
+    if let Ok(parsed) = go_time::parse_rfc3339(raw) {
+        return Some(parsed.to_offset(time::UtcOffset::UTC));
     }
     let mut body = raw.trim();
     for suffix in ["UTC", "+0000"] {
@@ -42,8 +43,8 @@ pub(crate) fn parse(raw: &str) -> Option<DateTime<Utc>> {
         "%Y-%m-%dT%H:%M:%S%.f",
         "%Y-%m-%dT%H:%M:%S",
     ] {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(body, layout) {
-            return Some(Utc.from_utc_datetime(&naive));
+        if let Some(naive) = go_time::parse_strftime(body, layout) {
+            return Some(naive.assume_utc());
         }
     }
     None

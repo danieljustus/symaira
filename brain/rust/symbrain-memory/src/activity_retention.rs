@@ -9,7 +9,8 @@
 use crate::activity_episode::episode_by_id;
 use crate::gotime;
 use crate::model::{Store, StoreError};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, params};
 
 /// Rows removed by an expiry pass or an explicit clear.
@@ -80,7 +81,7 @@ impl Store {
     ///
     /// # Errors
     /// A SQLite error or a failed disk-clean check.
-    pub fn expire_activity(&self, now: DateTime<Utc>) -> Result<RetentionResult, StoreError> {
+    pub fn expire_activity(&self, now: OffsetDateTime) -> Result<RetentionResult, StoreError> {
         let conn = self.lock()?;
         let stamp = gotime::format(now);
         let transaction = conn.unchecked_transaction()?;
@@ -134,8 +135,8 @@ impl Store {
     /// A non-increasing range or a SQLite error.
     pub fn clear_activity_range(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
+        start: OffsetDateTime,
+        end: OffsetDateTime,
     ) -> Result<RetentionResult, StoreError> {
         if end <= start {
             return Err(invalid("activity clear range must be increasing"));

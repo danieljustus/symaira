@@ -6,7 +6,8 @@ use crate::sync_client_time::GoTime;
 use crate::sync_graph::{GraphDelta, MemoryExtras, extras_for, graph_since};
 use crate::sync_graph_apply::{GraphApplied, apply_extras, apply_graph};
 use crate::sync_state::render_cursor;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use std::collections::BTreeMap;
 
 fn text(error: &impl std::fmt::Display) -> String {
@@ -45,7 +46,10 @@ impl Store {
         apply_extras(&conn, memory_id, extras).map_err(|error| text(&error))
     }
 
-    pub(crate) fn serve_graph_since(&self, since: DateTime<Utc>) -> Result<GraphDelta, StoreError> {
+    pub(crate) fn serve_graph_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> Result<GraphDelta, StoreError> {
         let conn = self.lock()?;
         Ok(graph_since(&conn, &render_cursor(since))?)
     }

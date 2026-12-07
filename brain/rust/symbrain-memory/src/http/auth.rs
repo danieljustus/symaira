@@ -8,6 +8,7 @@ use serde::Deserialize;
 use sha2::Sha256;
 use std::collections::HashSet;
 use std::sync::Mutex;
+use symbrain_core::go_time;
 use zeroize::Zeroizing;
 
 pub(super) struct Auth {
@@ -103,7 +104,7 @@ impl Server {
         if revoked {
             return Err("token has been revoked");
         }
-        if chrono::Utc::now().timestamp() > claims.exp {
+        if go_time::now().unix_timestamp() > claims.exp {
             return Err("token expired");
         }
         Ok(claims)

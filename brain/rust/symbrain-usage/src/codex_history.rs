@@ -1,6 +1,8 @@
 //! Canonical rollout-only history; token counts, no account attribution or credential I/O.
 use crate::{Cancellation, LocalHistory, claude_history::Entry};
-use chrono::{DateTime, TimeZone};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 mod parser;
 use parser::Parser;
 use std::{
@@ -10,9 +12,9 @@ use std::{
 
 /// One absolute native home, sessions and archives only. No credential or source writes.
 #[must_use]
-pub fn scan_codex_history<T: TimeZone>(
+pub fn scan_codex_history(
     dir: &Path,
-    now: &DateTime<T>,
+    now: &OffsetDateTime,
     timezone: &str,
     cancel: &Cancellation,
 ) -> LocalHistory {
@@ -124,7 +126,7 @@ pub(crate) fn collect_enabled(
         if p.id == "codex" {
             p.history = Some(scan_codex_history(
                 &home,
-                &chrono::Local::now(),
+                &go_time::now_local(),
                 "local",
                 &cancel,
             ));

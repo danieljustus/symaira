@@ -1,3 +1,4 @@
+use symbrain_core::go_time;
 use super::*;
 use crate::{Cancellation, FixtureTransport, Response, Service, Transport};
 use std::collections::BTreeMap;
@@ -7,7 +8,7 @@ const WEEKLY: &[u8] = br#"{"config":{"creditUsagePercent":23.5,"currentPeriod":{
 
 #[test]
 fn grok_transport_and_report() {
-    let provider = grok_from_token(" fake-token ", "env".into(), chrono::Utc::now());
+    let provider = grok_from_token(" fake-token ", "env".into(), go_time::now());
     let transport = FixtureTransport::new(BTreeMap::from([(
         "grok".into(),
         Response {
@@ -43,7 +44,7 @@ fn grok_transport_and_report() {
 
 #[test]
 fn grok_http_failures_do_not_fabricate_or_leak() {
-    let provider = grok_from_token("synthetic-token", "env".into(), chrono::Utc::now());
+    let provider = grok_from_token("synthetic-token", "env".into(), go_time::now());
     for (status, body, expected) in [
         (401, "secret body", "grok login"),
         (403, "secret body", "grok login"),
@@ -96,7 +97,7 @@ fn grok_file_credentials_expiry_ambiguity_and_safety() {
         ("not json", "missing"),
     ] {
         fs::write(&path, body).unwrap();
-        let provider = grok_from_file(&path, chrono::Utc::now());
+        let provider = grok_from_file(&path, go_time::now());
         assert_eq!(provider.auth_status.status, status);
         assert_eq!(provider.configured, status == "available");
         assert_eq!(fs::read_to_string(&path).unwrap(), body);
@@ -106,15 +107,15 @@ fn grok_file_credentials_expiry_ambiguity_and_safety() {
         vec![b'x'; usize::try_from(MAX_CREDENTIAL_FILE_BYTES + 1).unwrap()],
     )
     .unwrap();
-    assert!(!grok_from_file(&path, chrono::Utc::now()).configured);
-    assert!(!grok_from_file(dir.path(), chrono::Utc::now()).configured);
+    assert!(!grok_from_file(&path, go_time::now()).configured);
+    assert!(!grok_from_file(dir.path(), go_time::now()).configured);
     {
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&path, &link).unwrap();
-        assert!(!grok_from_file(&link, chrono::Utc::now()).configured);
+        assert!(!grok_from_file(&link, go_time::now()).configured);
     }
     for token in ["bad\r\nheader", "", "x.eyJleHAiOjF9.x"] {
-        assert!(!grok_from_token(token, "env".into(), chrono::Utc::now()).configured);
+        assert!(!grok_from_token(token, "env".into(), go_time::now()).configured);
     }
 }
 

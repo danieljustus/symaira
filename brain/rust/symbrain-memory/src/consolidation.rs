@@ -21,7 +21,8 @@ use crate::consolidation_prompts::{
 use crate::gotime;
 use crate::model::{Store, StoreError};
 use crate::pii;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::params;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -45,7 +46,7 @@ pub struct Engine<'a> {
     /// Configured default prompt family (`chat`/`code`).
     pub prompt_mode: String,
     /// Clock.
-    pub now: &'a dyn Fn() -> DateTime<Utc>,
+    pub now: &'a dyn Fn() -> OffsetDateTime,
     /// Id source for new memories (UUID v4 in production).
     pub new_id: &'a dyn Fn() -> String,
 }
@@ -57,7 +58,7 @@ pub(crate) struct RawMemory {
     pub content: String,
     pub scope: String,
     pub metadata: Map<String, Value>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 /// A memory the run created (or, for a lone raw memory, re-flagged).
@@ -98,7 +99,7 @@ fn read_raw(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawMemory> {
         content: row.get(1)?,
         scope: row.get(2)?,
         metadata: serde_json::from_str(&metadata).unwrap_or_default(),
-        created_at: gotime::parse(&created).unwrap_or_default(),
+        created_at: gotime::parse(&created).unwrap_or(time::OffsetDateTime::UNIX_EPOCH),
     })
 }
 

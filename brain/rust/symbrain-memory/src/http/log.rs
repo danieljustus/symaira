@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 use std::io::Write;
+use symbrain_core::go_time;
 
 fn needs_quoting(value: &str) -> bool {
     value.is_empty()
@@ -35,7 +36,7 @@ fn quote(value: &str) -> String {
 fn emit(level: &str, message: &str, attrs: &[(&str, String)]) {
     let mut line = format!(
         "{} {level} {message}",
-        chrono::Local::now().format("%Y/%m/%d %H:%M:%S")
+        go_time::format_strftime(go_time::now_local(), "%Y/%m/%d %H:%M:%S")
     );
     for (key, value) in attrs {
         line.push(' ');

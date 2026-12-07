@@ -1,6 +1,8 @@
 //! Recorded local-machine usage; never cloud billing or current-account attribution.
 use crate::Cancellation;
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +35,7 @@ pub struct HistoryModel {
 pub(crate) struct Event {
     pub(crate) id: String,
     pub(crate) model: String,
-    pub(crate) at: DateTime<Utc>,
+    pub(crate) at: OffsetDateTime,
     pub(crate) tokens: Option<u64>,
 }
 fn count(value: &Value) -> Option<u64> {
@@ -49,16 +51,16 @@ pub(crate) fn parse_line(line: &[u8]) -> Result<Vec<Event>, ()> {
     let meta = &env["_meta"];
     let at = count(&meta["agentTimestampMs"])
         .filter(|n| *n > 0 && *n < 253_402_300_800_000)
-        .and_then(|n| DateTime::from_timestamp_millis(i64::try_from(n).ok()?))
+        .and_then(|n| go_time::from_unix_millis(i64::try_from(n).ok()?))
         .or_else(|| {
             obj["timestamp"]
                 .as_str()
-                .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+                .and_then(|s| go_time::parse_flexible(s).ok())
         })
         .or_else(|| {
             count(&obj["timestamp"])
                 .filter(|n| *n > 0 && *n < 253_402_300_800)
-                .and_then(|n| DateTime::from_timestamp(i64::try_from(n).ok()?, 0))
+                .and_then(|n| go_time::from_unix(i64::try_from(n).ok()?, 0))
         })
         .ok_or(())?;
     let id = meta["eventId"]
@@ -101,9 +103,9 @@ pub(crate) fn parse_line(line: &[u8]) -> Result<Vec<Event>, ()> {
 
 /// Scans bounded ledgers with an injected clock and calendar zone, without credentials.
 #[must_use]
-pub fn scan_grok_history<T: TimeZone>(
+pub fn scan_grok_history(
     home: &Path,
-    now: &DateTime<T>,
+    now: &OffsetDateTime,
     timezone: &str,
     cancel: &Cancellation,
 ) -> LocalHistory {
@@ -154,7 +156,7 @@ pub(crate) fn collect_enabled(
             }
             provider.history = Some(crate::providers::provider_config::scan_opencode_history(
                 &dir,
-                &chrono::Local::now(),
+                &go_time::now_local(),
                 "local",
                 &cancel,
             ));
@@ -180,7 +182,7 @@ pub(crate) fn collect_enabled(
         }
         provider.history = Some(scan_grok_history(
             &home,
-            &chrono::Local::now(),
+            &go_time::now_local(),
             "local",
             &cancel,
         ));
@@ -195,7 +197,7 @@ fn safe_home(home: &Path) -> bool {
             .split(|b| *b == b'/')
             .any(|c| c == b"." || c == b"..")
 }
-pub(crate) fn aggregate<T: TimeZone>(h: &mut LocalHistory, events: Vec<Event>, now: &DateTime<T>) {
+pub(crate) fn aggregate(h: &mut LocalHistory, events: Vec<Event>, now: &OffsetDateTime) {
     let mut unique = BTreeMap::new();
     let mut conflicts = BTreeSet::new();
     for e in events {
@@ -208,7 +210,7 @@ pub(crate) fn aggregate<T: TimeZone>(h: &mut LocalHistory, events: Vec<Event>, n
             unique.insert(key, e);
         }
     }
-    let today = now.date_naive();
+    let today = now.date();
     let since = today - Duration::days(29);
     let yesterday = today - Duration::days(1);
     let mut buckets: BTreeMap<String, BTreeMap<String, Vec<Event>>> = BTreeMap::new();
@@ -217,8 +219,8 @@ pub(crate) fn aggregate<T: TimeZone>(h: &mut LocalHistory, events: Vec<Event>, n
             h.excluded_events += 1;
             continue;
         }
-        let day = e.at.with_timezone(&now.timezone()).date_naive();
-        if day < since || e.at > now.with_timezone(&Utc) {
+        let day = calendar_day(now, e.at);
+        if day < since || e.at > now.to_offset(time::UtcOffset::UTC) {
             continue;
         }
         let mut keys = vec![format!("d:{day}"), "p:last_30_days".into()];
@@ -261,6 +263,16 @@ pub(crate) fn aggregate<T: TimeZone>(h: &mut LocalHistory, events: Vec<Event>, n
             .any(|m| m.missing_tokens > 0)
     {
         h.status = "partial".into();
+    }
+}
+/// Calendar day of the scan zone for one instant. A local scan clock resolves
+/// the offset per instant, so events on the far side of a DST change keep
+/// their own day; a fixed-offset scan clock keeps that fixed zone.
+fn calendar_day(now: &OffsetDateTime, at: OffsetDateTime) -> time::Date {
+    if now.offset() == go_time::local_offset() {
+        go_time::local_at(at).date()
+    } else {
+        at.to_offset(now.offset()).date()
     }
 }
 fn sum(model: String, events: &[Event]) -> HistoryModel {

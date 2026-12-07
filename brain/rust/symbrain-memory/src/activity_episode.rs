@@ -6,7 +6,8 @@ use crate::activity_store::{ActivityOptions, invalid, json, parse, rfc3339, stri
 use crate::gotime;
 use crate::model::{Store, StoreError};
 use crate::pii::redact;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, Row, params};
 use symbrain_activity::{stable_id, unique_sorted};
 
@@ -16,13 +17,13 @@ pub struct ActivityEpisode {
     pub id: String,
     pub title: String,
     pub scope: String,
-    pub started_at: DateTime<Utc>,
-    pub ended_at: DateTime<Utc>,
+    pub started_at: OffsetDateTime,
+    pub ended_at: OffsetDateTime,
     pub confidence: f64,
     pub segment_ids: Vec<String>,
     pub citations: Vec<String>,
     /// `None` takes `ended_at + episode_ttl`.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<OffsetDateTime>,
 }
 
 pub(crate) const EPISODE_COLUMNS: &str =
@@ -131,9 +132,9 @@ impl Store {
     /// A SQLite or decoding error.
     pub fn list_activity_episodes(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-        now: DateTime<Utc>,
+        start: OffsetDateTime,
+        end: OffsetDateTime,
+        now: OffsetDateTime,
     ) -> Result<Vec<ActivityEpisode>, StoreError> {
         let conn = self.lock()?;
         let mut statement = conn.prepare(&format!(

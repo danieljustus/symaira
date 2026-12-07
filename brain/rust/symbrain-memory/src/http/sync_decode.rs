@@ -8,7 +8,8 @@
 
 use crate::{PulledMemory, zero_time};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -28,7 +29,7 @@ fn fold(key: &str) -> String {
 #[derive(Default)]
 pub(super) struct Apply {
     pub memories: Vec<PulledMemory>,
-    pub deleted: Vec<(String, DateTime<Utc>)>,
+    pub deleted: Vec<(String, OffsetDateTime)>,
     /// The `entity_graph` envelope of a full-fidelity peer (#855).
     pub graph: crate::GraphDelta,
 }
@@ -132,7 +133,7 @@ fn text(value: &Value, target: &mut String) -> Option<()> {
     }
 }
 
-fn instant(value: &Value, target: &mut DateTime<Utc>) -> Option<()> {
+fn instant(value: &Value, target: &mut OffsetDateTime) -> Option<()> {
     match value {
         Value::Null => Some(()),
         Value::String(text) => {
@@ -143,7 +144,7 @@ fn instant(value: &Value, target: &mut DateTime<Utc>) -> Option<()> {
     }
 }
 
-fn optional_instant(value: &Value, target: &mut Option<DateTime<Utc>>) -> Option<()> {
+fn optional_instant(value: &Value, target: &mut Option<OffsetDateTime>) -> Option<()> {
     match value {
         Value::Null => {
             *target = None;
@@ -282,7 +283,7 @@ fn memory(value: &Value) -> Option<PulledMemory> {
     Some(memory)
 }
 
-fn tombstone(value: &Value) -> Option<(String, DateTime<Utc>)> {
+fn tombstone(value: &Value) -> Option<(String, OffsetDateTime)> {
     let mut id = String::new();
     let mut at = zero_time();
     match value {
@@ -304,7 +305,7 @@ fn tombstone(value: &Value) -> Option<(String, DateTime<Utc>)> {
 /// One relay request blob.
 pub(super) struct Blob {
     pub id: String,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: OffsetDateTime,
     pub data: Vec<u8>,
 }
 

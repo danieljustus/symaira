@@ -9,11 +9,13 @@ use super::{ExportRef, MemoryToolImporter, MetaValue, ToolFact, go_float, zero_t
 use crate::Store;
 use crate::importer::test_support::{TestDir, touch};
 use crate::importer::{PrivacyLevel, SessionImporter};
-use chrono::{DateTime, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use std::collections::BTreeMap;
 
-fn fixed_now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap()
+fn fixed_now() -> OffsetDateTime {
+    go_time::utc(2026, 6, 1, 12, 0, 0).unwrap()
 }
 
 fn export_ref(tool: &str, path: &std::path::Path) -> ExportRef {
@@ -42,7 +44,7 @@ fn mem0_maps_fields_and_tolerates_bad_timestamps() {
     assert_eq!(facts[0].content, "likes tea");
     assert_eq!(
         facts[0].timestamp,
-        Utc.with_ymd_and_hms(2024, 3, 4, 5, 6, 7).unwrap()
+        go_time::utc(2024, 3, 4, 5, 6, 7).unwrap()
     );
     let keys: Vec<_> = facts[0].metadata.keys().map(String::as_str).collect();
     assert_eq!(keys, ["agent_id", "mem0_id", "prompt_mode", "user_id"]);
@@ -131,7 +133,7 @@ fn tool_fact(content: &str) -> ToolFact {
     ToolFact {
         content: content.into(),
         source: "chatgpt".into(),
-        timestamp: Utc.with_ymd_and_hms(2025, 5, 5, 5, 5, 5).unwrap(),
+        timestamp: go_time::utc(2025, 5, 5, 5, 5, 5).unwrap(),
         metadata: BTreeMap::from([
             ("tool".to_owned(), MetaValue::Str("chatgpt".into())),
             ("confidence".to_owned(), MetaValue::Num(0.5)),
@@ -202,15 +204,15 @@ fn adapter_exposes_exports_as_confidential_sessions() {
         "new.json",
         r#"{"memories":[{"id":"1","content":"c","created_at":"2025-01-01T00:00:00Z","user_id":"u"}]}"#,
     );
-    touch(&old, Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap());
-    touch(&new, Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap());
+    touch(&old, go_time::utc(2020, 1, 1, 0, 0, 0).unwrap());
+    touch(&new, go_time::utc(2026, 1, 1, 0, 0, 0).unwrap());
     let adapter = SessionAdapter::new(Box::new(Mem0Importer::new()), &dir.path().to_string_lossy());
     assert_eq!(adapter.name(), "mem0");
     assert_eq!(adapter.category(), Some("memory-tool"));
     assert_eq!(adapter.privacy_level(), Some(PrivacyLevel::Confidential));
     assert!(adapter.requires_pii_guard());
 
-    let since = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
+    let since = go_time::utc(2025, 1, 1, 0, 0, 0).unwrap();
     let sessions = adapter.discover_sessions(since).unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].session_id, sessions[0].path);

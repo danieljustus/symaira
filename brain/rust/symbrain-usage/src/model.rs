@@ -1,4 +1,6 @@
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{REPORT_SCHEMA_VERSION, providers::Provider};
@@ -81,7 +83,7 @@ impl ProviderUsage {
 }
 
 /// Normalized read from one provider.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageSnapshot {
     pub provider_id: String,
     pub meters: Vec<UsageMeter>,
@@ -89,8 +91,8 @@ pub struct UsageSnapshot {
     pub balance: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
-    #[serde(serialize_with = "serialize_go_timestamp")]
-    pub fetched_at: DateTime<Utc>,
+    #[serde(with = "go_time::serde_rfc3339")]
+    pub fetched_at: OffsetDateTime,
     pub source: String,
     /// Subscription plan label (for example `Max 5x`), taken from the already
     /// resolved login rather than from an extra request.
@@ -116,75 +118,52 @@ pub struct UsageMeter {
     pub limit: Option<String>,
     pub unit: String,
     #[serde(
+        default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_go_timestamp"
+        with = "go_time::serde_rfc3339_option"
     )]
-    pub resets_at: Option<DateTime<chrono::FixedOffset>>,
+    pub resets_at: Option<OffsetDateTime>,
 }
 
-fn format_go_rfc3339_nano(value: &DateTime<chrono::FixedOffset>) -> String {
-    let mut encoded = value.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
-    if let Some(dot) = encoded.find('.') {
-        let zone = if encoded.ends_with('Z') {
-            encoded.len() - 1
-        } else {
-            encoded.len() - 6
-        };
-        let trimmed = encoded[dot..zone].trim_end_matches('0').len() + dot;
-        if trimmed == dot + 1 {
-            encoded.replace_range(dot..zone, "");
-        } else {
-            encoded.replace_range(trimmed..zone, "");
+impl Default for UsageSnapshot {
+    fn default() -> Self {
+        Self {
+            provider_id: String::new(),
+            meters: Vec::new(),
+            balance: None,
+            currency: None,
+            // The previous clock type defaulted to the Unix epoch.
+            fetched_at: time::OffsetDateTime::UNIX_EPOCH,
+            source: String::new(),
+            plan: None,
+            reset_grants: None,
+            org_billing: None,
         }
-    }
-    encoded
-}
-
-fn serialize_go_timestamp<S>(value: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    serializer.serialize_str(&format_go_rfc3339_nano(&value.fixed_offset()))
-}
-
-#[allow(clippy::ref_option)] // serde's serialize_with contract passes the field by reference.
-pub(crate) fn serialize_optional_go_timestamp<S>(
-    value: &Option<DateTime<chrono::FixedOffset>>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    match value {
-        Some(value) => serializer.serialize_some(&format_go_rfc3339_nano(value)),
-        None => serializer.serialize_none(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{UsageMeter, UsageSnapshot};
-    use chrono::{DateTime, Utc};
+    use symbrain_core::go_time;
 
     #[test]
     fn report_timestamps_trim_fractional_zeroes_like_go_rfc3339nano() {
-        let timestamp: DateTime<Utc> = "2026-01-09T15:23:13.716839300Z"
-            .parse()
-            .expect("valid timestamp");
+        let timestamp =
+            go_time::parse_flexible("2026-01-09T15:23:13.716839300Z").expect("valid timestamp");
         let snapshot = UsageSnapshot {
             fetched_at: timestamp,
             ..UsageSnapshot::default()
         };
         let meter = UsageMeter {
-            resets_at: Some(timestamp.fixed_offset()),
+            resets_at: Some(timestamp),
             ..UsageMeter::default()
         };
         let snapshot_json = serde_json::to_value(snapshot).expect("serialize snapshot");
         let meter_json = serde_json::to_value(meter).expect("serialize meter");
         assert_eq!(snapshot_json["fetched_at"], "2026-01-09T15:23:13.7168393Z");
         assert_eq!(meter_json["resets_at"], "2026-01-09T15:23:13.7168393Z");
-        let offset: chrono::DateTime<chrono::FixedOffset> = "2026-01-09T17:53:13.716839300+02:30"
-            .parse()
+        let offset = go_time::parse_flexible("2026-01-09T17:53:13.716839300+02:30")
             .expect("valid offset timestamp");
         let offset_meter = UsageMeter {
             resets_at: Some(offset),

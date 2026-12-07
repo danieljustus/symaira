@@ -1,6 +1,6 @@
 use std::path::Path;
+use symbrain_core::go_time;
 
-use chrono::Utc;
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -146,7 +146,7 @@ impl Store {
     /// Returns a `StoreError` when validation, SQLite, or filesystem access fails.
     pub fn list(&self, scope: &str, limit: usize) -> Result<Vec<Memory>, StoreError> {
         let limit = limit_i64(limit.min(MAX_LIST_RESULTS));
-        let now = crate::gotime::format(Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let conn = self.lock()?;
         let sql = if scope.is_empty() {
             "SELECT id,content,scope,metadata,created_at,updated_at,created_by,created_session,consolidation_status,kind,importance,COALESCE((SELECT json_group_array(e.name) FROM memory_entities me JOIN entities e ON e.id=me.entity_id WHERE me.memory_id=memories.id),'[]') FROM memories WHERE review_status != 'staged' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC,id DESC LIMIT ?"
@@ -181,7 +181,7 @@ impl Store {
     /// Returns a `StoreError` when validation, SQLite, or filesystem access fails.
     pub fn candidates(&self, limit: usize) -> Result<Vec<Memory>, StoreError> {
         let conn = self.lock()?;
-        let now = crate::gotime::format(Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let mut statement = conn.prepare(
             "SELECT id,content,scope,metadata,created_at,updated_at,created_by,created_session,consolidation_status,kind,importance,COALESCE((SELECT json_group_array(e.name) FROM memory_entities me JOIN entities e ON e.id=me.entity_id WHERE me.memory_id=memories.id),'[]') FROM memories WHERE review_status='staged' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at ASC,id ASC LIMIT ?",
         )?;
@@ -202,7 +202,7 @@ impl Store {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE memories SET review_status='approved',updated_at=? WHERE id=? AND review_status='staged'",
-            params![crate::gotime::format(Utc::now()), id],
+            params![crate::gotime::format(go_time::now()), id],
         )? == 1)
     }
 

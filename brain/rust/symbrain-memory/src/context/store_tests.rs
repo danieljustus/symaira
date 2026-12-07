@@ -6,7 +6,8 @@ use super::*;
 use crate::Store;
 use crate::consolidation::hash_embed;
 use crate::model::SetOptions;
-use chrono::Duration;
+use time::Duration;
+
 use std::cell::RefCell;
 
 #[test]

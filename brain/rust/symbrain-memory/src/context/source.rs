@@ -3,7 +3,8 @@
 use super::Recalled;
 use crate::gotime;
 use crate::model::{Store, StoreError};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::params;
 
 /// The store operations behind context assembly.
@@ -48,13 +49,13 @@ pub trait ContextSource {
 /// [`ContextSource`] over a [`Store`] with an injected clock.
 pub struct StoreSource<'a> {
     store: &'a Store,
-    now: &'a dyn Fn() -> DateTime<Utc>,
+    now: &'a dyn Fn() -> OffsetDateTime,
 }
 
 impl<'a> StoreSource<'a> {
     /// A source over `store`; `now` stamps summaries and filters expiry.
     #[must_use]
-    pub fn new(store: &'a Store, now: &'a dyn Fn() -> DateTime<Utc>) -> Self {
+    pub fn new(store: &'a Store, now: &'a dyn Fn() -> OffsetDateTime) -> Self {
         Self { store, now }
     }
 }
@@ -103,7 +104,7 @@ fn recalled(row: &rusqlite::Row<'_>, score: f32) -> rusqlite::Result<Recalled> {
         scope: row.get(2)?,
         kind: row.get(3)?,
         tier: row.get(4)?,
-        created_at: gotime::parse(&created).unwrap_or_default(),
+        created_at: gotime::parse(&created).unwrap_or(time::OffsetDateTime::UNIX_EPOCH),
         score,
         conflict: None,
     })
@@ -199,7 +200,9 @@ impl ContextSource for StoreSource<'_> {
                 created_at: hit
                     .memory
                     .created_at
-                    .map_or_default(|t| t.with_timezone(&Utc)),
+                    .map_or(time::OffsetDateTime::UNIX_EPOCH, |t| {
+                        t.to_offset(time::UtcOffset::UTC)
+                    }),
                 score: hit.score,
                 conflict: None,
             })

@@ -5,6 +5,7 @@ pub mod env_alias;
 pub mod exit;
 pub mod go_json_float;
 mod go_text;
+pub mod go_time;
 pub mod hex;
 pub mod json_order;
 mod json_string;

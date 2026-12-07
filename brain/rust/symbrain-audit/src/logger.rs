@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use chrono::{SecondsFormat, Utc};
+use symbrain_core::go_time;
 
 use crate::model::{Classification, Config, Entry, Exposure};
 use crate::redact::redact_args;
@@ -229,7 +229,7 @@ fn append_entry(state: &Mutex<State>, entry: &Entry) {
 }
 
 fn now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::AutoSi, true)
+    go_time::rfc3339_auto(go_time::now())
 }
 
 #[cfg(test)]

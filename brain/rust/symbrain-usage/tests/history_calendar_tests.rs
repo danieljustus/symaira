@@ -1,5 +1,6 @@
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+use symbrain_core::go_time;
 use symbrain_usage::{Cancellation, scan_grok_history};
 #[test]
 fn grok_history_dst_calendar() {
@@ -24,10 +25,9 @@ fn grok_history_dst_calendar() {
         assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
         return;
     }
-    let now = "2026-10-26T00:30:00+01:00"
-        .parse::<chrono::DateTime<chrono::FixedOffset>>()
+    let now = go_time::parse_flexible("2026-10-26T00:30:00+01:00")
         .unwrap()
-        .with_timezone(&chrono::Local);
+        .to_offset(go_time::local_offset());
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(home.path().join("sessions/p")).unwrap();
     let mut data = String::new();

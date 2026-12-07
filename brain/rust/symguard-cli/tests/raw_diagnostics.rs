@@ -60,7 +60,7 @@ fn raw_audit_path_denies_allow_and_confirm_without_overwriting_existing_denials(
         );
         return;
     }
-    let now = "2026-09-14T12:00:00Z".parse().unwrap();
+    let now = symbrain_core::go_time::parse_flexible("2026-09-14T12:00:00Z").unwrap();
     for risk in ["low", "medium", "high", "critical", "unknown"] {
         if creation_error.is_some() && matches!(risk, "low" | "medium" | "high") {
             continue;

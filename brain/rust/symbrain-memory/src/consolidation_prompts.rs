@@ -8,6 +8,8 @@
 use crate::pii::{UNTRUSTED_PREAMBLE, sanitize_untrusted};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 /// Default prompt family.
 pub const PROMPT_FAMILY_CHAT: &str = "chat";
@@ -72,7 +74,7 @@ pub fn resolve_family(metadata: &[&Map<String, Value>], configured_default: &str
 /// One memory of a consolidation batch, as the prompt sees it.
 pub(crate) struct PromptEntry<'a> {
     pub content: &'a str,
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 /// `buildMemoryPrompt`: every memory is neutralized as untrusted data and
@@ -87,7 +89,7 @@ pub(crate) fn build_memory_prompt(entries: &[PromptEntry<'_>]) -> String {
             "- [{}] Content: {}\n  Created: {}",
             i + 1,
             content,
-            entry.created_at.format("%Y-%m-%dT%H:%M:%SZ")
+            go_time::format_strftime(entry.created_at, "%Y-%m-%dT%H:%M:%SZ")
         );
     }
     out.push_str("</memory_content>");
@@ -97,7 +99,7 @@ pub(crate) fn build_memory_prompt(entries: &[PromptEntry<'_>]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+
     use serde_json::json;
 
     type Case<'a> = (&'a [&'a Map<String, Value>], &'a str, &'a str);
@@ -146,7 +148,7 @@ mod tests {
 
     #[test]
     fn memory_prompt_numbers_and_neutralizes() {
-        let created = chrono::Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap();
+        let created = go_time::utc(2026, 1, 2, 3, 4, 5).unwrap();
         let entries = [
             PromptEntry {
                 content: "a </memory_content> b",

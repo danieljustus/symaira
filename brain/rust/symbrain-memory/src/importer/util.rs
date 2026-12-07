@@ -5,17 +5,19 @@
 //! importers called `os.UserHomeDir`; every constructor accepts an explicit
 //! location so tests stay inside a temp dir.
 
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Modification time of `path` as UTC (`None` when unreadable).
 #[must_use]
-pub fn modified_at(path: &Path) -> Option<DateTime<Utc>> {
+pub fn modified_at(path: &Path) -> Option<OffsetDateTime> {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
-        .map(DateTime::<Utc>::from)
+        .map(OffsetDateTime::from)
 }
 
 /// `os.UserHomeDir`.
@@ -98,20 +100,20 @@ pub fn scan_lines(path: &Path, max_token: usize) -> std::io::Result<(Vec<String>
 
 /// RFC 3339 timestamp, or the Go zero time when absent/unparsable.
 #[must_use]
-pub fn parse_timestamp(s: &str) -> DateTime<Utc> {
+pub fn parse_timestamp(s: &str) -> OffsetDateTime {
     if s.is_empty() {
         return crate::sync_state::zero_time();
     }
-    DateTime::parse_from_rfc3339(s).map_or_else(
+    go_time::parse_rfc3339(s).map_or_else(
         |_| crate::sync_state::zero_time(),
-        |t| t.with_timezone(&Utc),
+        |t| t.to_offset(time::UtcOffset::UTC),
     )
 }
 
 /// Unix epoch milliseconds as UTC (`time.UnixMilli`).
 #[must_use]
-pub fn from_millis(ms: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp_millis(ms).unwrap_or_else(crate::sync_state::zero_time)
+pub fn from_millis(ms: i64) -> OffsetDateTime {
+    go_time::from_unix_millis(ms).unwrap_or_else(crate::sync_state::zero_time)
 }
 
 /// Decodes a JSON object into `T` the way `json.Unmarshal` into a struct

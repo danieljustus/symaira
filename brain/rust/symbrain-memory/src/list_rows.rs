@@ -5,7 +5,8 @@
 //! columns and in the same field order. Times are parsed with [`gotime`] so a
 //! database written by either implementation reads the same.
 
-use chrono::{DateTime, FixedOffset};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, Row};
 
 use crate::gojson::Members;
@@ -35,9 +36,9 @@ pub struct MemoryListRow {
     /// The column held JSON `null` (a nil map), rendered as `null`.
     pub metadata_null: bool,
     /// Creation timestamp.
-    pub created_at: Option<DateTime<FixedOffset>>,
+    pub created_at: Option<OffsetDateTime>,
     /// Update timestamp.
-    pub updated_at: Option<DateTime<FixedOffset>>,
+    pub updated_at: Option<OffsetDateTime>,
     /// Actor that created the memory.
     pub created_by: String,
     /// Actor that last updated it.
@@ -53,21 +54,21 @@ pub struct MemoryListRow {
     /// Importance weight.
     pub importance: f64,
     /// Validity window start.
-    pub valid_from: Option<DateTime<FixedOffset>>,
+    pub valid_from: Option<OffsetDateTime>,
     /// Validity window end.
-    pub valid_to: Option<DateTime<FixedOffset>>,
+    pub valid_to: Option<OffsetDateTime>,
     /// Memory that superseded this one.
     pub superseded_by: String,
     /// Working or long-term tier.
     pub tier: String,
     /// Expiry for working-tier memories.
-    pub expires_at: Option<DateTime<FixedOffset>>,
+    pub expires_at: Option<OffsetDateTime>,
     /// Retrieval count.
     pub access_count: i64,
     /// Last retrieval.
-    pub last_access: Option<DateTime<FixedOffset>>,
+    pub last_access: Option<OffsetDateTime>,
     /// Retrieval before the most recent one.
-    pub prev_access: Option<DateTime<FixedOffset>>,
+    pub prev_access: Option<OffsetDateTime>,
     /// Review status.
     pub review_status: String,
     /// Semantic kind.
@@ -75,7 +76,7 @@ pub struct MemoryListRow {
     /// Aging multiplier.
     pub decay_factor: f64,
     /// Retirement timestamp.
-    pub retired_at: Option<DateTime<FixedOffset>>,
+    pub retired_at: Option<OffsetDateTime>,
 }
 
 impl MemoryListRow {
@@ -172,9 +173,9 @@ pub struct RuleRow {
     /// The column held JSON `null` (a nil map), rendered as `null`.
     pub metadata_null: bool,
     /// Creation timestamp.
-    pub created_at: Option<DateTime<FixedOffset>>,
+    pub created_at: Option<OffsetDateTime>,
     /// Update timestamp.
-    pub updated_at: Option<DateTime<FixedOffset>>,
+    pub updated_at: Option<OffsetDateTime>,
     /// Actor that created the rule.
     pub created_by: String,
     /// Actor that last updated it.

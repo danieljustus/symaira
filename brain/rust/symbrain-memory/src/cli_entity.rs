@@ -2,6 +2,7 @@
 
 use crate::set_pipeline::Bytes;
 use rusqlite::{Connection, OptionalExtension, params};
+use symbrain_core::go_time;
 
 /// `memory.Store`'s entity loop over byte-exact names: resolve (name, then
 /// alias), create an `other` entity when unknown, link. Any failure skips
@@ -26,8 +27,8 @@ pub(crate) fn link_bytes(
             id
         } else {
             let id = crate::write::new_uuid();
-            let created_at = crate::gotime::format(chrono::Utc::now());
-            let updated_at = crate::gotime::format(chrono::Utc::now());
+            let created_at = crate::gotime::format(go_time::now());
+            let updated_at = crate::gotime::format(go_time::now());
             if conn.execute("INSERT INTO entities(id,name,type,aliases,description,created_by,created_at,updated_at) VALUES(?,CAST(? AS TEXT),'other','[]','',CAST(? AS TEXT),?,?)",
                     params![id, Bytes(name), Bytes(author), created_at, updated_at]).is_err() { continue; }
             let detail = format!(
@@ -36,7 +37,7 @@ pub(crate) fn link_bytes(
             );
             if audit_enabled {
                 let _ = conn.execute("INSERT INTO audit_log(id,action,target_type,target_id,actor,detail,created_at) VALUES(?,'entity_create','entity',?,CAST(? AS TEXT),?,?)",
-                    params![crate::write::new_uuid(), id, crate::set_pipeline::NullBytes(author), detail, crate::gotime::format(chrono::Utc::now())]);
+                    params![crate::write::new_uuid(), id, crate::set_pipeline::NullBytes(author), detail, crate::gotime::format(go_time::now())]);
             }
             id
         };

@@ -9,7 +9,9 @@
 //! checks, calendar-valid days). Layouts that are only reachable through the
 //! Go zone-abbreviation fallback are covered by the numeric-offset branch.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use symbrain_core::go_time;
+use time::PrimitiveDateTime;
+
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::ValueRef;
 
@@ -91,7 +93,7 @@ enum Layout {
 
 /// A parsed instant as UTC nanoseconds-since-epoch parts.
 struct Parsed {
-    local: chrono::NaiveDateTime,
+    local: PrimitiveDateTime,
     offset_seconds: i64,
 }
 
@@ -250,12 +252,13 @@ fn parse(input: &str, layout: Layout) -> Option<Parsed> {
     if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(0..60).contains(&second) {
         return None;
     }
-    let date = NaiveDate::from_ymd_opt(
+    let date = go_time::date(
         i32::try_from(year).ok()?,
         u32::try_from(month).ok()?,
         u32::try_from(day).ok()?,
     )?;
-    let local = date.and_hms_nano_opt(
+    let local = go_time::at_time(
+        date,
         u32::try_from(hour).ok()?,
         u32::try_from(minute).ok()?,
         u32::try_from(second).ok()?,
@@ -270,17 +273,20 @@ fn parse(input: &str, layout: Layout) -> Option<Parsed> {
 fn render(parsed: &Parsed) -> Result<String, String> {
     let utc = parsed
         .local
-        .checked_sub_signed(chrono::Duration::seconds(parsed.offset_seconds))
+        .checked_sub(time::Duration::seconds(parsed.offset_seconds))
         .ok_or_else(|| "sync timestamp out of range".to_owned())?;
-    let instant = DateTime::<Utc>::from_naive_utc_and_offset(utc, Utc);
+    let instant = utc.assume_utc();
     // Go's `2006` prints at least four digits and a sign for negative years.
-    let year = chrono::Datelike::year(&instant);
+    let year = instant.year();
     let year = if year < 0 {
         format!("-{:04}", -i64::from(year))
     } else {
         format!("{year:04}")
     };
-    Ok(format!("{year}{}", instant.format("-%m-%dT%H:%M:%S%.9fZ")))
+    Ok(format!(
+        "{year}{}",
+        go_time::format_strftime(instant, "-%m-%dT%H:%M:%S%.9fZ")
+    ))
 }
 
 #[cfg(test)]

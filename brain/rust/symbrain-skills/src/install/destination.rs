@@ -247,7 +247,8 @@ pub(crate) fn adoption_backup(home: &Path, name: &str) -> Result<PathBuf, SkillE
     validate_skill_name(name)?;
     let root_path = home.join(".local/share/symskills/backups");
     let root = open_trusted_dir(&root_path)?;
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp =
+        symbrain_core::go_time::format_strftime(symbrain_core::go_time::now(), "%Y%m%dT%H%M%SZ");
     for index in 0..1024_u32 {
         let suffix = if index == 0 {
             String::new()

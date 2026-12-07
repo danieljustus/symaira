@@ -7,7 +7,9 @@
 //! hybrid search the MCP handler runs. The CLI's config switch is covered
 //! end-to-end in `symbrain-cli/tests/memory_temporal_window.rs`.
 
-use chrono::{Duration, Utc};
+use symbrain_core::go_time;
+use time::Duration;
+
 use symbrain_memory::{
     EmbeddingGenerator, HybridSearchRequest, SearchFilters, SetOptions, Store, temporal::TimeWindow,
 };
@@ -41,7 +43,7 @@ fn a_window_that_excludes_the_write_hides_the_memory_from_ranked_search() {
         .expect("ranked search");
     assert_eq!(ranked.len(), 1, "an empty window must admit everything");
 
-    let now = Utc::now();
+    let now = go_time::now();
     let yesterday = TimeWindow {
         from: Some(now - Duration::days(2)),
         to: Some(now - Duration::days(1)),
@@ -78,7 +80,7 @@ fn a_window_that_excludes_the_write_hides_the_memory_from_hybrid_search() {
     let generator = EmbeddingGenerator::new(UNREACHABLE, "window-test");
     let query = "quarzblau rollout checklist";
     let embedding = generator.generate(query);
-    let now = Utc::now();
+    let now = go_time::now();
 
     let search = |window: Option<TimeWindow>| {
         store
@@ -123,7 +125,7 @@ fn the_extracted_window_matches_the_seeded_write_for_a_natural_query() {
     // The end-to-end shape: "yesterday" must not match a memory written now,
     // while "today" must. This is the assertion the CLI and MCP wrapper rely
     // on, exercised through the same extractor they call.
-    let now = Utc::now();
+    let now = go_time::now();
     let yesterday = symbrain_memory::temporal::extract("rollout checklist yesterday", now)
         .expect("extracted")
         .window;

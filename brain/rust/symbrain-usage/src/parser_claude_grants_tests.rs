@@ -1,9 +1,10 @@
 //! Offline fixtures for the read-only reset-grant block (#999).
 use crate::parser::parse_snapshot;
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
-fn now() -> DateTime<Utc> {
-    DateTime::from_timestamp(1_700_000_000, 0).unwrap()
+fn now() -> OffsetDateTime {
+    go_time::from_unix(1_700_000_000, 0).unwrap()
 }
 
 fn report(extra: &str) -> (crate::UsageSnapshot, String) {

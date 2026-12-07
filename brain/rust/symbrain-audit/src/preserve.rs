@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
+use symbrain_core::go_time as clock;
 
 use crate::logger::Logger;
 use crate::model::Config;
@@ -61,7 +61,7 @@ impl Logger {
 }
 
 fn set_aside(dir: &Path, profile: &str) -> io::Result<Option<PathBuf>> {
-    let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp = clock::format_strftime(clock::now(), "%Y%m%dT%H%M%SZ");
     let base = format!("{profile}.jsonl");
     let mut preserved = None;
     for suffix in SEGMENT_SUFFIXES {

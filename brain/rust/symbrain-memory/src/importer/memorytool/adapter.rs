@@ -3,7 +3,7 @@
 
 use super::{ExportRef, MemoryToolImporter};
 use crate::importer::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 
 /// Wraps a memory-tool importer for the session registry.
 pub struct SessionAdapter {
@@ -41,7 +41,7 @@ impl SessionImporter for SessionAdapter {
         Some(PrivacyLevel::Confidential)
     }
 
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         Ok(self
             .importer
             .discover_exports(&self.path)?

@@ -2,10 +2,9 @@
 //!
 //! Every field of these types is optional on the wire, so a snapshot that
 //! carries none of it serializes to the same bytes as before.
-use chrono::{DateTime, FixedOffset};
-use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
-use crate::model::serialize_optional_go_timestamp;
+use serde::{Deserialize, Serialize};
 
 /// Read-only status of Claude's one-off usage-limit reset grants. Nothing here
 /// claims or consumes a grant.
@@ -39,8 +38,8 @@ pub struct ResetGrant {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_go_timestamp"
+        with = "symbrain_core::go_time::serde_rfc3339_option"
     )]
-    pub ends_at: Option<DateTime<FixedOffset>>,
+    pub ends_at: Option<OffsetDateTime>,
     pub clears: Vec<String>,
 }

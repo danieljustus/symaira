@@ -2,6 +2,7 @@
 mod coverage;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use symbrain_core::go_time;
 use symbrain_usage::{FixtureTransport, ProviderSelection, Response, Service, selected_providers};
 
 #[test]
@@ -22,7 +23,7 @@ fn opencode_history_independent_and_private_cleanup() {
         "INSERT INTO message VALUES(?,?,?)",
         rusqlite::params![
             "wal-synthetic",
-            chrono::Utc::now().timestamp_millis() - 1000,
+            go_time::now().unix_timestamp_nanos() as i64 / 1_000_000 - 1000,
             body
         ],
     )

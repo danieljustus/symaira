@@ -2,6 +2,7 @@
 use super::*;
 use std::net::SocketAddr;
 use std::time::Duration;
+use symbrain_core::go_time;
 use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
@@ -68,10 +69,10 @@ pub(super) fn compare(records: &[Value]) -> Value {
     {
         let before = prepare(row);
         let transport = Arc::new(wired(row));
-        let start = chrono::Utc::now();
+        let start = go_time::now();
         let report =
             Service::with_transport(vec![super::super::kimi()], transport.clone()).report();
-        let end = chrono::Utc::now();
+        let end = go_time::now();
         let raw = serde_json::to_value(&report).unwrap();
         let normalized = report_value(report, start, end);
         let go = expected.iter().find(|go| go["id"] == row["id"]).unwrap();
@@ -89,7 +90,7 @@ pub(super) fn compare(records: &[Value]) -> Value {
             row["id"]
         );
         readonly(row, &before);
-        output.push(json!({"id":row["id"],"report":raw,"started":start,"finished":end,"requests":requests,"read_only":true}));
+        output.push(json!({"id":row["id"],"report":raw,"started":go_time::go_rfc3339_nano(start),"finished":go_time::go_rfc3339_nano(end),"requests":requests,"read_only":true}));
     }
     json!({"cases":57,"records":output,"tls_verified":true,"private_dns_only":true,"deadline_claim":false})
 }

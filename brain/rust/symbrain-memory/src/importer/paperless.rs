@@ -8,7 +8,9 @@
 use super::http::{HttpGet, PlainHttp};
 use super::runner::truncate_bytes;
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
-use chrono::{DateTime, NaiveDate, Utc};
+use symbrain_core::go_time;
+use time::{OffsetDateTime, PrimitiveDateTime};
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -58,10 +60,8 @@ struct Page {
     next: Option<String>,
 }
 
-fn day(raw: &str) -> Option<DateTime<Utc>> {
-    NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-        .ok()
-        .map(|d| d.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc())
+fn day(raw: &str) -> Option<OffsetDateTime> {
+    go_time::parse_strftime(raw, "%Y-%m-%d").map(PrimitiveDateTime::assume_utc)
 }
 
 impl<'a> Paperless<'a> {
@@ -154,7 +154,7 @@ impl SessionImporter for Paperless<'_> {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Confidential)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         if self.base_url.is_empty() || self.token.is_empty() {
             return Err("PAPERLESS_URL and PAPERLESS_TOKEN must be set".into());
         }
@@ -163,7 +163,10 @@ impl SessionImporter for Paperless<'_> {
             self.base_url
         );
         if since > crate::sync_state::zero_time() {
-            url.push_str(&format!("&created_date__gte={}", since.format("%Y-%m-%d")));
+            url.push_str(&format!(
+                "&created_date__gte={}",
+                go_time::format_strftime(since, "%Y-%m-%d")
+            ));
         }
         if !self.tag.is_empty() {
             url.push_str(&format!("&tags__name={}", self.tag));
@@ -183,9 +186,9 @@ impl SessionImporter for Paperless<'_> {
             .map(|doc| {
                 let when = day(&doc.created_date)
                     .or_else(|| {
-                        DateTime::parse_from_rfc3339(&doc.added)
+                        go_time::parse_rfc3339(&doc.added)
                             .ok()
-                            .map(|t| t.with_timezone(&Utc))
+                            .map(|t| t.to_offset(time::UtcOffset::UTC))
                     })
                     .unwrap_or_else(crate::sync_state::zero_time);
                 let mut metadata = BTreeMap::from([
@@ -238,7 +241,10 @@ impl SessionImporter for Paperless<'_> {
         ]);
         let date = day(&doc.created_date);
         if let Some(d) = date {
-            metadata.insert("document_date".into(), d.format("%Y-%m-%d").to_string());
+            metadata.insert(
+                "document_date".into(),
+                go_time::format_strftime(d, "%Y-%m-%d"),
+            );
         }
         if !correspondent.is_empty() {
             metadata.insert("correspondent".into(), correspondent);
@@ -264,7 +270,6 @@ impl SessionImporter for Paperless<'_> {
 mod tests {
     use super::*;
     use crate::importer::http::fake::FakeHttp;
-    use chrono::TimeZone;
 
     const DOC: &str = r#"{"id":12,"title":"Invoice","content":"0123456789ABCDEF","created_date":"2026-03-05","added":"2026-03-06T08:00:00Z","correspondent":{"id":1,"name":"ACME"},"tags":[{"id":1,"name":"tax"},{"id":2,"name":"2026"}],"file_type":"pdf","page_count":3}"#;
 
@@ -279,20 +284,20 @@ mod tests {
             ("api/documents/?format", 200, page1),
         ]);
         let importer = Paperless::with_http("http://paper.test", "secret", "tax", "ACME", 0, &http);
-        let since = Utc.with_ymd_and_hms(2026, 3, 1, 0, 0, 0).unwrap();
+        let since = go_time::utc(2026, 3, 1, 0, 0, 0).unwrap();
         let sessions = importer.discover_sessions(since).unwrap();
         assert_eq!(sessions.len(), 2);
         assert_eq!(sessions[0].session_id, "12");
         assert_eq!(sessions[0].path, "http://paper.test/documents/12/");
         assert_eq!(
             sessions[0].modified_at,
-            Utc.with_ymd_and_hms(2026, 3, 5, 0, 0, 0).unwrap()
+            go_time::utc(2026, 3, 5, 0, 0, 0).unwrap()
         );
         assert_eq!(sessions[0].metadata["tags"], "[\"tax\",\"2026\"]");
         assert_eq!(sessions[0].metadata["correspondent"], "ACME");
         assert_eq!(
             sessions[1].modified_at,
-            Utc.with_ymd_and_hms(2026, 4, 1, 9, 0, 0).unwrap(),
+            go_time::utc(2026, 4, 1, 9, 0, 0).unwrap(),
             "falls back to `added`"
         );
         assert!(!sessions[1].metadata.contains_key("tags"));
@@ -318,10 +323,7 @@ mod tests {
         };
         let fact = &importer.import_session(&session).unwrap()[0];
         assert_eq!(fact.content, "Document: Invoice from ACME\n\n0123456789...");
-        assert_eq!(
-            fact.timestamp,
-            Utc.with_ymd_and_hms(2026, 3, 5, 0, 0, 0).unwrap()
-        );
+        assert_eq!(fact.timestamp, go_time::utc(2026, 3, 5, 0, 0, 0).unwrap());
         assert_eq!(fact.metadata["document_date"], "2026-03-05");
         assert_eq!(fact.metadata["page_count"], "3");
         assert_eq!(fact.metadata["document_id"], "12");
@@ -336,12 +338,12 @@ mod tests {
         let http = FakeHttp::new(vec![("api/documents", 403, "denied".into())]);
         let no_token = Paperless::with_http("http://p", "", "", "", 0, &http);
         assert_eq!(
-            no_token.discover_sessions(Utc::now()).unwrap_err(),
+            no_token.discover_sessions(go_time::now()).unwrap_err(),
             "PAPERLESS_URL and PAPERLESS_TOKEN must be set"
         );
         let importer = Paperless::with_http("http://p", "t", "", "", 0, &http);
         assert_eq!(
-            importer.discover_sessions(Utc::now()).unwrap_err(),
+            importer.discover_sessions(go_time::now()).unwrap_err(),
             "API returned status 403: denied"
         );
     }

@@ -2,7 +2,8 @@
 //! fixed-width form (`T` separator, `Z` or `±hh:mm`), an optional fraction
 //! introduced by `.` or `,` and validated calendar ranges.
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 fn digits(bytes: &[u8]) -> Option<u32> {
     if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
@@ -13,7 +14,7 @@ fn digits(bytes: &[u8]) -> Option<u32> {
         .try_fold(0_u32, |acc, byte| Some(acc * 10 + u32::from(byte - b'0')))
 }
 
-pub(super) fn parse(text: &str) -> Option<DateTime<Utc>> {
+pub(super) fn parse(text: &str) -> Option<OffsetDateTime> {
     let bytes = text.as_bytes();
     if bytes.len() < 20 || !text.is_ascii() {
         return None;
@@ -66,10 +67,10 @@ pub(super) fn parse(text: &str) -> Option<DateTime<Utc>> {
     } else {
         return None;
     };
-    let date = NaiveDate::from_ymd_opt(year, month, day)?;
-    let local = date.and_hms_nano_opt(hour, minute, second, nanos)?;
-    let utc = local.checked_sub_signed(chrono::Duration::seconds(offset))?;
-    Some(Utc.from_utc_datetime(&utc))
+    let date = go_time::date(year, month, day)?;
+    let local = go_time::at_time(date, hour, minute, second, nanos)?;
+    let utc = local.checked_sub(time::Duration::seconds(offset))?;
+    Some(utc.assume_utc())
 }
 
 #[cfg(test)]

@@ -72,7 +72,7 @@ pub(super) fn validate(token: &[u8]) -> Result<(), String> {
         }
     }
     parse_zone(value, remaining)?;
-    if chrono::NaiveDate::from_ymd_opt(i32::try_from(year).expect("year"), month, day).is_none() {
+    if symbrain_core::go_time::date(i32::try_from(year).expect("year"), month, day).is_none() {
         return Err(out_of_range(value, "day"));
     }
     Ok(())

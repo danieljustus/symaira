@@ -6,6 +6,8 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 fn key_error() -> UsageError {
     UsageError::payload(
@@ -54,7 +56,7 @@ impl Provider {
     ) -> Result<UsageSnapshot, UsageError> {
         let data = read_key(path)?;
         let (key, public) = parse_key(&data).ok_or_else(key_error)?;
-        let request = signed_request(&key, &public, chrono::Utc::now().timestamp());
+        let request = signed_request(&key, &public, go_time::now().unix_timestamp());
         let response = transport
             .request_with_cancel(request, cancel)
             .map_err(|_| UsageError::transport(&self.id, "signed request failed"))?;
@@ -65,7 +67,7 @@ impl Provider {
                 &response.headers,
             ));
         }
-        parse_balance(&response.body, chrono::Utc::now())
+        parse_balance(&response.body, go_time::now())
     }
 }
 
@@ -195,10 +197,7 @@ impl<'a> Wire<'a> {
     }
 }
 
-pub(crate) fn parse_balance(
-    body: &[u8],
-    now: chrono::DateTime<chrono::Utc>,
-) -> Result<UsageSnapshot, UsageError> {
+pub(crate) fn parse_balance(body: &[u8], now: OffsetDateTime) -> Result<UsageSnapshot, UsageError> {
     use crate::UsageMeter;
     use serde_json::Value;
     fn number(value: &Value) -> Option<f64> {
@@ -214,8 +213,8 @@ pub(crate) fn parse_balance(
             value.to_string()
         }
     }
-    fn date(value: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>> {
-        chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok()
+    fn date(value: &Value) -> Option<OffsetDateTime> {
+        go_time::parse_rfc3339(value.as_str()?).ok()
     }
     let root: Value = serde_json::from_slice(body)
         .map_err(|_| UsageError::payload("ollama", "invalid balance response"))?;

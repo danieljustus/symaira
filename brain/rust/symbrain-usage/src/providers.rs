@@ -1,7 +1,8 @@
 use crate::parser::parse_snapshot;
 use crate::transport::{Cancellation, Request, Transport};
 use crate::{AuthStatus, UsageSnapshot};
-use chrono::Utc;
+use symbrain_core::go_time;
+
 #[cfg(test)]
 use serde_json::Value;
 use std::sync::Arc;
@@ -314,7 +315,7 @@ impl Provider {
             );
             match transport.request_with_cancel(request, cancel) {
                 Ok(response) if (200..300).contains(&response.status) => {
-                    match parse_snapshot(&self.id, "local", &response.body, Utc::now()) {
+                    match parse_snapshot(&self.id, "local", &response.body, go_time::now()) {
                         Ok(snapshot) => return Ok(snapshot),
                         Err(_) => {
                             last_error = UsageError::exact(format!(

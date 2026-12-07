@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use crate::go_json;
-use chrono::{DateTime, FixedOffset, NaiveDateTime, SecondsFormat, TimeZone, Utc};
+
 use serde::Serialize;
 use symbrain_core::exit;
 use symbrain_core::output::OutputFormat;

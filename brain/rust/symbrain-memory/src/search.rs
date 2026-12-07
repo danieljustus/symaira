@@ -1,5 +1,5 @@
-use chrono::Utc;
 use rusqlite::params;
+use symbrain_core::go_time;
 
 use super::{
     ActivityItem, ActivityPage, ActivitySearch, MAX_QUERY_LENGTH, MAX_RESULTS, MAX_TOKENS,
@@ -10,7 +10,7 @@ use crate::{Store, StoreError};
 pub(crate) fn search(store: &Store, opts: &ActivitySearch) -> Result<ActivityPage, StoreError> {
     validate(opts)?;
     let conn = store.activity_conn()?;
-    let now = crate::gotime::format(Utc::now());
+    let now = crate::gotime::format(go_time::now());
     let query = opts.query.to_lowercase();
     let mut items = query_segments(&conn, opts, &now, &query)?;
     if opts.include_episodes {
@@ -33,7 +33,7 @@ fn validate(opts: &ActivitySearch) -> Result<(), StoreError> {
             "activity query requires an increasing from/to window".into(),
         ));
     }
-    if opts.to - opts.from > chrono::Duration::days(7) {
+    if opts.to - opts.from > time::Duration::days(7) {
         return Err(StoreError::Invalid(
             "activity query window exceeds 168h0m0s".into(),
         ));

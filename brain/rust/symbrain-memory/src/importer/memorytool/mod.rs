@@ -22,7 +22,9 @@ mod chatgpt_tests;
 mod tool_tests;
 
 use super::ImportResult;
-use chrono::{DateTime, NaiveDate, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -37,7 +39,7 @@ pub struct ExportRef {
     /// Always `json`.
     pub format: String,
     /// Last modification time.
-    pub modified_at: DateTime<Utc>,
+    pub modified_at: OffsetDateTime,
 }
 
 /// A metadata value (`interface{}` in Go; only strings and numbers occur).
@@ -85,7 +87,7 @@ pub struct ToolFact {
     /// Tool name.
     pub source: String,
     /// When the fact was created.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: OffsetDateTime,
     /// Tool-specific context.
     pub metadata: BTreeMap<String, MetaValue>,
 }
@@ -118,15 +120,15 @@ pub trait MemoryToolImporter {
 }
 
 /// `time.Time{}`: what a failed `time.Parse` leaves behind.
-pub(crate) fn zero_time() -> DateTime<Utc> {
-    NaiveDate::from_ymd_opt(1, 1, 1)
-        .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map_or(DateTime::<Utc>::MIN_UTC, |n| n.and_utc())
+pub(crate) fn zero_time() -> OffsetDateTime {
+    go_time::naive(1, 1, 1, 0, 0, 0, 0)
+        .expect("year 1 is a valid date")
+        .assume_utc()
 }
 
 /// RFC 3339 text, or the zero time like `ts, _ := time.Parse(...)`.
-pub(crate) fn parse_or_zero(text: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(text).map_or_else(|_| zero_time(), |t| t.with_timezone(&Utc))
+pub(crate) fn parse_or_zero(text: &str) -> OffsetDateTime {
+    go_time::parse_rfc3339(text).map_or_else(|_| zero_time(), |t| t.to_offset(time::UtcOffset::UTC))
 }
 
 /// `json.Unmarshal` leaves a field untouched on `null`.

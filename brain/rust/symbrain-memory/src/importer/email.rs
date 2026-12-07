@@ -7,7 +7,9 @@
 
 use super::runner::{Runner, SystemRunner, truncate_bytes};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -104,7 +106,7 @@ impl SessionImporter for Email<'_> {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Confidential)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let folder = if self.folder.is_empty() {
             "INBOX"
         } else {
@@ -121,10 +123,10 @@ impl SessionImporter for Email<'_> {
             .map_err(|e| format!("failed to parse himalaya output: {e}"))?;
         let mut sessions = Vec::new();
         for message in messages {
-            let Ok(time) = DateTime::parse_from_rfc3339(&message.date) else {
+            let Ok(time) = go_time::parse_rfc3339(&message.date) else {
                 continue;
             };
-            let time = time.with_timezone(&Utc);
+            let time = time.to_offset(time::UtcOffset::UTC);
             if time < since {
                 continue;
             }
@@ -186,9 +188,9 @@ impl SessionImporter for Email<'_> {
             text.push_str("\n\n");
             text.push_str(&content);
         }
-        let timestamp = DateTime::parse_from_rfc3339(&meta("date")).map_or_else(
+        let timestamp = go_time::parse_rfc3339(&meta("date")).map_or_else(
             |_| crate::sync_state::zero_time(),
-            |t| t.with_timezone(&Utc),
+            |t| t.to_offset(time::UtcOffset::UTC),
         );
         Ok(vec![ImportedFact {
             content: text,
@@ -211,7 +213,6 @@ impl SessionImporter for Email<'_> {
 mod tests {
     use super::*;
     use crate::importer::runner::fake::Fake;
-    use chrono::TimeZone;
 
     const LIST: &str = r#"[
       {"id":"1","subject":"Plan","from":"Ann <ann@example.test>","date":"2026-07-02T10:00:00Z","flags":["Seen","High"]},
@@ -221,8 +222,8 @@ mod tests {
       {"id":"5","subject":"Bad date","from":"ann@example.test","date":"yesterday","flags":["high"]}
     ]"#;
 
-    fn since() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 6, 1, 0, 0, 0).unwrap()
+    fn since() -> OffsetDateTime {
+        go_time::utc(2026, 6, 1, 0, 0, 0).unwrap()
     }
 
     #[test]
@@ -267,10 +268,7 @@ mod tests {
             fact.content,
             "Email from Ann <ann@example.test>: Plan\n\n0123456789..."
         );
-        assert_eq!(
-            fact.timestamp,
-            Utc.with_ymd_and_hms(2026, 7, 2, 10, 0, 0).unwrap()
-        );
+        assert_eq!(fact.timestamp, go_time::utc(2026, 7, 2, 10, 0, 0).unwrap());
         assert_eq!(fact.metadata["message_id"], "1");
         assert_eq!(fact.metadata["folder"], "INBOX");
         assert_eq!(

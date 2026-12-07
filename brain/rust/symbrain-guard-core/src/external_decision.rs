@@ -5,8 +5,10 @@
 
 use std::fmt;
 use std::net::IpAddr;
+use symbrain_core::go_time;
 
-use chrono::{DateTime, FixedOffset};
+use time::OffsetDateTime;
+
 use serde::{Deserialize, Serialize};
 
 #[path = "external_decode.rs"]
@@ -40,8 +42,8 @@ pub struct ExternalDecisionRequest {
     pub domain: String,
     #[serde(default, deserialize_with = "deserialize_warnings")]
     pub warnings: Option<Vec<String>>,
-    #[serde(default)]
-    pub deadline: Option<DateTime<FixedOffset>>,
+    #[serde(default, with = "go_time::serde_rfc3339_option")]
+    pub deadline: Option<OffsetDateTime>,
 }
 
 /// The only decisions produced by this contract.
@@ -105,7 +107,7 @@ where
 /// An audit failure changes only an allow/confirm outcome to deny.
 pub fn evaluate_at(
     input: &[u8],
-    now: DateTime<FixedOffset>,
+    now: OffsetDateTime,
     sink: &mut dyn AuditSink,
 ) -> ExternalDecisionResponse {
     let (request, response) = evaluate_without_audit(input, now);
@@ -118,7 +120,7 @@ pub fn evaluate_at(
 /// any request bytes are available.
 pub fn evaluate_read_error_at(
     error: impl fmt::Display,
-    now: DateTime<FixedOffset>,
+    now: OffsetDateTime,
     sink: &mut dyn AuditSink,
 ) -> ExternalDecisionResponse {
     let response = deny(format!("decide: read request: {error}"));
@@ -129,7 +131,7 @@ pub fn evaluate_read_error_at(
 fn finish_audit(
     request: &ExternalDecisionRequest,
     mut response: ExternalDecisionResponse,
-    now: DateTime<FixedOffset>,
+    now: OffsetDateTime,
     sink: &mut dyn AuditSink,
 ) -> ExternalDecisionResponse {
     let record = audit_record(request, &response, now);
@@ -146,7 +148,7 @@ fn finish_audit(
 
 fn evaluate_without_audit(
     input: &[u8],
-    now: DateTime<FixedOffset>,
+    now: OffsetDateTime,
 ) -> (ExternalDecisionRequest, ExternalDecisionResponse) {
     if input.len() > MAX_REQUEST_BYTES {
         return fail_closed("decide: request exceeds maximum size of 65536 bytes");
@@ -175,11 +177,7 @@ fn evaluate_without_audit(
         return (request, deny("decide: missing command"));
     }
     if request.deadline.is_some_and(|deadline| {
-        let zero = chrono::NaiveDate::from_ymd_opt(1, 1, 1)
-            .expect("Go zero date")
-            .and_hms_opt(0, 0, 0)
-            .expect("Go zero time");
-        deadline.naive_utc() != zero && now >= deadline
+        deadline.to_offset(time::UtcOffset::UTC) != go_time::go_zero() && now >= deadline
     }) {
         return (request, deny("decide: request deadline expired"));
     }
@@ -312,12 +310,12 @@ fn ipv6_loopback(address: std::net::Ipv6Addr) -> bool {
 fn audit_record(
     request: &ExternalDecisionRequest,
     response: &ExternalDecisionResponse,
-    now: DateTime<FixedOffset>,
+    now: OffsetDateTime,
 ) -> ExternalDecisionAudit {
     ExternalDecisionAudit {
         id: format!(
             "evt_1_decide_{}",
-            now.timestamp_nanos_opt().unwrap_or_default()
+            i64::try_from(now.unix_timestamp_nanos()).unwrap_or_default()
         ),
         command: request.command.clone(),
         risk_class: request.risk_class.clone(),

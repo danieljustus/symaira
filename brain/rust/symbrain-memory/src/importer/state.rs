@@ -3,7 +3,8 @@
 
 use crate::gotime;
 use crate::model::{Store, StoreError};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::params;
 
 impl Store {
@@ -30,7 +31,7 @@ impl Store {
         tool: &str,
         session_id: &str,
         memory_count: usize,
-        now: DateTime<Utc>,
+        now: OffsetDateTime,
     ) -> Result<(), StoreError> {
         let conn = self.lock()?;
         conn.execute(
@@ -49,7 +50,7 @@ impl Store {
     ///
     /// # Errors
     /// A SQLite error or an unreadable stored timestamp.
-    pub fn last_import_time(&self, tool: &str) -> Result<Option<DateTime<Utc>>, StoreError> {
+    pub fn last_import_time(&self, tool: &str) -> Result<Option<OffsetDateTime>, StoreError> {
         let conn = self.lock()?;
         let rows = {
             let mut statement =
@@ -57,7 +58,7 @@ impl Store {
             let rows = statement.query_map([tool], |row| row.get::<_, String>(0))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
-        let mut newest: Option<DateTime<Utc>> = None;
+        let mut newest: Option<OffsetDateTime> = None;
         for raw in rows {
             let parsed = gotime::parse(&raw).ok_or_else(|| {
                 StoreError::Invalid(format!("unparsable import_state.imported_at {raw:?}"))
@@ -85,13 +86,13 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use symbrain_core::go_time;
 
     #[test]
     fn state_round_trip() {
         let store = Store::open_in_memory().unwrap();
-        let t1 = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
-        let t2 = Utc.with_ymd_and_hms(2026, 3, 1, 12, 30, 0).unwrap();
+        let t1 = go_time::utc(2026, 1, 1, 0, 0, 0).unwrap();
+        let t2 = go_time::utc(2026, 3, 1, 12, 30, 0).unwrap();
         assert!(!store.is_session_imported("git", "s1").unwrap());
         assert_eq!(store.last_import_time("git").unwrap(), None);
         store.mark_session_imported("git", "s1", 3, t1).unwrap();

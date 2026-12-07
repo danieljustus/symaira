@@ -20,7 +20,8 @@ use crate::{
     parser::parse_snapshot,
     transport::{Cancellation, Transport},
 };
-use chrono::Utc;
+use symbrain_core::go_time;
+
 use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -173,7 +174,7 @@ fn fetch_antigravity_from_port(
         let request = antigravity_request(provider, port, endpoint, csrf_token);
         match transport.request_with_cancel(request, cancel) {
             Ok(response) if (200..300).contains(&response.status) => {
-                match parse_snapshot(&provider.id, "local", &response.body, Utc::now()) {
+                match parse_snapshot(&provider.id, "local", &response.body, go_time::now()) {
                     Ok(snapshot) => return Ok(snapshot),
                     Err(_) => {
                         last_error = UsageError::exact(format!(

@@ -76,7 +76,7 @@ pub(super) fn valid_time(value: &str) -> bool {
         .zip(month)
         .zip(day)
         .is_some_and(|((year, month), day)| {
-            chrono::NaiveDate::from_ymd_opt(i32::try_from(year).unwrap_or(-1), month, day).is_some()
+            symbrain_core::go_time::date(i32::try_from(year).unwrap_or(-1), month, day).is_some()
         })
     {
         return false;

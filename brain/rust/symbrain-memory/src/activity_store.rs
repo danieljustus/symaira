@@ -11,7 +11,9 @@ use crate::gojson::timestamp;
 use crate::gotime;
 use crate::model::{Store, StoreError};
 use crate::pii::redact;
-use chrono::{DateTime, Duration, Utc};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime};
+
 use rusqlite::{Connection, Row, params};
 use symbrain_activity::{stable_id, unique_sorted};
 
@@ -42,15 +44,15 @@ pub struct ActivitySegment {
     pub id: String,
     pub source: String,
     pub granularity: String,
-    pub started_at: DateTime<Utc>,
-    pub ended_at: DateTime<Utc>,
+    pub started_at: OffsetDateTime,
+    pub ended_at: OffsetDateTime,
     pub applications: Vec<String>,
     pub redacted_summary: String,
     pub raw_ref: String,
     pub prior_segment_ids: Vec<String>,
     pub superseded_by: String,
     /// `None` takes `ended_at + segment_ttl`.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<OffsetDateTime>,
 }
 
 pub(crate) const SEGMENT_COLUMNS: &str = "id, source, granularity, started_at, ended_at, applications, redacted_summary, raw_ref, prior_segment_ids, superseded_by, expires_at";
@@ -58,11 +60,11 @@ pub(crate) fn invalid(message: impl Into<String>) -> StoreError {
     StoreError::Invalid(message.into())
 }
 
-pub(crate) fn rfc3339(time: DateTime<Utc>) -> String {
+pub(crate) fn rfc3339(time: OffsetDateTime) -> String {
     timestamp(Some(time)).unwrap_or_default()
 }
 
-pub(crate) fn parse(raw: &str) -> Result<DateTime<Utc>, StoreError> {
+pub(crate) fn parse(raw: &str) -> Result<OffsetDateTime, StoreError> {
     gotime::parse(raw).ok_or_else(|| invalid(format!("unreadable activity timestamp {raw:?}")))
 }
 
@@ -78,12 +80,12 @@ impl ActivityOptions {
     pub(crate) fn normalized(self) -> Self {
         let defaults = Self::default();
         Self {
-            segment_ttl: if self.segment_ttl > Duration::zero() {
+            segment_ttl: if self.segment_ttl > Duration::ZERO {
                 self.segment_ttl
             } else {
                 defaults.segment_ttl
             },
-            episode_ttl: if self.episode_ttl > Duration::zero() {
+            episode_ttl: if self.episode_ttl > Duration::ZERO {
                 self.episode_ttl
             } else {
                 defaults.episode_ttl
@@ -159,8 +161,8 @@ impl ActivitySegment {
 pub fn segment_id(
     source: &str,
     granularity: &str,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: OffsetDateTime,
+    end: OffsetDateTime,
 ) -> String {
     stable_id(&[
         "segment",
@@ -227,9 +229,9 @@ impl Store {
     /// A SQLite or decoding error.
     pub fn list_activity_segments(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-        now: DateTime<Utc>,
+        start: OffsetDateTime,
+        end: OffsetDateTime,
+        now: OffsetDateTime,
         include_superseded: bool,
     ) -> Result<Vec<ActivitySegment>, StoreError> {
         let conn = self.lock()?;
@@ -262,9 +264,9 @@ impl Store {
     pub fn rollup_activity_6h(
         &self,
         source: &str,
-        start: DateTime<Utc>,
+        start: OffsetDateTime,
         options: ActivityOptions,
-        now: DateTime<Utc>,
+        now: OffsetDateTime,
     ) -> Result<ActivitySegment, StoreError> {
         let source = redact(source.trim());
         let end = start + Duration::hours(6);
@@ -307,7 +309,10 @@ impl Store {
             ended_at: end,
             applications: unique_sorted(&applications),
             redacted_summary: redact(&summaries.join("\n")),
-            raw_ref: format!("rollup:{source}:{}", start.format("%Y-%m-%dT%H:%M:%SZ")),
+            raw_ref: format!(
+                "rollup:{source}:{}",
+                go_time::format_strftime(start, "%Y-%m-%dT%H:%M:%SZ")
+            ),
             prior_segment_ids: unique_sorted(&prior),
             superseded_by: String::new(),
             expires_at: Some(end + options.normalized().segment_ttl),

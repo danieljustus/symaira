@@ -1,6 +1,7 @@
 use super::{Provider, Request, UsageError};
 use crate::{Cancellation, Transport, UsageSnapshot};
 use std::sync::Arc;
+use symbrain_core::go_time;
 #[cfg(test)]
 #[path = "devin_quota_tests.rs"]
 mod tests;
@@ -48,5 +49,5 @@ pub(super) fn fetch(
             &response.headers,
         ));
     }
-    crate::parser::parse_snapshot(&provider.id, "api", &response.body, chrono::Utc::now())
+    crate::parser::parse_snapshot(&provider.id, "api", &response.body, go_time::now())
 }

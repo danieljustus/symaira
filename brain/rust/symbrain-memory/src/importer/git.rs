@@ -3,7 +3,9 @@
 //! names, read with the `git` binary (`git -C <repo> log`).
 
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
-use chrono::{DateTime, SecondsFormat, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -51,10 +53,10 @@ struct Commit {
     parents: String,
 }
 
-fn parse_date(raw: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(raw).map_or_else(
+fn parse_date(raw: &str) -> OffsetDateTime {
+    go_time::parse_rfc3339(raw).map_or_else(
         |_| crate::sync_state::zero_time(),
-        |t| t.with_timezone(&Utc),
+        |t| t.to_offset(time::UtcOffset::UTC),
     )
 }
 
@@ -68,7 +70,7 @@ impl SessionImporter for Git {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Public)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let mut args: Vec<String> = [
             "-C",
             &self.repo_path,
@@ -79,10 +81,7 @@ impl SessionImporter for Git {
         .map(String::from)
         .into();
         if since > crate::sync_state::zero_time() {
-            args.push(format!(
-                "--since={}",
-                since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
-            ));
+            args.push(format!("--since={}", go_time::rfc3339_auto(since)));
         }
         if !self.author.is_empty() {
             args.push(format!("--author={}", self.author));
@@ -178,7 +177,6 @@ impl SessionImporter for Git {
 mod tests {
     use super::*;
     use crate::importer::test_support::TestDir;
-    use chrono::TimeZone;
 
     /// Runs git in the synthetic repo with a pinned identity and no user config.
     fn git(dir: &std::path::Path, args: &[&str], date: &str) {
@@ -239,10 +237,10 @@ mod tests {
         assert_eq!(all[0].metadata["author"], "Fixture Author");
         assert_eq!(
             all[0].modified_at,
-            Utc.with_ymd_and_hms(2026, 3, 4, 11, 30, 0).unwrap()
+            go_time::utc(2026, 3, 4, 11, 30, 0).unwrap()
         );
         let recent = importer
-            .discover_sessions(Utc.with_ymd_and_hms(2026, 3, 1, 0, 0, 0).unwrap())
+            .discover_sessions(go_time::utc(2026, 3, 1, 0, 0, 0).unwrap())
             .unwrap();
         assert_eq!(recent.len(), 1);
         assert_eq!(

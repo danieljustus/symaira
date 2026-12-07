@@ -9,7 +9,9 @@
 
 use crate::gotime;
 use crate::model::{Store, StoreError};
-use chrono::{DateTime, Datelike, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::params;
 use serde::Serialize;
 
@@ -45,10 +47,10 @@ impl Default for AgingConfig {
 #[must_use]
 pub fn decay_factor(
     config: &AgingConfig,
-    created_at: DateTime<Utc>,
-    last_access: Option<DateTime<Utc>>,
+    created_at: OffsetDateTime,
+    last_access: Option<OffsetDateTime>,
     access_count: i64,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> f64 {
     if !config.enabled {
         return 1.0;
@@ -65,7 +67,7 @@ pub fn decay_factor(
     };
     let effective = last_access.unwrap_or(created_at);
     #[allow(clippy::cast_precision_loss)] // Millisecond counts stay far below 2^52.
-    let days = ((now - effective).num_milliseconds() as f64 / 86_400_000.0).max(0.0);
+    let days = ((now - effective).whole_milliseconds() as f64 / 86_400_000.0).max(0.0);
     let recency = (-0.693 * days / half_life).exp();
     #[allow(clippy::cast_precision_loss)] // Access counts are small.
     let boost = if last_access.is_some() {
@@ -118,13 +120,13 @@ impl std::fmt::Display for AgingReport {
 
 struct Candidate {
     id: String,
-    created_at: DateTime<Utc>,
-    last_access: Option<DateTime<Utc>>,
+    created_at: OffsetDateTime,
+    last_access: Option<OffsetDateTime>,
     access_count: i64,
     decay_factor: f64,
 }
 
-fn time_of(raw: &str, column: &str, id: &str) -> Result<DateTime<Utc>, StoreError> {
+fn time_of(raw: &str, column: &str, id: &str) -> Result<OffsetDateTime, StoreError> {
     gotime::parse(raw)
         .ok_or_else(|| StoreError::Invalid(format!("memory {id}: unreadable {column} {raw:?}")))
 }
@@ -139,7 +141,7 @@ impl Store {
     pub fn run_aging(
         &self,
         config: &AgingConfig,
-        now: DateTime<Utc>,
+        now: OffsetDateTime,
         dry_run: bool,
     ) -> Result<AgingReport, StoreError> {
         let started = std::time::Instant::now();
@@ -183,7 +185,7 @@ impl Store {
             candidates
         };
         report.scanned = candidates.len();
-        let stamp = gotime::format(Utc::now());
+        let stamp = gotime::format(go_time::now());
         for candidate in candidates {
             let factor = decay_factor(
                 config,
@@ -224,7 +226,7 @@ impl Store {
         let conn = self.lock()?;
         let changed = conn.execute(
             "UPDATE memories SET retired_at = NULL, decay_factor = 1.0, updated_at = ? WHERE id = ?",
-            params![gotime::format(Utc::now()), id],
+            params![gotime::format(go_time::now()), id],
         )?;
         if changed == 0 {
             return Err(StoreError::Invalid(format!("memory not found: {id}")));

@@ -158,8 +158,8 @@ fn current_nous_state_token(state: &serde_json::Value) -> Option<String> {
     if let Some(expiry) = state.get("expires_at").and_then(serde_json::Value::as_str)
         && !expiry.is_empty()
     {
-        let expiry = chrono::DateTime::parse_from_rfc3339(expiry).ok()?;
-        if expiry <= chrono::Utc::now() {
+        let expiry = go_time::parse_rfc3339(expiry).ok()?;
+        if expiry <= go_time::now() {
             return None;
         }
     }

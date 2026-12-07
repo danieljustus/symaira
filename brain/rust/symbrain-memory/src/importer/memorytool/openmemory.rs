@@ -5,7 +5,9 @@ use super::{
     parse_or_zero, read_json,
 };
 use crate::importer::ImportResult;
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,7 +16,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct OpenMemoryImporter {
     home: Option<PathBuf>,
-    now: fn() -> DateTime<Utc>,
+    now: fn() -> OffsetDateTime,
 }
 
 #[derive(Deserialize, Default)]
@@ -51,7 +53,7 @@ impl Default for OpenMemoryImporter {
     fn default() -> Self {
         Self {
             home: None,
-            now: Utc::now,
+            now: go_time::now,
         }
     }
 }
@@ -66,7 +68,7 @@ impl OpenMemoryImporter {
     /// Defaults below an explicit `home`, with an injected clock for the
     /// triple facts (Go stamped them with `time.Now()`).
     #[must_use]
-    pub fn with_home(home: PathBuf, now: fn() -> DateTime<Utc>) -> Self {
+    pub fn with_home(home: PathBuf, now: fn() -> OffsetDateTime) -> Self {
         Self {
             home: Some(home),
             now,

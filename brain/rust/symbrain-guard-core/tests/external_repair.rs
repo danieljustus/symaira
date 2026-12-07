@@ -59,7 +59,7 @@ fn replay_f01_f05_production_go_observations() {
     assert_eq!(cases.len(), trust_anchor::TRUSTED_CASE_COUNT);
     assert_eq!(fixture["case_count"], trust_anchor::TRUSTED_CASE_COUNT);
     assert_eq!(fixture["case_ids"].as_array().unwrap().len(), cases.len());
-    let now = "2026-09-15T00:00:00Z".parse().unwrap();
+    let now = symbrain_core::go_time::parse_flexible("2026-09-15T00:00:00Z").unwrap();
     for case in cases {
         let hex = case["input_hex"].as_str().unwrap();
         let input: Vec<u8> = (0..hex.len())
@@ -96,7 +96,7 @@ fn deadline_nanosecond_boundary_is_not_rounded() {
     ] {
         let response = evaluate_at(
             input,
-            time.parse().unwrap(),
+            symbrain_core::go_time::parse_flexible(time).unwrap(),
             &mut |_: &ExternalDecisionAudit| Ok(()),
         );
         assert_eq!(response.decision.to_string(), decision);

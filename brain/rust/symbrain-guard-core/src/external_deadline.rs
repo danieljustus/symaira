@@ -3,7 +3,8 @@
 //! Chrono's RFC3339 parser accepts lowercase separators and leap seconds that
 //! Go rejects. Parse Go's layout first, retaining its diagnostics and its
 //! historical acceptance of one-digit hours, comma fractions and +24:00.
-use chrono::{DateTime, FixedOffset, NaiveDate, TimeDelta};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime};
 
 const LAYOUT: &str = "2006-01-02T15:04:05Z07:00";
 
@@ -89,7 +90,7 @@ impl Parser<'_> {
 /// # Panics
 ///
 /// Panics only if an internal parser invariant is violated.
-pub fn parse(value: &[u8]) -> Result<DateTime<FixedOffset>, String> {
+pub fn parse(value: &[u8]) -> Result<OffsetDateTime, String> {
     let mut p = Parser { value, rest: value };
     let year = p.number("2006", 4, 4)?;
     p.literal("-")?;
@@ -163,12 +164,15 @@ pub fn parse(value: &[u8]) -> Result<DateTime<FixedOffset>, String> {
             quote(p.rest)
         ));
     }
-    let date = NaiveDate::from_ymd_opt(i32::try_from(year).expect("four-digit year"), month, day)
+    let date = go_time::date(i32::try_from(year).expect("four-digit year"), month, day)
         .ok_or_else(|| p.range("day"))?;
     let local = date
-        .and_hms_nano_opt(hour, minute, second, nanos)
+        .with_hms_nano(
+            u8::try_from(hour).expect("validated hour"),
+            u8::try_from(minute).expect("validated minute"),
+            u8::try_from(second).expect("validated second"),
+            nanos,
+        )
         .expect("validated time");
-    Ok((local - TimeDelta::seconds(offset))
-        .and_utc()
-        .fixed_offset())
+    Ok((local - Duration::seconds(offset)).assume_utc())
 }

@@ -15,7 +15,9 @@
 //! The differential search fixture dates memories to 2000, making recency
 //! smaller than an `f64` ULP before the result is narrowed to `f32`.
 
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::Connection;
 
 use crate::model::StoreError;
@@ -44,7 +46,7 @@ struct Candidate {
     /// Sign-bit vector; `None` for a NULL column.
     binary: Option<Vec<u8>>,
     metadata: serde_json::Map<String, serde_json::Value>,
-    created_at: DateTime<Utc>,
+    created_at: OffsetDateTime,
     superseded_by: String,
 }
 
@@ -106,7 +108,7 @@ fn csv(text: &str) -> impl Iterator<Item = &str> {
 
 pub(crate) fn metadata_admits(
     metadata: &serde_json::Map<String, serde_json::Value>,
-    created_at: DateTime<Utc>,
+    created_at: OffsetDateTime,
     superseded_by: &str,
     filters: &SearchFilters,
 ) -> bool {
@@ -139,10 +141,7 @@ pub(crate) fn metadata_admits(
     }
     if let Some(max_age) = trust.max_age
         && !max_age.is_zero()
-        && Utc::now()
-            .signed_duration_since(created_at)
-            .to_std()
-            .is_ok_and(|age| age > max_age)
+        && std::time::Duration::try_from(go_time::now() - created_at).is_ok_and(|age| age > max_age)
     {
         return false;
     }
@@ -466,7 +465,7 @@ fn candidates(
                 embedding_dim: dim,
                 binary,
                 metadata,
-                created_at: created_at.with_timezone(&Utc),
+                created_at: created_at.to_offset(time::UtcOffset::UTC),
                 superseded_by,
             })
         })?;
@@ -523,7 +522,7 @@ fn hydrate(
 
 /// Computes the composite score of every hit and sorts them descending.
 fn score_and_rank(hits: &mut [SearchHit], query_vector: &[f32]) {
-    let now = Utc::now();
+    let now = go_time::now();
     for hit in hits.iter_mut() {
         let relevance = cosine_similarity(query_vector, &hit.memory.embedding);
         let mut decay = hit.memory.decay_factor;
@@ -534,7 +533,9 @@ fn score_and_rank(hits: &mut [SearchHit], query_vector: &[f32]) {
         {
             hit.score = (composite_score(
                 relevance,
-                hit.memory.created_at.map(|time| time.with_timezone(&Utc)),
+                hit.memory
+                    .created_at
+                    .map(|time| time.to_offset(time::UtcOffset::UTC)),
                 hit.memory.importance,
                 now,
             ) * decay) as f32;
@@ -552,14 +553,14 @@ fn score_and_rank(hits: &mut [SearchHit], query_vector: &[f32]) {
 /// and importance, divided by their weight sum.
 fn composite_score(
     relevance: f32,
-    memory_age: Option<DateTime<Utc>>,
+    memory_age: Option<OffsetDateTime>,
     importance: f64,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> f64 {
     let age_days = memory_age.map_or(0.0, |created| {
-        let elapsed = now.signed_duration_since(created);
+        let elapsed = now - created;
         #[allow(clippy::cast_precision_loss)]
-        let nanos = elapsed.num_nanoseconds().unwrap_or(0) as f64;
+        let nanos = elapsed.whole_nanoseconds() as f64;
         nanos / 1e9 / 86_400.0
     });
     let recency = (-0.693 * age_days / RECENCY_HALF_LIFE).exp();
@@ -597,7 +598,7 @@ fn track_access(conn: &Connection, hits: &[SearchHit]) -> Result<(), StoreError>
     if hits.is_empty() {
         return Ok(());
     }
-    let now = crate::gotime::format(Utc::now());
+    let now = crate::gotime::format(go_time::now());
     let ids: Vec<&str> = hits.iter().map(|hit| hit.memory.id.as_str()).collect();
     let sql = format!(
         "UPDATE memories SET access_count = access_count + 1, prev_access = last_access, \
@@ -625,6 +626,7 @@ fn placeholders(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{composite_score, cosine_similarity, placeholders};
+    use symbrain_core::go_time;
 
     #[test]
     fn placeholders_match_the_shipped_clause() {
@@ -645,7 +647,7 @@ mod tests {
     fn the_score_weights_the_three_default_terms() {
         // A memory created "now" contributes full recency, and importance is
         // scaled to a tenth before weighting.
-        let now = chrono::Utc::now();
+        let now = go_time::now();
         let score = composite_score(1.0, Some(now), 10.0, now);
         assert!((score - 1.0).abs() < 1e-6, "score {score}");
     }

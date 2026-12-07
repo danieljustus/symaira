@@ -4,16 +4,18 @@
 use crate::Store;
 use crate::consolidation::Engine;
 use crate::consolidation_apply::hash_embed;
-use chrono::{DateTime, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::params;
 use std::cell::{Cell, RefCell};
 
-fn clock() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap()
+fn clock() -> OffsetDateTime {
+    go_time::utc(2026, 6, 1, 12, 0, 0).unwrap()
 }
 
 fn insert(store: &Store, id: &str, scope: &str, content: &str, day: u32, metadata: &str) {
-    let created = crate::gotime::format(Utc.with_ymd_and_hms(2026, 5, day, 8, 0, 0).unwrap());
+    let created = crate::gotime::format(go_time::utc(2026, 5, day, 8, 0, 0).unwrap());
     store
         .lock()
         .unwrap()

@@ -2,7 +2,8 @@ use super::{Provider, UsageError, status_error};
 use crate::UsageSnapshot;
 use crate::parser::parse_snapshot;
 use crate::transport::{Cancellation, Request, Response, Transport};
-use chrono::Utc;
+use symbrain_core::go_time;
+
 use std::sync::Arc;
 
 pub(super) fn fetch_one(
@@ -13,7 +14,7 @@ pub(super) fn fetch_one(
     request: Request,
 ) -> Result<UsageSnapshot, UsageError> {
     let response = fetch_one_response(provider, transport, cancel, request)?;
-    let mut snapshot = parse_snapshot(&provider.id, source, &response.body, Utc::now())?;
+    let mut snapshot = parse_snapshot(&provider.id, source, &response.body, go_time::now())?;
     if provider.id == "moonshot" && provider.region == "cn" {
         snapshot.currency = Some("CNY".into());
         for meter in &mut snapshot.meters {

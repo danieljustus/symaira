@@ -332,10 +332,10 @@ fn compare_snapshot(id: &str, snapshot: &UsageSnapshot, recorded: &Value) {
             "{id}: meter {index} resets_at"
         );
         assert_eq!(
-            meter.resets_at.and_then(|reset| {
-                (reset.with_timezone(&chrono::Utc) - snapshot.fetched_at).num_nanoseconds()
+            meter.resets_at.map(|reset| {
+                (reset.to_offset(time::UtcOffset::UTC) - snapshot.fetched_at).whole_nanoseconds()
             }),
-            expected["reset_after_ns"].as_i64(),
+            expected["reset_after_ns"].as_i64().map(i128::from),
             "{id}: meter {index} exact reset delta"
         );
     }

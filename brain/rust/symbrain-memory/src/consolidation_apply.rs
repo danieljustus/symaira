@@ -9,11 +9,12 @@ pub(crate) struct NewRow {
     pub vector: Vec<f32>,
     pub source: String,
     pub model: String,
-    pub now: DateTime<Utc>,
+    pub now: OffsetDateTime,
 }
 use crate::model::StoreError;
 use crate::{embedding, gotime, lsh, write};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Transaction, params};
 
 pub(crate) fn update_status(
@@ -21,7 +22,7 @@ pub(crate) fn update_status(
     id: &str,
     status: &str,
     parent: Option<&str>,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> rusqlite::Result<usize> {
     tx.execute(
         "UPDATE memories SET consolidation_status = ?, consolidated_into_id = ?, updated_at = ? WHERE id = ?",

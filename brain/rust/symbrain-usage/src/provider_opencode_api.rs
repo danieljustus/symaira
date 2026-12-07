@@ -1,14 +1,16 @@
 //! Official Go quota path; failures never switch to a web account.
-use super::{Arc, Cancellation, Transport, UsageError, UsageSnapshot, Utc};
+use super::{Arc, Cancellation, Transport, UsageError, UsageSnapshot};
 use crate::{Request, UsageMeter};
-use chrono::{DateTime, FixedOffset};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Window {
     percent: Option<f64>,
-    #[serde(rename = "resetsAt")]
-    resets_at: Option<DateTime<FixedOffset>>,
+    #[serde(rename = "resetsAt", default, with = "go_time::serde_rfc3339_option")]
+    resets_at: Option<OffsetDateTime>,
 }
 
 const URL: &str = "https://opencode.ai/zen/go/v1/usage";
@@ -54,20 +56,20 @@ pub(super) fn fetch(
         }
         _ => return Err(UsageError::exact("OpenCode Go usage API unavailable")),
     }
-    let now = Utc::now();
+    let now = go_time::now();
     let reference = response
         .headers
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("date"))
-        .and_then(|(_, v)| DateTime::parse_from_rfc2822(v).ok())
-        .map_or(now, |v| v.with_timezone(&Utc));
+        .and_then(|(_, v)| go_time::parse_rfc2822(v).ok())
+        .map_or(now, |v| v.to_offset(time::UtcOffset::UTC));
     parse(&response.body, now, reference)
 }
 
 pub(super) fn parse(
     body: &[u8],
-    now: DateTime<Utc>,
-    reference: DateTime<Utc>,
+    now: OffsetDateTime,
+    reference: OffsetDateTime,
 ) -> Result<UsageSnapshot, UsageError> {
     let invalid = || UsageError::exact("OpenCode Go quota response invalid");
     let root: serde_json::Value = serde_json::from_slice(body).map_err(|_| invalid())?;
@@ -94,7 +96,7 @@ pub(super) fn parse(
         if name == "rolling"
             && used == Some(0.0)
             && window.resets_at.is_some_and(|reset| {
-                let seconds = reset.signed_duration_since(reference).num_milliseconds();
+                let seconds = (reset - reference).whole_milliseconds();
                 (seconds - 18_000_000).abs() <= 2000
             })
         {

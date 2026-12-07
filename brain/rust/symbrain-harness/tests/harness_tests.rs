@@ -1,6 +1,6 @@
-use chrono::{TimeZone, Utc};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use symbrain_core::go_time;
 use symbrain_harness::{
     Entry, HarnessName, SERVER_NAME, SUPERSEDED_CORE_NAMES, all, backup_at, list_for_env, lookup,
     names, parse, unified_diff,
@@ -301,7 +301,7 @@ fn backup_clock_and_mode_are_deterministic_on_unix() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
     }
-    let timestamp = Utc.with_ymd_and_hms(2026, 9, 6, 20, 0, 0).unwrap();
+    let timestamp = go_time::utc(2026, 9, 6, 20, 0, 0).unwrap();
     let backup = backup_at(&path, timestamp).unwrap().unwrap();
     assert_eq!(
         backup.file_name().unwrap(),
@@ -341,7 +341,7 @@ fn backups_with_same_timestamp_keep_both_snapshots() {
     let root = temp.path().canonicalize().unwrap();
     let path = root.join("config.json");
     std::fs::write(&path, b"first\n").unwrap();
-    let timestamp = Utc.with_ymd_and_hms(2026, 9, 6, 20, 0, 2).unwrap();
+    let timestamp = go_time::utc(2026, 9, 6, 20, 0, 2).unwrap();
     let first = backup_at(&path, timestamp).unwrap().unwrap();
     std::fs::write(&path, b"second\n").unwrap();
     let second = backup_at(&path, timestamp).unwrap().unwrap();
@@ -357,7 +357,7 @@ fn backup_rejects_symlink_targets() {
     let link = temp.path().join("config.json");
     std::fs::write(&target, b"{\"ok\":true}\n").unwrap();
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    let timestamp = Utc.with_ymd_and_hms(2026, 9, 6, 20, 0, 1).unwrap();
+    let timestamp = go_time::utc(2026, 9, 6, 20, 0, 1).unwrap();
     assert!(backup_at(&link, timestamp).is_err());
     assert_eq!(std::fs::read(&target).unwrap(), b"{\"ok\":true}\n");
 }
@@ -372,7 +372,7 @@ fn backup_rejects_symlink_parents() {
     std::fs::write(&target, b"outside\n").unwrap();
     std::os::unix::fs::symlink(&outside, &linked).unwrap();
     let path = linked.join("config.json");
-    let timestamp = Utc.with_ymd_and_hms(2026, 9, 6, 20, 0, 1).unwrap();
+    let timestamp = go_time::utc(2026, 9, 6, 20, 0, 1).unwrap();
     assert!(backup_at(&path, timestamp).is_err());
     assert_eq!(std::fs::read(&target).unwrap(), b"outside\n");
 }
@@ -386,7 +386,7 @@ fn backup_preserves_non_utf8_path_bytes() {
         .path()
         .join(OsString::from_vec(b"config-\xff.json".to_vec()));
     std::fs::write(&path, b"{}\n").unwrap();
-    let timestamp = Utc.with_ymd_and_hms(2026, 9, 6, 20, 0, 1).unwrap();
+    let timestamp = go_time::utc(2026, 9, 6, 20, 0, 1).unwrap();
     let backup = backup_at(&path, timestamp).unwrap().unwrap();
     assert_eq!(
         backup.file_name().unwrap().as_bytes(),

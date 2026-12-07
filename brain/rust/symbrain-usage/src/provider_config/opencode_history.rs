@@ -168,15 +168,15 @@ fn parse_opencode_history_row(
         crate::history::Event {
             id: id.into(),
             model: model.into(),
-            at: chrono::DateTime::from_timestamp_millis(ms).ok_or(())?,
+            at: go_time::from_unix_millis(ms).ok_or(())?,
             tokens,
         },
     )))
 }
 
-pub(crate) fn scan_opencode_history<T: chrono::TimeZone>(
+pub(crate) fn scan_opencode_history(
     dir: &Path,
-    now: &chrono::DateTime<T>,
+    now: &OffsetDateTime,
     timezone: &str,
     cancel: &crate::Cancellation,
 ) -> crate::history::LocalHistory {

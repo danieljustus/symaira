@@ -14,8 +14,10 @@
 //! Readers tolerate its absence.
 
 use std::collections::HashMap;
+use symbrain_core::go_time;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
@@ -125,7 +127,7 @@ pub(crate) fn record_pending(
     memory_id: &str,
     other_id: &str,
     similarity: f32,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<(), StoreError> {
     ensure(conn)?;
     let id = crate::write::new_uuid();
@@ -248,7 +250,7 @@ pub(crate) fn resolve(
     left: &str,
     right: &str,
     resolution: Resolution,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<bool, StoreError> {
     if !exists(conn)? {
         return Ok(false);
@@ -314,7 +316,14 @@ impl crate::model::Store {
         similarity: f32,
     ) -> Result<(), StoreError> {
         let conn = self.lock()?;
-        record_pending(&conn, scope, memory_id, other_id, similarity, Utc::now())
+        record_pending(
+            &conn,
+            scope,
+            memory_id,
+            other_id,
+            similarity,
+            go_time::now(),
+        )
     }
 
     /// The pending conflict marker of one memory, if it is part of one.
@@ -361,6 +370,6 @@ impl crate::model::Store {
         resolution: Resolution,
     ) -> Result<bool, StoreError> {
         let conn = self.lock()?;
-        resolve(&conn, left, right, resolution, Utc::now())
+        resolve(&conn, left, right, resolution, go_time::now())
     }
 }

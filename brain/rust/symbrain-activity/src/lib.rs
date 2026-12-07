@@ -8,10 +8,11 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use symbrain_core::go_time;
 use symbrain_policy::{Profile, SERVER_MEMORY, evaluate_preset};
+use time::{Duration, OffsetDateTime};
 
 pub const MAX_RESULTS: usize = 50;
 pub const MAX_TOKENS: usize = 4000;
@@ -61,8 +62,8 @@ impl std::error::Error for ActivityError {}
 pub struct SearchOptions {
     pub query: String,
     pub source: String,
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    pub from: OffsetDateTime,
+    pub to: OffsetDateTime,
     pub limit: usize,
     pub max_tokens: usize,
     pub include_episodes: bool,
@@ -79,9 +80,8 @@ pub fn validate_search_options(options: &SearchOptions) -> Result<(), ActivityEr
     if options.query.chars().count() > MAX_QUERY_LENGTH {
         return Err(ActivityError::QueryTooLong);
     }
-    let is_go_zero = |time: DateTime<Utc>| {
-        time.timestamp() == -62_135_596_800 && time.timestamp_subsec_nanos() == 0
-    };
+    let is_go_zero =
+        |time: OffsetDateTime| time.unix_timestamp() == -62_135_596_800 && time.nanosecond() == 0;
     if is_go_zero(options.from) || is_go_zero(options.to) || options.to <= options.from {
         return Err(ActivityError::WindowNotIncreasing);
     }
@@ -124,8 +124,10 @@ pub struct ReadItem {
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scope: String,
-    pub started_at: DateTime<Utc>,
-    pub ended_at: DateTime<Utc>,
+    #[serde(with = "go_time::serde_rfc3339")]
+    pub started_at: OffsetDateTime,
+    #[serde(with = "go_time::serde_rfc3339")]
+    pub ended_at: OffsetDateTime,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub confidence: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -255,7 +257,6 @@ pub fn unique_sorted(values: &[String]) -> Vec<String> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use chrono::TimeZone;
     use symbrain_policy::{AuditConfig, ServerConfig};
 
     use super::*;
@@ -264,8 +265,8 @@ mod tests {
         SearchOptions {
             query: "editor".to_string(),
             source: String::new(),
-            from: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
-            to: Utc.with_ymd_and_hms(2026, 1, 1, 1, 0, 0).unwrap(),
+            from: go_time::utc(2026, 1, 1, 0, 0, 0).unwrap(),
+            to: go_time::utc(2026, 1, 1, 1, 0, 0).unwrap(),
             limit: 1,
             max_tokens: 100,
             include_episodes: false,

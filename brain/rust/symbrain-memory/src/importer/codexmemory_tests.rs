@@ -3,10 +3,9 @@
 use super::*;
 use crate::importer::markdown::{parse_applications, parse_markdown, section_body};
 use crate::importer::test_support::{TestDir, touch};
-use chrono::TimeZone;
 
-fn at(day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, day, 12, 0, 0).unwrap()
+fn at(day: u32) -> OffsetDateTime {
+    go_time::utc(2026, 10, day, 12, 0, 0).unwrap()
 }
 
 fn tree() -> TestDir {

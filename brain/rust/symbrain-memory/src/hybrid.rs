@@ -1,8 +1,10 @@
 //! Shared lexical, hybrid RRF, and filtered query paths for CLI and MCP memory tools.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use symbrain_core::go_time;
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -24,7 +26,7 @@ pub struct ListRequest<'a> {
     /// Optional single scope filter.
     pub scope: &'a str,
     /// Optional historical snapshot upper bound (`created_at <= as_of`).
-    pub as_of: Option<DateTime<Utc>>,
+    pub as_of: Option<OffsetDateTime>,
     /// Policy/client filter (`max_sensitivity`, `min_sharing_level`, `client_id`).
     pub filters: SearchFilters,
     /// Offset into the filtered result stream (from `cursor`).
@@ -41,7 +43,7 @@ pub struct QueryLogRequest<'a> {
     /// Optional client/actor filter (`actor = client_id`).
     pub client_id: &'a str,
     /// Optional upper bound (`created_at <= as_of`).
-    pub as_of: Option<DateTime<Utc>>,
+    pub as_of: Option<OffsetDateTime>,
     /// Offset into matching query-log entries.
     pub offset: usize,
     /// Maximum number of entries to return.
@@ -60,9 +62,9 @@ pub struct HybridSearchRequest<'a> {
     /// Entity, trust, and policy filters (including `exclude_superseded`).
     pub filters: &'a SearchFilters,
     /// Lower validity bound (`valid_to >= from` when set).
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<OffsetDateTime>,
     /// Upper validity bound (`valid_from <= to` when set).
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<OffsetDateTime>,
     /// `created_at` window of a temporal query (#1429); `None` means all.
     pub window: Option<crate::temporal::TimeWindow>,
     /// Minimum normalized score threshold in `[0.0, 1.0]`.
@@ -109,9 +111,9 @@ pub struct HybridSearchResult {
 struct MemoryRecord {
     memory: Memory,
     superseded_by: String,
-    valid_from: Option<DateTime<Utc>>,
-    valid_to: Option<DateTime<Utc>>,
-    retired_at: Option<DateTime<Utc>>,
+    valid_from: Option<OffsetDateTime>,
+    valid_to: Option<OffsetDateTime>,
+    retired_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone)]
@@ -119,7 +121,7 @@ struct LexicalCandidate {
     id: String,
     matched_tokens: usize,
     raw_bm25: f64,
-    updated_at: DateTime<Utc>,
+    updated_at: OffsetDateTime,
     importance: f64,
 }
 
@@ -127,19 +129,19 @@ struct LexicalCandidate {
 ///
 /// # Errors
 /// Returns [`StoreError::Invalid`] if `raw` does not match either format.
-pub fn parse_bound_timestamp(raw: &str, end_of_day: bool) -> Result<DateTime<Utc>, StoreError> {
+pub fn parse_bound_timestamp(raw: &str, end_of_day: bool) -> Result<OffsetDateTime, StoreError> {
     let trimmed = raw.trim();
-    if let Ok(parsed) = DateTime::parse_from_rfc3339(trimmed) {
-        return Ok(parsed.with_timezone(&Utc));
+    if let Ok(parsed) = go_time::parse_rfc3339(trimmed) {
+        return Ok(parsed.to_offset(time::UtcOffset::UTC));
     }
-    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+    if let Some(date) = go_time::parse_strftime(trimmed, "%Y-%m-%d") {
         let time = if end_of_day {
-            NaiveTime::from_hms_nano_opt(23, 59, 59, 999_999_999)
+            time::Time::from_hms_nano(23, 59, 59, 999_999_999)
         } else {
-            NaiveTime::from_hms_opt(0, 0, 0)
+            Ok(time::Time::MIDNIGHT)
         }
-        .unwrap_or_default();
-        return Ok(date.and_time(time).and_utc());
+        .unwrap_or(time::Time::MIDNIGHT);
+        return Ok(date.replace_time(time).assume_utc());
     }
     Err(StoreError::Invalid(format!(
         "invalid timestamp {raw:?}: expected RFC3339 or YYYY-MM-DD"
@@ -192,7 +194,7 @@ fn like_escape(token: &str) -> String {
     escaped
 }
 
-fn parse_optional_time(raw: Option<String>) -> rusqlite::Result<Option<DateTime<Utc>>> {
+fn parse_optional_time(raw: Option<String>) -> rusqlite::Result<Option<OffsetDateTime>> {
     match raw {
         Some(text) if !text.trim().is_empty() => {
             crate::gotime::parse(&text).map(Some).ok_or_else(|| {
@@ -262,9 +264,9 @@ fn load_records_by_ids(
 fn admits_record(
     record: &MemoryRecord,
     filters: &SearchFilters,
-    from: Option<DateTime<Utc>>,
-    to: Option<DateTime<Utc>>,
-    as_of: Option<DateTime<Utc>>,
+    from: Option<OffsetDateTime>,
+    to: Option<OffsetDateTime>,
+    as_of: Option<OffsetDateTime>,
     window: Option<crate::temporal::TimeWindow>,
 ) -> bool {
     if !metadata_admits(
@@ -383,7 +385,7 @@ fn collect_fts_candidates(
             .filter(|token| lower.contains(token.as_str()))
             .count()
             .max(1);
-        let updated_at = crate::gotime::parse(&updated_raw).unwrap_or_else(Utc::now);
+        let updated_at = crate::gotime::parse(&updated_raw).unwrap_or_else(go_time::now);
         out.push(LexicalCandidate {
             id,
             matched_tokens: matched,
@@ -452,7 +454,7 @@ fn collect_like_candidates(
         if matched == 0 {
             continue;
         }
-        let updated_at = crate::gotime::parse(&updated_raw).unwrap_or_else(Utc::now);
+        let updated_at = crate::gotime::parse(&updated_raw).unwrap_or_else(go_time::now);
         out.push(LexicalCandidate {
             id,
             matched_tokens: matched,
@@ -473,7 +475,7 @@ fn rank_lexical_candidates(
 ) -> Result<(Vec<LexicalCandidate>, usize), StoreError> {
     let tokens = query_tokens(query);
     let total_tokens = tokens.len().max(1);
-    let now_str = crate::gotime::format(Utc::now());
+    let now_str = crate::gotime::format(go_time::now());
     let mut by_id: BTreeMap<String, LexicalCandidate> = BTreeMap::new();
 
     if let Some(fts_query) = build_fts_match(&tokens) {
@@ -517,7 +519,7 @@ fn normalized_lexical_score(
     candidate: &LexicalCandidate,
     total_tokens: usize,
     rank: usize,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> f32 {
     #[allow(clippy::cast_precision_loss)]
     let coverage = (candidate.matched_tokens as f64 / total_tokens.max(1) as f64).min(1.0);
@@ -531,11 +533,7 @@ fn normalized_lexical_score(
     let lexical_part = 0.6 * coverage + 0.25 * rank_signal + 0.15 * bm25_signal;
     let importance = (candidate.importance / 10.0).clamp(0.0, 1.0);
     #[allow(clippy::cast_precision_loss)]
-    let age_days = (now
-        .signed_duration_since(candidate.updated_at)
-        .num_seconds()
-        .max(0) as f64)
-        / 86_400.0;
+    let age_days = ((now - candidate.updated_at).whole_seconds().max(0) as f64) / 86_400.0;
     let recency = (-0.693 * age_days / RECENCY_HALF_LIFE_DAYS).exp();
     let score = (0.72 * lexical_part + 0.14 * importance + 0.14 * recency).clamp(0.01, 1.0);
     #[allow(clippy::cast_possible_truncation)]
@@ -575,7 +573,7 @@ fn record_mcp_query_log(
     duration_ms: i64,
 ) {
     let query_id = crate::write::new_uuid();
-    let now = crate::gotime::format(Utc::now());
+    let now = crate::gotime::format(go_time::now());
     let scope_label = match request.scopes {
         [] => String::new(),
         [single] => single.clone(),
@@ -662,7 +660,7 @@ impl Store {
             .map(|candidate| candidate.id.clone())
             .collect();
         let mut hydrated = hydrate_search_row_map(&conn, &ids)?;
-        let now = Utc::now();
+        let now = go_time::now();
         let mut hits = Vec::new();
         for (rank, candidate) in ranked.iter().enumerate() {
             let Some(row) = hydrated.remove(&candidate.id) else {
@@ -749,7 +747,7 @@ impl Store {
             .saturating_add(request.limit)
             .saturating_mul(4)
             .clamp(32, MAX_CANDIDATE_SCAN);
-        let now = Utc::now();
+        let now = go_time::now();
 
         let conn = self.lock()?;
         let (ranked_lex, total_tokens) = rank_lexical_candidates(
@@ -922,7 +920,7 @@ impl Store {
         request: &ListRequest<'_>,
     ) -> Result<(Vec<Memory>, Option<String>), StoreError> {
         let conn = self.lock()?;
-        let now = crate::gotime::format(Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let (sql, args): (String, Vec<String>) = if request.scope.is_empty() {
             (
                 format!(
@@ -967,7 +965,7 @@ impl Store {
         request: &ListRequest<'_>,
     ) -> Result<(Vec<Memory>, Option<String>), StoreError> {
         let conn = self.lock()?;
-        let now = crate::gotime::format(Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let (sql, args): (String, Vec<String>) = if request.scope.is_empty() {
             (
                 format!(

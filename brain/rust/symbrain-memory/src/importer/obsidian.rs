@@ -8,7 +8,9 @@ use super::runner::truncate_bytes;
 use super::util::{base_name, home_dir, modified_at, walk_files};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
 use crate::pii::go_regex;
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -41,7 +43,7 @@ struct Note {
     tags: Vec<String>,
     wikilinks: Vec<String>,
     frontmatter: BTreeMap<String, String>,
-    modified: Option<DateTime<Utc>>,
+    modified: Option<OffsetDateTime>,
     word_count: usize,
 }
 
@@ -179,7 +181,7 @@ impl SessionImporter for Obsidian {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Internal)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         if self.vault_path.is_empty() {
             return Err("no vault path configured".into());
         }
@@ -244,7 +246,7 @@ impl SessionImporter for Obsidian {
             ("word_count".to_owned(), note.word_count.to_string()),
             (
                 "modified".to_owned(),
-                modified.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                go_time::format_strftime(modified, "%Y-%m-%dT%H:%M:%SZ"),
             ),
         ]);
         if !note.tags.is_empty() {
@@ -271,10 +273,9 @@ impl SessionImporter for Obsidian {
 mod tests {
     use super::*;
     use crate::importer::test_support::{TestDir, touch};
-    use chrono::TimeZone;
 
-    fn at(day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, day, 7, 0, 0).unwrap()
+    fn at(day: u32) -> OffsetDateTime {
+        go_time::utc(2026, 9, day, 7, 0, 0).unwrap()
     }
 
     fn vault() -> TestDir {

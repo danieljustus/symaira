@@ -7,8 +7,10 @@
 //! governance steps (kind, staged review state).
 
 use std::collections::{BTreeMap, BTreeSet};
+use symbrain_core::go_time;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, ToSql, params, types::ToSqlOutput, types::ValueRef};
 use sha2::{Digest, Sha256};
 
@@ -30,7 +32,7 @@ pub struct Origin<'a> {
     /// Attribution session (`SessionID`), empty when unknown.
     pub session: &'a str,
     /// Working-tier time to live; `None` stores long term.
-    pub working_ttl: Option<chrono::Duration>,
+    pub working_ttl: Option<time::Duration>,
     /// Apply the governance steps (kind, staged review state) afterwards.
     pub governed: bool,
     /// `retention.audit_log_enabled` (the shipped `LogAudit` gate).
@@ -197,14 +199,14 @@ struct Row<'a> {
     vector: &'a [f32],
     source: &'a str,
     model: &'a str,
-    created_at: DateTime<Utc>,
-    valid_from: DateTime<Utc>,
+    created_at: OffsetDateTime,
+    valid_from: OffsetDateTime,
     author: &'a [u8],
     superseded_by: &'a str,
     quantize_binary: bool,
     session: &'a str,
     tier: &'a str,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<OffsetDateTime>,
 }
 
 fn insert(conn: &Connection, row: &Row<'_>, audit_enabled: bool) -> Result<(), String> {
@@ -212,7 +214,7 @@ fn insert(conn: &Connection, row: &Row<'_>, audit_enabled: bool) -> Result<(), S
     let binary = (row.quantize_binary && !row.vector.is_empty())
         .then(|| crate::cli_write::sign_bits(row.vector));
     let dim = i64::try_from(row.vector.len()).unwrap_or(768);
-    let now = crate::gotime::format(Utc::now());
+    let now = crate::gotime::format(go_time::now());
     let superseded = (!row.superseded_by.is_empty()).then_some(row.superseded_by);
     conn.execute(
         "INSERT INTO memories(id,content,scope,metadata,embedding,embedding_binary,embedding_dim,embedding_source,embedding_model,embedding_quantization,content_hash,lsh_hash,created_at,updated_at,created_by,updated_by,created_session,updated_session,consolidation_status,consolidated_into_id,importance,valid_from,valid_to,superseded_by,tier,expires_at,access_count,last_access,prev_access,review_status,kind,decay_factor,retired_at) VALUES(?,CAST(? AS TEXT),?,?,?,?,?,?,?,?,?,?,?,?,CAST(? AS TEXT),CAST(? AS TEXT),?,?,'raw',NULL,0,?,NULL,?,?,?,1,NULL,NULL,'approved','',1,NULL)",
@@ -281,7 +283,7 @@ pub(crate) fn audit(
             nonempty(session),
             NullBytes(actor),
             nonempty(detail),
-            crate::gotime::format(Utc::now()),
+            crate::gotime::format(go_time::now()),
         ],
     );
 }
@@ -430,7 +432,7 @@ impl Pipeline<'_> {
                 row.id,
                 other_id,
                 *similarity,
-                Utc::now(),
+                go_time::now(),
             ) {
                 log.warn(
                     "failed to record pending conflict",
@@ -447,7 +449,7 @@ impl Pipeline<'_> {
                     params![
                         row.id,
                         crate::gotime::format(row.created_at),
-                        crate::gotime::format(Utc::now()),
+                        crate::gotime::format(go_time::now()),
                         NullBytes(row.author),
                         (!row.session.is_empty()).then_some(row.session),
                         resolution.loser_id,
@@ -565,10 +567,7 @@ impl Store {
         let mut metadata = defaults(origin.source_tool);
         metadata.insert(
             "observed_at".into(),
-            Utc::now()
-                .format("%Y-%m-%dT%H:%M:%SZ")
-                .to_string()
-                .into_bytes(),
+            go_time::format_strftime(go_time::now(), "%Y-%m-%dT%H:%M:%SZ").into_bytes(),
         );
         metadata.extend(user);
         let (metadata, labels) = redact_map(&metadata);
@@ -576,11 +575,11 @@ impl Store {
             log.warn("PII redacted from memory metadata", &[("pattern", label)]);
             pipeline.patterns.insert(label);
         }
-        let valid_from = Utc::now();
+        let valid_from = go_time::now();
 
         // Store.
         let id = crate::write::new_uuid();
-        let expires_at = origin.working_ttl.map(|ttl| Utc::now() + ttl);
+        let expires_at = origin.working_ttl.map(|ttl| go_time::now() + ttl);
         let tier = if working { "working" } else { "long_term" };
         let embedding = (origin.embed)(&content);
         let model = if embedding.source == "ollama" {
@@ -588,7 +587,7 @@ impl Store {
         } else {
             ""
         };
-        let created_at = Utc::now();
+        let created_at = go_time::now();
         let row = Row {
             id: &id,
             content: &content,
@@ -667,7 +666,11 @@ impl Store {
         let affected = conn
             .execute(
                 "UPDATE memories SET kind = ?, updated_at = ? WHERE id = ?",
-                params![request.kind, crate::gotime::format(Utc::now()), stored.id],
+                params![
+                    request.kind,
+                    crate::gotime::format(go_time::now()),
+                    stored.id
+                ],
             )
             .map_err(|error| invalid(go_sqlite_error(&error)))?;
         if affected == 0 {
@@ -677,7 +680,7 @@ impl Store {
             let affected = conn
                 .execute(
                     "UPDATE memories SET review_status = 'staged', updated_at = ? WHERE id = ?",
-                    params![crate::gotime::format(Utc::now()), stored.id],
+                    params![crate::gotime::format(go_time::now()), stored.id],
                 )
                 .map_err(|error| invalid(go_sqlite_error(&error)))?;
             if affected == 0 {
@@ -763,7 +766,7 @@ impl Pipeline<'_> {
                 self.patterns.insert(label);
             }
 
-            let now = Utc::now();
+            let now = go_time::now();
             let model = if embedding.source == "ollama" {
                 self.origin.model
             } else {

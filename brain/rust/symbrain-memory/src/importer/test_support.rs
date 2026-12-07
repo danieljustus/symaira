@@ -1,7 +1,8 @@
 //! Test-only helpers: a self-cleaning temp directory (the crate has no
 //! `tempfile` dev-dependency) and file writers with controllable mtimes.
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::SystemTime;
@@ -42,7 +43,7 @@ impl Drop for TestDir {
 }
 
 /// Sets the mtime of `path`.
-pub(crate) fn touch(path: &Path, when: DateTime<Utc>) {
+pub(crate) fn touch(path: &Path, when: OffsetDateTime) {
     let file = std::fs::File::options()
         .write(true)
         .open(path)

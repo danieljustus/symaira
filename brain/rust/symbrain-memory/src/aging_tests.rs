@@ -3,18 +3,20 @@
 
 use crate::Store;
 use crate::aging::{AgingConfig, decay_factor};
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime};
+
 use rusqlite::params;
 
-fn at(day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap() + Duration::days(i64::from(day))
+fn at(day: u32) -> OffsetDateTime {
+    go_time::utc(2026, 1, 1, 0, 0, 0).unwrap() + Duration::days(i64::from(day))
 }
 
 fn insert(
     store: &Store,
     id: &str,
-    created: DateTime<Utc>,
-    last: Option<DateTime<Utc>>,
+    created: OffsetDateTime,
+    last: Option<OffsetDateTime>,
     count: i64,
 ) {
     store
@@ -147,7 +149,7 @@ fn disabled_pass_is_a_no_op() {
     assert_eq!((report.scanned, report.decayed, report.retired), (0, 0, 0));
 }
 
-fn working(store: &Store, id: &str, expires: Option<DateTime<Utc>>, status: &str) {
+fn working(store: &Store, id: &str, expires: Option<OffsetDateTime>, status: &str) {
     store
         .lock()
         .unwrap()

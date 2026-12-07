@@ -14,7 +14,9 @@ use crate::consolidation::EmbedFn;
 use crate::model::{Store, StoreError};
 use crate::pii::{redact, redact_map};
 use crate::write;
-use chrono::{DateTime, Duration, Utc};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime};
+
 use std::collections::BTreeMap;
 
 /// Outcome of one tool's run.
@@ -40,7 +42,7 @@ pub struct Registry<'a> {
     importers: BTreeMap<String, Box<dyn SessionImporter + 'a>>,
     extract_on_import: bool,
     embed: EmbedFn<'a>,
-    now: &'a dyn Fn() -> DateTime<Utc>,
+    now: &'a dyn Fn() -> OffsetDateTime,
     new_id: &'a dyn Fn() -> String,
     cancelled: &'a dyn Fn() -> bool,
 }
@@ -54,7 +56,7 @@ impl<'a> Registry<'a> {
             importers: BTreeMap::new(),
             extract_on_import,
             embed: &crate::consolidation::hash_embed,
-            now: &Utc::now,
+            now: &go_time::now,
             new_id: &write::new_uuid,
             cancelled: &|| false,
         }
@@ -65,7 +67,7 @@ impl<'a> Registry<'a> {
     pub fn with(
         mut self,
         embed: EmbedFn<'a>,
-        now: &'a dyn Fn() -> DateTime<Utc>,
+        now: &'a dyn Fn() -> OffsetDateTime,
         new_id: &'a dyn Fn() -> String,
         cancelled: &'a dyn Fn() -> bool,
     ) -> Self {
@@ -266,7 +268,7 @@ impl<'a> Registry<'a> {
                 ("source_uri", source_uri),
                 (
                     "observed_at",
-                    fact.timestamp.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                    go_time::format_strftime(fact.timestamp, "%Y-%m-%dT%H:%M:%SZ"),
                 ),
             ] {
                 metadata.insert(key.into(), value);

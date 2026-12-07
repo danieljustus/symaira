@@ -6,7 +6,9 @@
 //! missing source never hides the others.
 
 use crate::importer::{ImportResult, SessionRef};
-use chrono::{DateTime, SecondsFormat, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -78,7 +80,7 @@ struct Group<'p, 'a> {
 
 /// Discovers the sources of all providers at `now`.
 #[must_use]
-pub fn scan(providers: &[Provider<'_>], now: DateTime<Utc>) -> Response {
+pub fn scan(providers: &[Provider<'_>], now: OffsetDateTime) -> Response {
     let mut groups: BTreeMap<String, Group<'_, '_>> = BTreeMap::new();
     for provider in providers {
         let Some(discover) = provider
@@ -113,8 +115,8 @@ pub fn scan(providers: &[Provider<'_>], now: DateTime<Utc>) -> Response {
                 .values()
                 .map(|r| r.modified_at)
                 .max()
-                .unwrap_or_default();
-            let last_seen = if newest == DateTime::<Utc>::default() {
+                .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+            let last_seen = if newest == time::OffsetDateTime::UNIX_EPOCH {
                 now
             } else {
                 newest
@@ -128,7 +130,7 @@ pub fn scan(providers: &[Provider<'_>], now: DateTime<Utc>) -> Response {
                 location: p.location.clone(),
                 capabilities: vec!["import".into()],
                 item_count: group.refs.len(),
-                last_seen: last_seen.to_rfc3339_opts(SecondsFormat::Secs, true),
+                last_seen: go_time::rfc3339_secs(last_seen),
                 privacy_hint: p.privacy_hint.clone(),
             }
         })
@@ -143,10 +145,9 @@ pub fn scan(providers: &[Provider<'_>], now: DateTime<Utc>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 3, day, 10, 0, 0).unwrap()
+    fn at(day: u32) -> OffsetDateTime {
+        go_time::utc(2026, 3, day, 10, 0, 0).unwrap()
     }
 
     fn refs(tool: &str, ids: &[&str], day: u32) -> Vec<SessionRef> {

@@ -14,7 +14,8 @@ use crate::evidence_store::save_memory_evidence_tx;
 use crate::gotime;
 use crate::model::{Store, StoreError};
 use crate::pii::redact;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::params;
 use std::collections::BTreeMap;
 use symbrain_activity::stable_id;
@@ -32,7 +33,7 @@ impl Store {
     pub fn stage_activity_episode(
         &self,
         episode_id: &str,
-        now: DateTime<Utc>,
+        now: OffsetDateTime,
     ) -> Result<String, StoreError> {
         let mut conn = self.lock()?;
         let episode = episode_by_id(&conn, episode_id)?
@@ -83,7 +84,7 @@ fn save_candidate(
     transaction: &rusqlite::Transaction<'_>,
     memory_id: &str,
     episode: &ActivityEpisode,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<(), StoreError> {
     let content = redact(&episode.title);
     let scope = match redact(&episode.scope) {

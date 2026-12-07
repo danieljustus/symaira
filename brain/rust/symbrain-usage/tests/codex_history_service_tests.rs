@@ -1,6 +1,7 @@
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
 use std::{collections::BTreeMap, sync::Arc};
+use symbrain_core::go_time;
 use symbrain_usage::{FixtureTransport, ProviderSelection, Response, Service, selected_providers};
 #[test]
 fn codex_history_consent_and_quota_independence() {
@@ -44,7 +45,7 @@ fn codex_history_consent_and_quota_independence() {
     }
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("sessions")).unwrap();
-    let at = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
+    let at = go_time::rfc3339_plain(go_time::now() - time::Duration::seconds(1));
     let source=serde_json::json!({"type":"event_msg","timestamp":at,"payload":{"type":"token_count","model":"gpt-5.4","info":{"last_token_usage":{"input_tokens":1,"output_tokens":0}}}}).to_string()+"\n";
     let path = root.path().join("sessions/session.jsonl");
     std::fs::write(&path, &source).unwrap();

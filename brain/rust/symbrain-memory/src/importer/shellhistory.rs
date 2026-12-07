@@ -9,7 +9,9 @@
 use super::util::{base_name, home_dir, scan_lines};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
 use crate::pii::go_regex;
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -115,7 +117,7 @@ impl SessionImporter for ShellHistory {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Confidential)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         if self.history_path.is_empty() {
             return Err("no shell history file found".into());
         }
@@ -124,7 +126,7 @@ impl SessionImporter for ShellHistory {
         let mut sessions = Vec::new();
         for line in lines.iter().filter(|l| !l.is_empty()) {
             let (epoch, command) = parse_history_line(line);
-            let Some(ts) = epoch.and_then(|e| DateTime::from_timestamp(e, 0)) else {
+            let Some(ts) = epoch.and_then(|e| go_time::from_unix(e, 0)) else {
                 continue;
             };
             if ts < since || EXCLUDED.contains(&command.as_str()) {
@@ -142,7 +144,7 @@ impl SessionImporter for ShellHistory {
             }
             sessions.push(SessionRef {
                 tool: "shell-history".into(),
-                session_id: ts.timestamp().to_string(),
+                session_id: ts.unix_timestamp().to_string(),
                 path: self.history_path.clone(),
                 modified_at: ts,
                 metadata: BTreeMap::from([("command".to_owned(), command)]),
@@ -177,10 +179,9 @@ impl SessionImporter for ShellHistory {
 mod tests {
     use super::*;
     use crate::importer::test_support::TestDir;
-    use chrono::TimeZone;
 
-    fn at(day: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap() + chrono::Duration::days(day)
+    fn at(day: i64) -> OffsetDateTime {
+        go_time::utc(2026, 2, 1, 0, 0, 0).unwrap() + time::Duration::days(day)
     }
 
     #[test]
@@ -208,10 +209,10 @@ mod tests {
     fn discovers_filters_and_tags() {
         let dir = TestDir::new("shell");
         let (a, b, c, d) = (
-            at(1).timestamp(),
-            at(2).timestamp(),
-            at(3).timestamp(),
-            at(4).timestamp(),
+            at(1).unix_timestamp(),
+            at(2).unix_timestamp(),
+            at(3).unix_timestamp(),
+            at(4).unix_timestamp(),
         );
         let history = dir.write(
             "history",

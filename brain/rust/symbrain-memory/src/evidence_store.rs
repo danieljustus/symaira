@@ -1,6 +1,8 @@
 //! Grounded evidence persistence on the same connection as the memory store.
 
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +24,8 @@ pub struct EvidenceSpan {
     pub char_start: i64,
     pub char_end: i64,
     pub alignment_status: String,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 impl Store {
@@ -114,7 +117,7 @@ pub(crate) fn save_memory_evidence(
     memory_id: &str,
     extractions: &[Extraction],
 ) -> Result<(), StoreError> {
-    let now = crate::gotime::format(Utc::now());
+    let now = crate::gotime::format(go_time::now());
     for extraction in extractions {
         if extraction.validate().is_err() {
             continue;

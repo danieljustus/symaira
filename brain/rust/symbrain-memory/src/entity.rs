@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use symbrain_core::go_time;
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
@@ -167,7 +168,7 @@ impl Store {
             ));
         }
         let conn = self.lock()?;
-        let now = crate::gotime::format(chrono::Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let entity_id = |name: &str| stable_id(&["entity", &name.to_lowercase()]);
         let from_id = entity_id(from.trim());
         let to_id = entity_id(to.trim());

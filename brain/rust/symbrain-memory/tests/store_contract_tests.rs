@@ -175,7 +175,7 @@ fn shipped_timestamp_rendering_is_readable() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].content, "shipped row");
     assert_eq!(
-        rows[0].created_at.to_rfc3339(),
+        symbrain_core::go_time::rfc3339_plain(rows[0].created_at),
         "2026-09-18T13:19:17.139363+00:00"
     );
     std::fs::remove_dir_all(&directory).ok();

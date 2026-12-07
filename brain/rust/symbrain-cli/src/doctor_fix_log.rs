@@ -1,6 +1,7 @@
 //! Go's default slog text format, with a real local-time timestamp per event.
 use std::io::Write;
 use symbrain_core::config::format_go_quoted_bytes;
+use symbrain_core::go_time;
 
 pub(super) fn event(
     stderr: &mut dyn Write,
@@ -24,7 +25,7 @@ pub(super) fn event_bytes(
     let _ = write!(
         stderr,
         "{} {level} {message}",
-        chrono::Local::now().format("%Y/%m/%d %H:%M:%S")
+        go_time::format_strftime(go_time::now_local(), "%Y/%m/%d %H:%M:%S")
     );
     for (key, value) in attributes {
         // slog permits bare backslashes. All other strconv.Quote escapes,

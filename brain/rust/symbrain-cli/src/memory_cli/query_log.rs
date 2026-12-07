@@ -1,9 +1,11 @@
 //! Native memory query log contracts.
 
 use super::{
-    BTreeMap, DateTime, FixedOffset, NaiveDateTime, OsString, OutputFormat, QUERY_LOG_USAGE,
-    SecondsFormat, Serialize, TimeZone, Utc, Write, exit, flags, go_json, open_store,
+    BTreeMap, OsString, OutputFormat, QUERY_LOG_USAGE, Serialize, Write, exit, flags, go_json,
+    open_store,
 };
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 pub(super) fn run_query_log(
     args: &[OsString],
@@ -159,40 +161,38 @@ pub(super) fn normalize_query_log_timestamps(summary: &mut serde_json::Value) {
     }
 }
 
-pub(super) fn parse_query_log_timestamp(raw: &str) -> Option<DateTime<FixedOffset>> {
-    if let Ok(timestamp) = DateTime::parse_from_rfc3339(raw) {
+pub(super) fn parse_query_log_timestamp(raw: &str) -> Option<OffsetDateTime> {
+    if let Ok(timestamp) = go_time::parse_rfc3339(raw) {
         return Some(timestamp);
     }
-    if let Ok(naive) = NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S%.f") {
-        return FixedOffset::east_opt(0)?
-            .from_local_datetime(&naive)
-            .single();
+    if let Some(naive) = go_time::parse_strftime(raw, "%Y-%m-%d %H:%M:%S%.f") {
+        return Some(naive.assume_utc());
     }
     let mut parts = raw.split_whitespace();
     let date = parts.next()?;
     let time = parts.next()?;
     let offset = parts.next()?;
     let datetime = format!("{date} {time}");
-    let naive = NaiveDateTime::parse_from_str(&datetime, "%Y-%m-%d %H:%M:%S%.f").ok()?;
-    let sign = match offset.as_bytes().first()? {
+    let naive = go_time::parse_strftime(&datetime, "%Y-%m-%d %H:%M:%S%.f")?;
+    let sign: i32 = match offset.as_bytes().first()? {
         b'+' => 1,
         b'-' => -1,
         _ => return None,
     };
     let hours = offset.get(1..3)?.parse::<i32>().ok()?;
     let minutes = offset.get(3..5)?.parse::<i32>().ok()?;
-    let offset = FixedOffset::east_opt(sign * (hours * 3_600 + minutes * 60))?;
-    offset.from_local_datetime(&naive).single()
+    let seconds = sign * (hours * 3_600 + minutes * 60);
+    Some(
+        naive
+            .assume_utc()
+            .to_offset(time::UtcOffset::from_whole_seconds(seconds).ok()?),
+    )
 }
 
 pub(super) fn normalize_query_log_timestamp(raw: &str) -> String {
     parse_query_log_timestamp(raw).map_or_else(
         || raw.to_string(),
-        |timestamp| {
-            timestamp
-                .with_timezone(&Utc)
-                .to_rfc3339_opts(SecondsFormat::AutoSi, true)
-        },
+        |timestamp| go_time::rfc3339_auto(timestamp.to_offset(time::UtcOffset::UTC)),
     )
 }
 
@@ -200,10 +200,10 @@ pub(super) fn table_query_log_timestamp(raw: &str) -> String {
     parse_query_log_timestamp(raw).map_or_else(
         || raw.to_string(),
         |timestamp| {
-            timestamp
-                .with_timezone(&Utc)
-                .format("%Y-%m-%dT%H:%M:%SZ")
-                .to_string()
+            go_time::format_strftime(
+                timestamp.to_offset(time::UtcOffset::UTC),
+                "%Y-%m-%dT%H:%M:%SZ",
+            )
         },
     )
 }

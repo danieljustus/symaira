@@ -380,26 +380,26 @@ fn to_seconds(time: SystemTime) -> i64 {
 /// Parses an RFC3339 timestamp into whole seconds. Sub-second precision is
 /// deliberately dropped for the ordering comparisons this module performs.
 fn parse_timestamp(value: &str) -> Option<(i64, u32)> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(value).ok()?;
-    Some((parsed.timestamp(), parsed.timestamp_subsec_nanos()))
+    let parsed = symbrain_core::go_time::parse_rfc3339(value).ok()?;
+    Some((parsed.unix_timestamp(), parsed.nanosecond()))
 }
 
 /// Formats whole seconds the way Go's `time.RFC3339` does for a UTC time.
 fn format_seconds(seconds: i64) -> String {
-    let Some(datetime) = chrono::DateTime::from_timestamp(seconds, 0) else {
+    let Some(datetime) = symbrain_core::go_time::from_unix(seconds, 0) else {
         return String::new();
     };
-    datetime.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    symbrain_core::go_time::format_strftime(datetime, "%Y-%m-%dT%H:%M:%SZ")
 }
 
 /// Formats a nanosecond timestamp the way Go's `time.RFC3339Nano` does: the
 /// fractional part is emitted with trailing zeros trimmed, and omitted
 /// entirely when there is no fraction.
 fn format_nanos(seconds: i64, nanos: u32) -> String {
-    let Some(datetime) = chrono::DateTime::from_timestamp(seconds, nanos) else {
+    let Some(datetime) = symbrain_core::go_time::from_unix(seconds, nanos) else {
         return String::new();
     };
-    let base = datetime.format("%Y-%m-%dT%H:%M:%S").to_string();
+    let base = symbrain_core::go_time::format_strftime(datetime, "%Y-%m-%dT%H:%M:%S");
     if nanos == 0 {
         return format!("{base}Z");
     }

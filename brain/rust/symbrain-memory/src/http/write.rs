@@ -86,8 +86,8 @@ impl Server {
             source_tool: "http",
             session: &input.session_id,
             working_ttl: input.working.then(|| {
-                chrono::Duration::from_std(self.options.working_ttl)
-                    .unwrap_or_else(|_| chrono::Duration::hours(24))
+                time::Duration::try_from(self.options.working_ttl)
+                    .unwrap_or_else(|_| time::Duration::hours(24))
             }),
             governed: false,
             audit_enabled: self.options.audit_enabled,

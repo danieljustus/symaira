@@ -8,7 +8,9 @@
 //! otherwise. This module reproduces both layers so a store with unclean rows
 //! reports the shipped diagnostics (and, where Go converts, the same values).
 
-use chrono::{DateTime, FixedOffset, TimeZone};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::Row;
 use rusqlite::types::ValueRef;
 
@@ -330,7 +332,7 @@ pub(crate) fn blob(row: &Row<'_>, index: usize, name: &str) -> rusqlite::Result<
     }
 }
 
-fn time_value(value: ValueRef<'_>) -> Result<DateTime<FixedOffset>, String> {
+fn time_value(value: ValueRef<'_>) -> Result<OffsetDateTime, String> {
     match value {
         ValueRef::Text(bytes) => std::str::from_utf8(bytes)
             .ok()
@@ -346,11 +348,7 @@ fn time_value(value: ValueRef<'_>) -> Result<DateTime<FixedOffset>, String> {
 }
 
 /// A `time.Time` destination.
-pub(crate) fn time(
-    row: &Row<'_>,
-    index: usize,
-    name: &str,
-) -> rusqlite::Result<DateTime<FixedOffset>> {
+pub(crate) fn time(row: &Row<'_>, index: usize, name: &str) -> rusqlite::Result<OffsetDateTime> {
     time_value(value(row, index, name)?).map_err(|reason| column(index, name, &reason))
 }
 
@@ -359,7 +357,7 @@ pub(crate) fn null_time(
     row: &Row<'_>,
     index: usize,
     name: &str,
-) -> rusqlite::Result<Option<DateTime<FixedOffset>>> {
+) -> rusqlite::Result<Option<OffsetDateTime>> {
     let value = value(row, index, name)?;
     if matches!(value, ValueRef::Null) {
         return Ok(None);
@@ -485,7 +483,7 @@ const LAYOUTS: [Layout; 7] = [
 ];
 
 /// `time.Parse` for one driver layout.
-fn parse_layout(text: &str, layout: &Layout) -> Option<DateTime<FixedOffset>> {
+fn parse_layout(text: &str, layout: &Layout) -> Option<OffsetDateTime> {
     let mut cursor = Cursor {
         rest: text.as_bytes(),
     };
@@ -532,25 +530,25 @@ fn parse_layout(text: &str, layout: &Layout) -> Option<DateTime<FixedOffset>> {
     if !cursor.rest.is_empty() {
         return None;
     }
-    let date = chrono::NaiveDate::from_ymd_opt(
+    let date = go_time::date(
         i32::try_from(year).ok()?,
         u32::try_from(month).ok()?,
         u32::try_from(day).ok()?,
     )?;
-    let naive = date.and_hms_nano_opt(
+    let naive = go_time::at_time(
+        date,
         u32::try_from(hour).ok()?,
         u32::try_from(minute).ok()?,
         u32::try_from(second).ok()?,
         nanos,
     )?;
-    FixedOffset::east_opt(i32::try_from(offset).ok()?)?
-        .from_local_datetime(&naive)
-        .single()
+    let offset = time::UtcOffset::from_whole_seconds(i32::try_from(offset).ok()?).ok()?;
+    Some(naive.assume_offset(offset))
 }
 
 /// `time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", s)` after the
 /// driver's monotonic-clock trim.
-fn parse_string_form(raw: &str) -> Option<DateTime<FixedOffset>> {
+fn parse_string_form(raw: &str) -> Option<OffsetDateTime> {
     let mut text = raw;
     if let Some(position) = raw.find("m=").filter(|position| *position > 0) {
         text = &raw[..position];
@@ -599,26 +597,26 @@ fn parse_string_form(raw: &str) -> Option<DateTime<FixedOffset>> {
     {
         return None;
     }
-    let date = chrono::NaiveDate::from_ymd_opt(
+    let date = go_time::date(
         i32::try_from(year).ok()?,
         u32::try_from(month).ok()?,
         u32::try_from(day).ok()?,
     )?;
-    let naive = date.and_hms_nano_opt(
+    let naive = go_time::at_time(
+        date,
         u32::try_from(hour).ok()?,
         u32::try_from(minute).ok()?,
         u32::try_from(second).ok()?,
         nanos,
     )?;
     let offset = sign * (offset_hour * 3600 + offset_minute * 60);
-    FixedOffset::east_opt(i32::try_from(offset).ok()?)?
-        .from_local_datetime(&naive)
-        .single()
+    let offset = time::UtcOffset::from_whole_seconds(i32::try_from(offset).ok()?).ok()?;
+    Some(naive.assume_offset(offset))
 }
 
 /// `(*conn).parseTime`: the value a `DATETIME` column's text becomes, or
 /// `None` when the driver leaves it a string.
-pub(crate) fn driver_time(raw: &str) -> Option<DateTime<FixedOffset>> {
+pub(crate) fn driver_time(raw: &str) -> Option<OffsetDateTime> {
     if let Some(parsed) = parse_string_form(raw) {
         return Some(parsed);
     }

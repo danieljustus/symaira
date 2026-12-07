@@ -15,8 +15,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
+use symbrain_core::go_time;
 
-use chrono::{DateTime, FixedOffset};
+use time::OffsetDateTime;
+
 use serde::Serialize;
 
 use crate::transport::{Cancellation, Request, Response, Transport};
@@ -59,9 +61,9 @@ pub struct ClaimPlan {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::model::serialize_optional_go_timestamp"
+        with = "symbrain_core::go_time::serde_rfc3339_option"
     )]
-    pub ends_at: Option<DateTime<FixedOffset>>,
+    pub ends_at: Option<OffsetDateTime>,
 }
 
 impl ClaimPlan {
@@ -69,8 +71,7 @@ impl ClaimPlan {
     /// here so CLI callers do not need a date library (#1431).
     #[must_use]
     pub fn ends_at_rfc3339(&self) -> Option<String> {
-        self.ends_at
-            .map(|ends_at| ends_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        self.ends_at.map(|ends_at| go_time::rfc3339_secs(ends_at))
     }
 }
 

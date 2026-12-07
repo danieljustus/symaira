@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -45,8 +46,10 @@ pub struct Memory {
         serialize_with = "symbrain_core::json_order::serialize_sorted_map"
     )]
     pub metadata: serde_json::Map<String, serde_json::Value>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub created_by: String,
     #[serde(skip_serializing_if = "String::is_empty")]

@@ -9,7 +9,8 @@
 //! differ between independently created stores.
 
 use crate::evidence_store::EvidenceSpan;
-use chrono::{DateTime, SecondsFormat, Utc};
+use symbrain_core::go_time;
+
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -179,10 +180,7 @@ impl MemoryExtras {
 
 /// An instant as RFC 3339 UTC text, or the raw text when it is not a time.
 pub(crate) fn wire_time(raw: &str) -> String {
-    crate::gotime::parse(raw).map_or_else(
-        || raw.to_owned(),
-        |time| time.to_rfc3339_opts(SecondsFormat::AutoSi, true),
-    )
+    crate::gotime::parse(raw).map_or_else(|| raw.to_owned(), |time| go_time::rfc3339_auto(time))
 }
 
 /// The stored spelling of a wire instant.
@@ -305,7 +303,7 @@ pub(crate) fn extras_for(
                     char_end: row.get(7)?,
                     alignment_status: row.get(8)?,
                     created_at: crate::gotime::parse(&created)
-                        .unwrap_or(DateTime::<Utc>::UNIX_EPOCH),
+                        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

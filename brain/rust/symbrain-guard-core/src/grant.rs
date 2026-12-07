@@ -7,7 +7,8 @@
 //! `symbrain-cli`; policy consults this module for standing grants.
 
 use crate::go_time;
-use chrono::{DateTime, FixedOffset, NaiveDate};
+use time::OffsetDateTime;
+
 use serde::{Deserialize, Serialize};
 
 /// Originating approval layer for a grant.
@@ -57,12 +58,8 @@ fn scope_valid(scope: &str) -> bool {
 }
 
 /// Mirrors Go's `time.IsZero`: January 1, year 1, 00:00:00 UTC.
-pub(crate) fn is_go_zero_time(value: DateTime<FixedOffset>) -> bool {
-    let zero = NaiveDate::from_ymd_opt(1, 1, 1)
-        .expect("year 1 exists")
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight exists");
-    value.naive_utc() == zero
+pub(crate) fn is_go_zero_time(value: OffsetDateTime) -> bool {
+    value.to_offset(time::UtcOffset::UTC) == symbrain_core::go_time::go_zero()
 }
 
 impl Grant {
@@ -94,7 +91,7 @@ impl Grant {
         purpose: &str,
         resource: &str,
         scope: &str,
-        now: DateTime<FixedOffset>,
+        now: OffsetDateTime,
     ) -> bool {
         if self.revoked || !scope_valid(&self.scope) || !self.binding_valid() {
             return false;

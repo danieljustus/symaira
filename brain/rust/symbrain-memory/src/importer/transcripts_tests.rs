@@ -2,10 +2,10 @@
 
 use super::*;
 use crate::importer::test_support::{TestDir, touch};
-use chrono::TimeZone;
+use symbrain_core::go_time;
 
-fn at(day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 4, day, 9, 0, 0).unwrap()
+fn at(day: u32) -> OffsetDateTime {
+    go_time::utc(2026, 4, day, 9, 0, 0).unwrap()
 }
 
 const LONG: &str = "This assistant answer is intentionally longer than fifty bytes in total.";
@@ -40,7 +40,7 @@ fn claude_code_discovers_and_extracts() {
     assert_eq!(facts[0].content, LONG);
     assert_eq!(
         facts[0].timestamp,
-        Utc.with_ymd_and_hms(2026, 4, 10, 10, 0, 0).unwrap()
+        go_time::utc(2026, 4, 10, 10, 0, 0).unwrap()
     );
     assert_eq!(
         facts[0].metadata["project"], "proj-a",
@@ -108,7 +108,7 @@ fn codex_only_takes_rollout_files_from_archived_sessions() {
     assert_eq!(facts.len(), 1);
     assert_eq!(
         facts[0].timestamp,
-        Utc.with_ymd_and_hms(2026, 4, 10, 8, 0, 0).unwrap()
+        go_time::utc(2026, 4, 10, 8, 0, 0).unwrap()
     );
     assert_eq!(facts[0].source, "codex");
 }

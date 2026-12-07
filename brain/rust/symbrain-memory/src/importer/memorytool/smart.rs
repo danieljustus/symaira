@@ -5,13 +5,15 @@ use crate::importer::store_row::{AgentRow, insert_agent_memory};
 use crate::model::{Store, StoreError};
 use crate::pii::{redact, redact_map};
 use crate::write;
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use std::collections::BTreeMap;
 
 /// Stores facts as raw `agent` memories unless their content hash is known.
 pub struct SmartImporter<'a> {
     store: &'a Store,
-    now: fn() -> DateTime<Utc>,
+    now: fn() -> OffsetDateTime,
 }
 
 impl<'a> SmartImporter<'a> {
@@ -20,13 +22,13 @@ impl<'a> SmartImporter<'a> {
     pub fn new(store: &'a Store) -> Self {
         Self {
             store,
-            now: Utc::now,
+            now: go_time::now,
         }
     }
 
     /// Replaces the clock (tests).
     #[must_use]
-    pub fn with_clock(mut self, now: fn() -> DateTime<Utc>) -> Self {
+    pub fn with_clock(mut self, now: fn() -> OffsetDateTime) -> Self {
         self.now = now;
         self
     }

@@ -8,7 +8,9 @@
     clippy::trivially_copy_pass_by_ref
 )]
 
-use chrono::{DateTime, FixedOffset};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
@@ -246,8 +248,12 @@ pub struct DecisionRequest {
     pub call: ToolCall,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_mode: Option<FailureMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub deadline: Option<DateTime<FixedOffset>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "go_time::serde_rfc3339_option"
+    )]
+    pub deadline: Option<OffsetDateTime>,
 }
 
 /// A safe control-plane response.
@@ -381,8 +387,8 @@ pub fn expired_at(deadline: Option<&str>, now: &str) -> Result<bool, ModelError>
     Ok(now >= deadline)
 }
 
-fn parse_time(value: &str) -> Result<DateTime<FixedOffset>, ModelError> {
-    DateTime::parse_from_rfc3339(value)
+fn parse_time(value: &str) -> Result<OffsetDateTime, ModelError> {
+    go_time::parse_rfc3339(value)
         .map_err(|error| ModelError::new(format!("model: invalid timestamp {value:?}: {error}")))
 }
 

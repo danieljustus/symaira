@@ -45,11 +45,12 @@ pub(crate) mod test_support;
 pub use util::{from_millis, modified_at, parse_object, parse_timestamp, walk_files};
 
 use crate::evidence::Extraction;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use std::collections::BTreeMap;
 
 /// A discovered session of an external tool.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRef {
     /// Tool name (`claude-code`, `codex`, `hermes`, ...).
     pub tool: String,
@@ -58,13 +59,13 @@ pub struct SessionRef {
     /// File path or DB location.
     pub path: String,
     /// Last modification time.
-    pub modified_at: DateTime<Utc>,
+    pub modified_at: OffsetDateTime,
     /// Tool-specific metadata.
     pub metadata: BTreeMap<String, String>,
 }
 
 /// A memory fact extracted from a session.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImportedFact {
     /// The memory content.
     pub content: String,
@@ -73,11 +74,37 @@ pub struct ImportedFact {
     /// Session identifier.
     pub session_id: String,
     /// When the fact was created.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: OffsetDateTime,
     /// Tool-specific context.
     pub metadata: BTreeMap<String, String>,
     /// Grounded spans backing `content`, if any.
     pub evidence: Vec<Extraction>,
+}
+
+impl Default for SessionRef {
+    fn default() -> Self {
+        Self {
+            tool: String::new(),
+            session_id: String::new(),
+            path: String::new(),
+            // The previous clock type defaulted to the Unix epoch.
+            modified_at: time::OffsetDateTime::UNIX_EPOCH,
+            metadata: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for ImportedFact {
+    fn default() -> Self {
+        Self {
+            content: String::new(),
+            source: String::new(),
+            session_id: String::new(),
+            timestamp: time::OffsetDateTime::UNIX_EPOCH,
+            metadata: BTreeMap::new(),
+            evidence: Vec::new(),
+        }
+    }
 }
 
 /// Sensitivity of imported data, ascending.
@@ -120,7 +147,7 @@ pub trait SessionImporter {
     ///
     /// # Errors
     /// A message describing why discovery failed.
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>>;
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>>;
     /// Facts of one session.
     ///
     /// # Errors
@@ -139,7 +166,7 @@ pub trait SessionImporter {
     ///
     /// # Errors
     /// A message when the cursor cannot be read.
-    fn last_import_time(&self) -> ImportResult<Option<DateTime<Utc>>> {
+    fn last_import_time(&self) -> ImportResult<Option<OffsetDateTime>> {
         Ok(None)
     }
     /// Advances the importer's own cursor.

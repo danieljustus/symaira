@@ -10,7 +10,8 @@ use super::{
 };
 use crate::pii::redact;
 use crate::write;
-use chrono::{DateTime, Duration, Utc};
+use time::{Duration, OffsetDateTime};
+
 use std::collections::BTreeMap;
 
 impl Assembler<'_> {
@@ -161,8 +162,7 @@ pub(super) fn format_sources(sources: &[ExpandableSource]) -> String {
 
 /// Age of `created` relative to `now` for receipts, kept here so the
 /// duration math sits next to its only caller.
-pub(crate) fn age(created: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    use chrono::Datelike;
+pub(crate) fn age(created: OffsetDateTime, now: OffsetDateTime) -> String {
     if created.year() <= 1 {
         return "unknown".into();
     }
@@ -170,10 +170,10 @@ pub(crate) fn age(created: DateTime<Utc>, now: DateTime<Utc>) -> String {
     if d < Duration::minutes(1) {
         "just now".into()
     } else if d < Duration::hours(1) {
-        format!("{}m", d.num_minutes())
+        format!("{}m", d.whole_minutes())
     } else if d < Duration::hours(24) {
-        format!("{}h", d.num_hours())
+        format!("{}h", d.whole_hours())
     } else {
-        format!("{}d", d.num_hours() / 24)
+        format!("{}d", d.whole_hours() / 24)
     }
 }

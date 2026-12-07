@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 use std::io::Write;
+use symbrain_core::go_time;
 
 /// A destination for log lines; the CLI passes its stderr.
 pub struct LogSink<'a>(pub &'a mut dyn Write);
@@ -24,7 +25,7 @@ impl LogSink<'_> {
     fn line(&mut self, level: &str, message: &str, attrs: &[(&str, &str)]) {
         let mut text = format!(
             "{} {level} {message}",
-            chrono::Local::now().format("%Y/%m/%d %H:%M:%S")
+            go_time::format_strftime(go_time::now_local(), "%Y/%m/%d %H:%M:%S")
         );
         for (key, value) in attrs {
             text.push(' ');

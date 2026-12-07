@@ -1,4 +1,5 @@
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::Row;
 
 use crate::Memory;
@@ -34,7 +35,7 @@ pub(crate) fn json<T: serde::de::DeserializeOwned>(
     })
 }
 
-fn parse_time(raw: &str) -> rusqlite::Result<DateTime<Utc>> {
+fn parse_time(raw: &str) -> rusqlite::Result<OffsetDateTime> {
     crate::gotime::parse(raw).ok_or_else(|| {
         rusqlite::Error::FromSqlConversionFailure(
             4,

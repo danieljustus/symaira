@@ -6,7 +6,9 @@
 //! are parsed with [`crate::gotime`] so a database written by either
 //! implementation reads the same.
 
-use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use rusqlite::Row;
 
 use crate::gojson::{self, Members};
@@ -44,9 +46,9 @@ pub struct SearchRow {
     /// Quantization level of the embedding space.
     pub embedding_quantization: String,
     /// Creation timestamp.
-    pub created_at: Option<DateTime<FixedOffset>>,
+    pub created_at: Option<OffsetDateTime>,
     /// Update timestamp.
-    pub updated_at: Option<DateTime<FixedOffset>>,
+    pub updated_at: Option<OffsetDateTime>,
     /// Actor that created the memory.
     pub created_by: String,
     /// Actor that last updated it.
@@ -64,21 +66,21 @@ pub struct SearchRow {
     /// Importance weight.
     pub importance: f64,
     /// Validity window start.
-    pub valid_from: Option<DateTime<FixedOffset>>,
+    pub valid_from: Option<OffsetDateTime>,
     /// Validity window end.
-    pub valid_to: Option<DateTime<FixedOffset>>,
+    pub valid_to: Option<OffsetDateTime>,
     /// Memory that superseded this one.
     pub superseded_by: String,
     /// Working or long-term tier.
     pub tier: String,
     /// Expiry of a working-tier memory.
-    pub expires_at: Option<DateTime<FixedOffset>>,
+    pub expires_at: Option<OffsetDateTime>,
     /// Number of times retrieved.
     pub access_count: i64,
     /// Last retrieval timestamp.
-    pub last_access: Option<DateTime<FixedOffset>>,
+    pub last_access: Option<OffsetDateTime>,
     /// Retrieval timestamp before the most recent one.
-    pub prev_access: Option<DateTime<FixedOffset>>,
+    pub prev_access: Option<OffsetDateTime>,
     /// `approved` or `staged`.
     pub review_status: String,
     /// Semantic kind.
@@ -86,7 +88,7 @@ pub struct SearchRow {
     /// Aging multiplier in `(0, 1]`.
     pub decay_factor: f64,
     /// When set, the memory is retired.
-    pub retired_at: Option<DateTime<FixedOffset>>,
+    pub retired_at: Option<OffsetDateTime>,
 }
 
 impl SearchRow {
@@ -169,12 +171,12 @@ impl SearchRow {
     /// it (`time.RFC3339`).
     #[must_use]
     pub fn created_at_seconds(&self) -> String {
-        self.created_at
-            .map_or_else(
-                || DateTime::<Utc>::from_timestamp(0, 0).unwrap_or_default(),
-                |time| time.with_timezone(&Utc),
-            )
-            .to_rfc3339_opts(SecondsFormat::Secs, true)
+        go_time::rfc3339_secs(
+            self.created_at
+                .map_or(time::OffsetDateTime::UNIX_EPOCH, |time| {
+                    time.to_offset(time::UtcOffset::UTC)
+                }),
+        )
     }
 
     /// Applies the shipped response-boundary redaction to content and

@@ -10,7 +10,8 @@
 
 use crate::gotime;
 use crate::model::{Store, StoreError};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::params;
 use serde::Serialize;
 
@@ -31,7 +32,7 @@ impl Store {
     ///
     /// # Errors
     /// A SQLite error.
-    pub fn expired_working_memories(&self, now: DateTime<Utc>) -> Result<Vec<String>, StoreError> {
+    pub fn expired_working_memories(&self, now: OffsetDateTime) -> Result<Vec<String>, StoreError> {
         let conn = self.lock()?;
         let mut statement = conn.prepare(&format!(
             "SELECT id FROM memories WHERE {EXPIRED} AND consolidation_status != 'archived' ORDER BY symbrain_sync_time(expires_at) ASC, id ASC"
@@ -45,7 +46,7 @@ impl Store {
     ///
     /// # Errors
     /// A SQLite error.
-    pub fn evict_expired_working_memories(&self, now: DateTime<Utc>) -> Result<i64, StoreError> {
+    pub fn evict_expired_working_memories(&self, now: OffsetDateTime) -> Result<i64, StoreError> {
         let conn = self.lock()?;
         let deleted = conn.execute(
             &format!("DELETE FROM memories WHERE {EXPIRED}"),
@@ -62,7 +63,7 @@ impl Store {
     /// A SQLite error or the callback's error.
     pub fn compact_working_memories(
         &self,
-        now: DateTime<Utc>,
+        now: OffsetDateTime,
         dry_run: bool,
         consolidate: impl FnOnce(&[String]) -> Result<(), StoreError>,
     ) -> Result<CompactResult, StoreError> {

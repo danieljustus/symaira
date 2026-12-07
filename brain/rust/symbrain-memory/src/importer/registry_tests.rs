@@ -5,19 +5,21 @@ use super::registry::Registry;
 use super::*;
 use crate::Store;
 use crate::consolidation::hash_embed;
-use chrono::{Duration, TimeZone};
+use symbrain_core::go_time;
+use time::Duration;
+
 use std::cell::{Cell, RefCell};
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap()
+fn now() -> OffsetDateTime {
+    go_time::utc(2026, 6, 1, 12, 0, 0).unwrap()
 }
 
 struct Fake {
     name: &'static str,
     facts: Vec<ImportedFact>,
     sessions: Vec<&'static str>,
-    since_seen: RefCell<Option<DateTime<Utc>>>,
-    cursor: Cell<Option<DateTime<Utc>>>,
+    since_seen: RefCell<Option<OffsetDateTime>>,
+    cursor: Cell<Option<OffsetDateTime>>,
     untrusted: bool,
     transcript: bool,
     staged: bool,
@@ -33,7 +35,7 @@ impl Fake {
                 content: (*c).to_owned(),
                 source: name.to_owned(),
                 session_id: "s1".into(),
-                timestamp: Utc.with_ymd_and_hms(2026, 5, 30, 9, 0, 0).unwrap(),
+                timestamp: go_time::utc(2026, 5, 30, 9, 0, 0).unwrap(),
                 ..ImportedFact::default()
             })
             .collect();
@@ -56,7 +58,7 @@ impl SessionImporter for &Fake {
     fn name(&self) -> &str {
         self.name
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         *self.since_seen.borrow_mut() = Some(since);
         Ok(self
             .sessions
@@ -77,7 +79,7 @@ impl SessionImporter for &Fake {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         self.privacy
     }
-    fn last_import_time(&self) -> ImportResult<Option<DateTime<Utc>>> {
+    fn last_import_time(&self) -> ImportResult<Option<OffsetDateTime>> {
         Ok(self.cursor.get())
     }
     fn mark_imported(&self, _: &SessionRef) -> ImportResult<()> {

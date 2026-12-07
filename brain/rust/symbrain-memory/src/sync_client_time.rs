@@ -11,20 +11,21 @@
 //! The process-local zone (`time.Local`) is treated as UTC: an offset spelling
 //! is never mapped to a local abbreviation such as `CET`.
 
-use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Timelike, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 /// An instant plus the zone Go would print it in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoTime {
-    instant: DateTime<Utc>,
+    instant: OffsetDateTime,
     /// Seconds east of UTC.
     offset: i32,
     /// The abbreviation `Time.String()` prints; empty for an unnamed fixed zone.
     zone: String,
 }
 
-fn zero_instant() -> DateTime<Utc> {
-    DateTime::from_timestamp(-62_135_596_800, 0).unwrap_or(DateTime::UNIX_EPOCH)
+fn zero_instant() -> OffsetDateTime {
+    go_time::from_unix(-62_135_596_800, 0).unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
 }
 
 impl GoTime {
@@ -36,7 +37,7 @@ impl GoTime {
 
     /// An instant in UTC.
     #[must_use]
-    pub fn utc(instant: DateTime<Utc>) -> Self {
+    pub fn utc(instant: OffsetDateTime) -> Self {
         Self {
             instant,
             offset: 0,
@@ -44,7 +45,7 @@ impl GoTime {
         }
     }
 
-    fn fixed(instant: DateTime<Utc>, offset: i32, zone: &str) -> Self {
+    fn fixed(instant: OffsetDateTime, offset: i32, zone: &str) -> Self {
         let mut time = Self {
             instant,
             offset,
@@ -59,7 +60,7 @@ impl GoTime {
 
     /// The instant.
     #[must_use]
-    pub fn instant(&self) -> DateTime<Utc> {
+    pub fn instant(&self) -> OffsetDateTime {
         self.instant
     }
 
@@ -81,8 +82,8 @@ impl GoTime {
         if first.after(&second) { first } else { second }
     }
 
-    fn local(&self) -> chrono::NaiveDateTime {
-        self.instant.naive_utc() + chrono::Duration::seconds(i64::from(self.offset))
+    fn local(&self) -> OffsetDateTime {
+        self.instant + time::Duration::seconds(i64::from(self.offset))
     }
 
     fn offset_text(&self, colon: bool) -> String {
@@ -117,7 +118,7 @@ impl GoTime {
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}{} {} {}",
             local.year(),
-            local.month(),
+            u8::from(local.month()),
             local.day(),
             local.hour(),
             local.minute(),
@@ -135,7 +136,7 @@ impl GoTime {
         format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}{}",
             local.year(),
-            local.month(),
+            u8::from(local.month()),
             local.day(),
             local.hour(),
             local.minute(),
@@ -152,11 +153,11 @@ impl GoTime {
     /// `t.UTC().Format(time.RFC3339)`.
     #[must_use]
     pub fn to_rfc3339_utc(&self) -> String {
-        let utc = self.instant.naive_utc();
+        let utc = self.instant.to_offset(time::UtcOffset::UTC);
         format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
             utc.year(),
-            utc.month(),
+            u8::from(utc.month()),
             utc.day(),
             utc.hour(),
             utc.minute(),
@@ -363,10 +364,10 @@ pub fn parse_rfc3339(value: &str) -> Result<GoTime, String> {
             time_quote(value)
         ));
     }
-    let date = NaiveDate::from_ymd_opt(year, month, day)
-        .and_then(|date| date.and_hms_nano_opt(hour, minute, second, nanos))
+    let date = go_time::date(year, month, day)
+        .and_then(|date| go_time::at_time(date, hour, minute, second, nanos))
         .ok_or_else(|| format!("parsing time {}: day out of range", time_quote(value)))?;
-    let instant = Utc.from_utc_datetime(&date) - chrono::Duration::seconds(i64::from(offset));
+    let instant = date.assume_utc() - time::Duration::seconds(i64::from(offset));
     Ok(if utc || offset == 0 {
         // Offset zero is the local zone when the process runs in UTC.
         GoTime::utc(instant)
@@ -490,13 +491,14 @@ fn parse_date_time(text: &str, with_time: bool, with_seconds: bool) -> Option<Pa
 }
 
 fn assemble(parts: &Parts<'_>, offset: i32, zone: &str) -> Option<GoTime> {
-    let naive = NaiveDate::from_ymd_opt(parts.year, parts.month, parts.day)?.and_hms_nano_opt(
+    let naive = go_time::at_time(
+        go_time::date(parts.year, parts.month, parts.day)?,
         parts.hour,
         parts.minute,
         parts.second,
         parts.nanos,
     )?;
-    let instant = Utc.from_utc_datetime(&naive) - chrono::Duration::seconds(i64::from(offset));
+    let instant = naive.assume_utc() - time::Duration::seconds(i64::from(offset));
     Some(if offset == 0 && (zone == "UTC" || zone.is_empty()) {
         GoTime::utc(instant)
     } else {

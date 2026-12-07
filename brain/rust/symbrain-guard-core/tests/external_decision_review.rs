@@ -1,4 +1,5 @@
-use chrono::{DateTime, FixedOffset};
+use time::{OffsetDateTime, UtcOffset};
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -60,7 +61,8 @@ fn validate(bytes: &[u8]) -> Result<Value, String> {
 #[test]
 fn reviewed_counterexamples_match_go_response_and_audit() {
     let fixture = validate(FIXTURE).expect("source-bound Go capture");
-    let now: DateTime<FixedOffset> = "2026-09-14T12:00:00Z".parse().unwrap();
+    let now: OffsetDateTime =
+        symbrain_core::go_time::parse_flexible("2026-09-14T12:00:00Z").unwrap();
     let mut mismatches = Vec::new();
     for case in fixture["cases"].as_array().unwrap() {
         let mut audits = Vec::new();

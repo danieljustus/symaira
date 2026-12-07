@@ -6,10 +6,11 @@ use crate::activity_episode::ActivityEpisode;
 use crate::activity_store::{
     ActivityOptions, ActivitySegment, GRANULARITY_6H, GRANULARITY_10MIN, segment_id,
 };
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime};
 
-fn base() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap()
+fn base() -> OffsetDateTime {
+    go_time::utc(2026, 11, 1, 0, 0, 0).unwrap()
 }
 
 fn fine(source: &str, index: i64, summary: &str) -> ActivitySegment {
@@ -43,7 +44,7 @@ fn episode(ids: &[String], confidence: f64) -> ActivityEpisode {
     }
 }
 
-fn now() -> DateTime<Utc> {
+fn now() -> OffsetDateTime {
     base() + Duration::hours(2)
 }
 
@@ -286,7 +287,7 @@ fn on_disk_deletion_leaves_no_wal_residue() {
     let directory = std::env::temp_dir().join(format!(
         "symbrain-activity-{}-{}",
         std::process::id(),
-        base().timestamp()
+        base().unix_timestamp()
     ));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("memory.db");

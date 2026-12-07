@@ -240,7 +240,7 @@ mod tests {
                     }],
                     balance: None,
                     currency: None,
-                    fetched_at: chrono::DateTime::UNIX_EPOCH,
+                    fetched_at: time::OffsetDateTime::UNIX_EPOCH,
                     source: "api".into(),
                     ..symbrain_usage::UsageSnapshot::default()
                 }),

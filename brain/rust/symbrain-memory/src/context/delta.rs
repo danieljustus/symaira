@@ -1,7 +1,8 @@
 //! Content-hash snapshots and delta packs (#412).
 
 use super::{AssembledContext, AssembledPiece, ContextLayer, DeltaPackConfig};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -13,7 +14,8 @@ pub struct ContentHashSnapshot {
     /// Session.
     pub session_id: String,
     /// When it was taken.
-    pub taken_at: DateTime<Utc>,
+    #[serde(with = "symbrain_core::go_time::serde_rfc3339")]
+    pub taken_at: OffsetDateTime,
     /// Tokens used.
     pub used_tokens: i64,
     /// SHA-256 hex of every piece's content.
@@ -65,7 +67,7 @@ impl ContentHashSnapshot {
         ))
     }
 
-    pub(crate) fn of(session_id: &str, ctx: &AssembledContext, taken_at: DateTime<Utc>) -> Self {
+    pub(crate) fn of(session_id: &str, ctx: &AssembledContext, taken_at: OffsetDateTime) -> Self {
         Self {
             session_id: session_id.to_owned(),
             taken_at,
@@ -136,7 +138,7 @@ pub(crate) fn maybe_snapshot(
     config: &DeltaPackConfig,
     session_id: &str,
     ctx: &AssembledContext,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Option<DeltaPack> {
     let curr = ContentHashSnapshot::of(session_id, ctx, now);
     if let Some(last) = chain.last() {
@@ -152,7 +154,7 @@ pub(crate) fn maybe_snapshot(
             return None;
         }
         #[allow(clippy::cast_precision_loss)]
-        let seconds = (curr.taken_at - last.taken_at).num_milliseconds() as f64 / 1000.0;
+        let seconds = (curr.taken_at - last.taken_at).whole_milliseconds() as f64 / 1000.0;
         #[allow(clippy::cast_precision_loss)]
         if seconds < config.min_snapshot_interval_secs as f64 {
             return None;

@@ -12,8 +12,10 @@
 //! shipped client, so no half-applied state can be observed.
 
 use std::collections::BTreeMap;
+use symbrain_core::go_time;
 
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -37,8 +39,8 @@ pub struct PulledMemory {
     pub embedding_model: String,
     pub embedding_quantization: String,
     pub content_hash: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
     pub created_by: String,
     pub updated_by: String,
     pub created_session: String,
@@ -46,18 +48,18 @@ pub struct PulledMemory {
     pub consolidation_status: String,
     pub consolidated_into_id: String,
     pub importance: f64,
-    pub valid_from: Option<DateTime<Utc>>,
-    pub valid_to: Option<DateTime<Utc>>,
+    pub valid_from: Option<OffsetDateTime>,
+    pub valid_to: Option<OffsetDateTime>,
     pub superseded_by: String,
     pub kind: String,
     pub review_status: String,
     pub decay_factor: f64,
-    pub retired_at: Option<DateTime<Utc>>,
+    pub retired_at: Option<OffsetDateTime>,
     pub tier: String,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<OffsetDateTime>,
     pub access_count: i64,
-    pub last_access: Option<DateTime<Utc>>,
-    pub prev_access: Option<DateTime<Utc>>,
+    pub last_access: Option<OffsetDateTime>,
+    pub prev_access: Option<OffsetDateTime>,
     /// Linked entity names and evidence spans of a full-fidelity peer (#855).
     pub extras: crate::sync_graph::MemoryExtras,
 }
@@ -106,7 +108,7 @@ impl PulledMemory {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PulledDelete {
     pub id: String,
-    pub deleted_at: DateTime<Utc>,
+    pub deleted_at: OffsetDateTime,
 }
 
 /// One reply page: memories are applied before tombstones, in order.
@@ -134,7 +136,7 @@ impl Store {
     pub fn apply_pulled(
         &self,
         pages: &[PulledPage],
-        pending_since: Option<DateTime<Utc>>,
+        pending_since: Option<OffsetDateTime>,
     ) -> Option<PullApplied> {
         let conn = self.lock().ok()?;
         let transaction = conn.unchecked_transaction().ok()?;
@@ -164,7 +166,7 @@ impl Store {
 /// `time.Time` as the shipped driver reads it back from a column: its own
 /// rendering, or the `strftime` form the oplog trigger writes. Other spellings
 /// are not claimed.
-pub(crate) fn stored_time(value: &Value) -> Option<DateTime<Utc>> {
+pub(crate) fn stored_time(value: &Value) -> Option<OffsetDateTime> {
     let Value::Text(text) = value else {
         return None;
     };
@@ -178,11 +180,11 @@ pub(crate) fn stored_time(value: &Value) -> Option<DateTime<Utc>> {
     if !text.is_ascii() {
         return None;
     }
-    let naive = NaiveDateTime::parse_from_str(&text[..23], "%Y-%m-%dT%H:%M:%S%.3f").ok()?;
-    Some(Utc.from_utc_datetime(&naive))
+    let naive = go_time::parse_strftime(&text[..23], "%Y-%m-%dT%H:%M:%S%.3f")?;
+    Some(naive.assume_utc())
 }
 
-pub(crate) fn optional_time(time: Option<DateTime<Utc>>) -> Option<String> {
+pub(crate) fn optional_time(time: Option<OffsetDateTime>) -> Option<String> {
     time.map(render_cursor)
 }
 
@@ -438,7 +440,7 @@ pub(crate) fn apply_remote_delete(
 mod tests {
     use super::*;
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> OffsetDateTime {
         parse_cursor(text).expect("time")
     }
 

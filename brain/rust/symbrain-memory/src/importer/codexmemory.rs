@@ -13,7 +13,9 @@ use super::util::{base_name, home_dir, modified_at, walk_files};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
 use crate::evidence::{Extraction, SourceRef, Span};
 use crate::pii::go_regex;
-use chrono::{DateTime, Duration, NaiveDateTime, Utc};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime};
+
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -36,7 +38,7 @@ pub struct CodexMemory {
     root: String,
     allow: BTreeSet<String>,
     deny: BTreeSet<String>,
-    last_import: Mutex<Option<DateTime<Utc>>>,
+    last_import: Mutex<Option<OffsetDateTime>>,
 }
 
 fn resource_re() -> &'static Regex {
@@ -54,11 +56,9 @@ fn set(values: &[String]) -> BTreeSet<String> {
         .collect()
 }
 
-fn parse_resource_name(base: &str) -> Option<(&'static str, DateTime<Utc>)> {
+fn parse_resource_name(base: &str) -> Option<(&'static str, OffsetDateTime)> {
     let caps = resource_re().captures(base)?;
-    let start = NaiveDateTime::parse_from_str(&caps[1], "%Y-%m-%dT%H-%M-%S")
-        .ok()?
-        .and_utc();
+    let start = go_time::parse_strftime(&caps[1], "%Y-%m-%dT%H-%M-%S")?.assume_utc();
     Some((if &caps[2] == "6h" { "6h" } else { "10min" }, start))
 }
 
@@ -70,8 +70,8 @@ fn activity_duration(granularity: &str) -> Duration {
     }
 }
 
-fn rfc(t: DateTime<Utc>) -> String {
-    t.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+fn rfc(t: OffsetDateTime) -> String {
+    go_time::format_strftime(t, "%Y-%m-%dT%H:%M:%SZ")
 }
 
 impl CodexMemory {
@@ -160,7 +160,7 @@ impl SessionImporter for CodexMemory {
     fn content_is_untrusted(&self) -> bool {
         true
     }
-    fn last_import_time(&self) -> ImportResult<Option<DateTime<Utc>>> {
+    fn last_import_time(&self) -> ImportResult<Option<OffsetDateTime>> {
         Ok(*self.last_import.lock().map_err(|e| e.to_string())?)
     }
     fn mark_imported(&self, session: &SessionRef) -> ImportResult<()> {
@@ -170,7 +170,7 @@ impl SessionImporter for CodexMemory {
         }
         Ok(())
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let root = self.root_dir()?;
         if !root.exists() {
             return Ok(Vec::new());
@@ -178,7 +178,7 @@ impl SessionImporter for CodexMemory {
         let paths = Self::discover_paths(&root);
         // 6h names count even when their mtime predates the cursor, so a
         // recent 10min file is not re-emitted next to its parent.
-        let six_hour: Vec<DateTime<Utc>> = paths
+        let six_hour: Vec<OffsetDateTime> = paths
             .iter()
             .filter_map(|p| match parse_resource_name(&base_name(p)) {
                 Some(("6h", start)) if self.application_allowed(p) => Some(start),

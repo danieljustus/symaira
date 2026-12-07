@@ -48,7 +48,7 @@ pub(crate) fn acquire(options: &PullOptions) -> Result<Lock, SkillError> {
                 let record = format!(
                     "{{\"pid\":{},\"created_at\":\"{}\"}}\n",
                     std::process::id(),
-                    chrono::Utc::now().to_rfc3339()
+                    symbrain_core::go_time::rfc3339_plain(symbrain_core::go_time::now())
                 );
                 file.write_all(record.as_bytes())
                     .map_err(|error| SkillError(error.to_string()))?;

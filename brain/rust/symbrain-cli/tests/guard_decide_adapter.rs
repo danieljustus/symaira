@@ -2,11 +2,12 @@
 
 use std::io::{self, Read, Write};
 
-use chrono::{DateTime, FixedOffset};
+use time::OffsetDateTime;
+
 use symbrain_cli::guard_cli::run_at_path;
 
-fn fixed_now() -> DateTime<FixedOffset> {
-    "2026-09-14T12:00:00Z".parse().expect("fixed time")
+fn fixed_now() -> OffsetDateTime {
+    symbrain_core::go_time::parse_flexible("2026-09-14T12:00:00Z").expect("fixed time")
 }
 
 #[derive(Debug)]

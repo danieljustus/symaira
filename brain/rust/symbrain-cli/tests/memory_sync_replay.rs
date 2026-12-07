@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use symbrain_core::go_time;
 use symbrain_memory::sync_client::RelayCipher;
 
 const HEADERS: [&str; 6] = [
@@ -392,11 +393,11 @@ fn normalize_cell(value: rusqlite::types::ValueRef<'_>) -> Value {
             let text = String::from_utf8_lossy(bytes).into_owned();
             let pattern = Regex::new(r"^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)").unwrap();
             if let Some(found) = pattern.captures(&text)
-                && let Ok(stamp) = chrono::NaiveDateTime::parse_from_str(
+                && let Some(stamp) = go_time::parse_strftime(
                     &format!("{} {}", &found[1], &found[2]),
                     "%Y-%m-%d %H:%M:%S",
                 )
-                && (chrono::Utc::now().naive_utc() - stamp).num_seconds().abs() < 86_400
+                && (go_time::now() - stamp.assume_utc()).whole_seconds().abs() < 86_400
             {
                 return Value::String("<now>".to_owned());
             }

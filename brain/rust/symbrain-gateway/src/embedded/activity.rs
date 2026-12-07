@@ -1,9 +1,10 @@
 use crate::GatewayError;
 use crate::embedded::common::{pretty, string_arg, usize_value};
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 use symbrain_activity::{fence_summary, token_count, validate_search_options};
+use symbrain_core::go_time;
 use symbrain_memory::{ActivityItem, ActivitySearch, Store};
+use time::{OffsetDateTime, UtcOffset};
 
 pub(crate) fn dispatch(store: &Store, name: &str, value: &Value) -> Result<String, GatewayError> {
     match name {
@@ -91,10 +92,9 @@ fn required_usize(value: &Value, key: &str) -> Result<usize, GatewayError> {
         })
 }
 
-fn parse_date(value: &Value, key: &str) -> Result<DateTime<Utc>, GatewayError> {
-    string_arg(value, key)?
-        .parse::<DateTime<Utc>>()
-        .map(|date| date.with_timezone(&Utc))
+fn parse_date(value: &Value, key: &str) -> Result<OffsetDateTime, GatewayError> {
+    go_time::parse_flexible(&string_arg(value, key)?)
+        .map(|date| date.to_offset(UtcOffset::UTC))
         .map_err(|error| GatewayError::InvalidArguments(format!("{key} must be RFC3339: {error}")))
 }
 

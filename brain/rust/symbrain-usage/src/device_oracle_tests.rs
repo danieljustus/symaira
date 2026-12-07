@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use symbrain_core::go_time;
 
 #[path = "transport_oracle_tests.rs"]
 mod bounds;
@@ -121,16 +122,15 @@ fn readonly(row: &Value, before: &BTreeMap<String, Vec<u8>>) {
 }
 fn report_value(
     report: crate::Report,
-    start: chrono::DateTime<chrono::Utc>,
-    end: chrono::DateTime<chrono::Utc>,
+    start: time::OffsetDateTime,
+    end: time::OffsetDateTime,
 ) -> Value {
     let mut value = serde_json::to_value(report).unwrap();
     for p in value["providers"].as_array_mut().unwrap() {
         if let Some(snapshot) = p.get_mut("snapshot") {
-            let time =
-                chrono::DateTime::parse_from_rfc3339(snapshot["fetched_at"].as_str().unwrap())
-                    .unwrap()
-                    .with_timezone(&chrono::Utc);
+            let time = go_time::parse_rfc3339(snapshot["fetched_at"].as_str().unwrap())
+                .unwrap()
+                .to_offset(time::UtcOffset::UTC);
             assert!(
                 time >= start && time <= end,
                 "actual timestamp bounded by invocation"
@@ -151,13 +151,11 @@ fn normalize_clocks(report: &mut Value) {
         if let Some(snapshot) = p.get_mut("snapshot") {
             if opencode {
                 let fetched =
-                    chrono::DateTime::parse_from_rfc3339(snapshot["fetched_at"].as_str().unwrap())
-                        .unwrap();
+                    go_time::parse_rfc3339(snapshot["fetched_at"].as_str().unwrap()).unwrap();
                 for meter in snapshot["meters"].as_array_mut().unwrap() {
                     if let Some(reset) = meter.get("resets_at") {
-                        let reset =
-                            chrono::DateTime::parse_from_rfc3339(reset.as_str().unwrap()).unwrap();
-                        let delta = (reset - fetched).num_nanoseconds().unwrap();
+                        let reset = go_time::parse_rfc3339(reset.as_str().unwrap()).unwrap();
+                        let delta = (reset - fetched).whole_nanoseconds();
                         assert!(
                             matches!(delta, 3_600_000_000_000 | 86_400_000_000_000),
                             "actual fixture reset offsets"
@@ -231,9 +229,9 @@ fn device_oracle_matches_fresh_go() {
             api: std::fs::read(std::env::var("USAGE_DEVICE_API").unwrap()).unwrap(),
             web: std::fs::read(std::env::var("USAGE_DEVICE_WEB").unwrap()).unwrap(),
         });
-        let start = chrono::Utc::now();
+        let start = go_time::now();
         let report = Service::with_transport(vec![super::kimi()], transport.clone()).report();
-        let end = chrono::Utc::now();
+        let end = go_time::now();
         let raw = serde_json::to_value(&report).unwrap();
         let normalized = report_value(report, start, end);
         assert_eq!(
@@ -250,7 +248,7 @@ fn device_oracle_matches_fresh_go() {
             row["id"]
         );
         readonly(row, &before);
-        observed.push(json!({"id":row["id"],"gated":false,"report":raw,"started":start,"finished":end,"requests":requests,"read_only":true}));
+        observed.push(json!({"id":row["id"],"gated":false,"report":raw,"started":go_time::go_rfc3339_nano(start),"finished":go_time::go_rfc3339_nano(end),"requests":requests,"read_only":true}));
     }
     assert_eq!(gated, 7);
     let wired = wire::compare(&records);

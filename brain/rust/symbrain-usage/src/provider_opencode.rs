@@ -6,7 +6,8 @@ use super::{Provider, UsageError, status_error};
 use crate::UsageSnapshot;
 use crate::parser::parse_snapshot;
 use crate::transport::{Cancellation, Response, Transport};
-use chrono::Utc;
+use symbrain_core::go_time;
+
 use std::sync::Arc;
 
 #[path = "provider_opencode_api.rs"]
@@ -51,7 +52,7 @@ impl Provider {
         let text = self.subscription_text(&id, cookie, transport, cancel)?;
         // openCodeParseSubscription reports every failed subscription parse as
         // `missing usage fields`, whichever layer could not read the body.
-        parse_snapshot(&self.id, "web", text.as_bytes(), Utc::now())
+        parse_snapshot(&self.id, "web", text.as_bytes(), go_time::now())
             .map_err(|_| UsageError::parse(&self.id, "missing usage fields"))
     }
 
@@ -94,7 +95,7 @@ impl Provider {
             .request_with_cancel(request_for(self, "web", cookie, Some(id)), cancel)
             .map_err(|error| opencode_network_error(&error))?;
         let text = opencode_response_text(&self.id, &response)?;
-        if parse_snapshot(&self.id, "web", text.as_bytes(), Utc::now()).is_ok() {
+        if parse_snapshot(&self.id, "web", text.as_bytes(), go_time::now()).is_ok() {
             return Ok(text);
         }
         let response = transport

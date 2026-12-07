@@ -1,7 +1,7 @@
 use super::{Gateway, GatewayError};
-use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use symbrain_core::go_time;
 
 #[derive(Serialize)]
 struct BootstrapResponse {
@@ -88,7 +88,7 @@ impl Gateway {
         serde_json::to_string(&BootstrapResponse {
             profile: self.profile.name.clone(),
             profile_description: self.profile.description.clone(),
-            generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+            generated_at: go_time::rfc3339_secs(go_time::now()),
             servers,
             catalog: self
                 .catalog

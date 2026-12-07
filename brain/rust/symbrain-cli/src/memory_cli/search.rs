@@ -4,6 +4,7 @@ use super::{
     MEMORY_SEARCH_USAGE, MEMORY_SEARCH_USAGE_ERROR, OsString, OutputFormat, Write, exit, flags,
     open_store, table_content,
 };
+use symbrain_core::go_time;
 
 pub(super) fn run_search(
     args: &[OsString],
@@ -150,7 +151,7 @@ fn merge_lexical_fallback(
             fallback
                 .memory
                 .created_at
-                .is_none_or(|created| window.contains(created.with_timezone(&chrono::Utc)))
+                .is_none_or(|created| window.contains(created.to_offset(time::UtcOffset::UTC)))
         });
         if in_window
             && !hits
@@ -184,7 +185,7 @@ fn extraction_window(
     if !config.temporal_extraction {
         return None;
     }
-    symbrain_memory::temporal::extract(query, chrono::Utc::now()).map(|found| found.window)
+    symbrain_memory::temporal::extract(query, go_time::now()).map(|found| found.window)
 }
 
 /// The ranked search, restricted to `window` when one was extracted (#1429).

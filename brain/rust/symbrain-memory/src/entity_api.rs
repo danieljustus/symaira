@@ -52,6 +52,7 @@
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
+use symbrain_core::go_time;
 
 use crate::model::{Store, StoreError};
 
@@ -249,7 +250,7 @@ impl Store {
         let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (from_id, from_name) = stored_endpoint(&transaction, from, RelateEndpoint::From)?;
         let (to_id, to_name) = stored_endpoint(&transaction, to, RelateEndpoint::To)?;
-        let now = crate::gotime::format(chrono::Utc::now());
+        let now = crate::gotime::format(go_time::now());
         let id = crate::entity::stable_id(&["relation", &from_id, &to_id, relation]);
         transaction.execute(
             "INSERT INTO entity_relations(from_entity_id,to_entity_id,relation_type,created_by,created_at,id,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(from_entity_id,to_entity_id,relation_type) DO UPDATE SET updated_at=excluded.updated_at",
@@ -308,7 +309,7 @@ fn ensure_in(
         trimmed => trimmed,
     };
     let id = crate::write::new_uuid();
-    let now = crate::gotime::format(chrono::Utc::now());
+    let now = crate::gotime::format(go_time::now());
     // Only a uniqueness conflict is the benign "someone else created it"
     // case (recorded `EnsureEntity` mode `race`); NOT NULL/CHECK/FK failures
     // must surface. Callers hold the writer lock, so a conflict here means an
@@ -339,7 +340,7 @@ fn ensure_in(
                 id,
                 crate::set_pipeline::NullBytes(actor.as_bytes()),
                 detail,
-                crate::gotime::format(chrono::Utc::now()),
+                crate::gotime::format(go_time::now()),
             ],
         );
     }

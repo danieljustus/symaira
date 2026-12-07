@@ -5,7 +5,8 @@
 //! zeros trimmed and a `float64` in its shortest form (`0`, not `0.0`).
 //! `serde_json` would print `0.0`, so the rows below render themselves.
 
-use chrono::DateTime;
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 /// Renders a string as a JSON string literal.
 pub(crate) fn quote(value: &str) -> String {
@@ -93,33 +94,8 @@ pub(crate) fn render_value(value: &serde_json::Value) -> String {
 
 /// Renders an optional timestamp the way Go marshals `time.Time`: RFC3339
 /// with the zone offset the value carries (`Z` for a zero offset).
-pub(crate) fn timestamp<Tz>(value: Option<DateTime<Tz>>) -> Option<String>
-where
-    Tz: chrono::TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
-    use chrono::Offset;
-    value.map(|time| {
-        let base = time.format("%Y-%m-%dT%H:%M:%S").to_string();
-        let nanos = time.timestamp_subsec_nanos();
-        let seconds = time.offset().fix().local_minus_utc();
-        let zone = if seconds == 0 {
-            "Z".to_owned()
-        } else {
-            let magnitude = seconds.unsigned_abs();
-            format!(
-                "{}{:02}:{:02}",
-                if seconds < 0 { '-' } else { '+' },
-                magnitude / 3600,
-                magnitude % 3600 / 60
-            )
-        };
-        if nanos == 0 {
-            return format!("{base}{zone}");
-        }
-        let fraction = format!("{nanos:09}");
-        format!("{base}.{}{zone}", fraction.trim_end_matches('0'))
-    })
+pub(crate) fn timestamp(value: Option<OffsetDateTime>) -> Option<String> {
+    value.map(go_time::go_rfc3339_nano)
 }
 
 /// Accumulates JSON object members in declaration order.
@@ -154,11 +130,7 @@ impl Members {
     }
 
     /// Adds a timestamp member unless it is absent.
-    pub(crate) fn time_if_present<Tz>(&mut self, name: &str, value: Option<DateTime<Tz>>)
-    where
-        Tz: chrono::TimeZone,
-        Tz::Offset: std::fmt::Display,
-    {
+    pub(crate) fn time_if_present(&mut self, name: &str, value: Option<OffsetDateTime>) {
         if let Some(rendered) = timestamp(value) {
             self.rendered
                 .push(format!("{}:{}", quote(name), quote(&rendered)));
@@ -167,11 +139,7 @@ impl Members {
 
     /// Adds an optional timestamp, which the shipped struct declares as
     /// `omitempty` but never omits when the driver returns a value.
-    pub(crate) fn time<Tz>(&mut self, name: &str, value: Option<DateTime<Tz>>)
-    where
-        Tz: chrono::TimeZone,
-        Tz::Offset: std::fmt::Display,
-    {
+    pub(crate) fn time(&mut self, name: &str, value: Option<OffsetDateTime>) {
         match timestamp(value) {
             Some(rendered) => self
                 .rendered

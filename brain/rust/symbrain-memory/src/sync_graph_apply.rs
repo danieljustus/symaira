@@ -11,6 +11,8 @@ use crate::entity::stable_id;
 use crate::evidence_store::EvidenceSpan;
 use crate::sync_graph::{EntityRecord, GraphDelta, MemoryExtras, RelationRecord, stored_time};
 use rusqlite::{Connection, OptionalExtension, params};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
 
 /// What one application changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -21,7 +23,7 @@ pub struct GraphApplied {
     pub evidence: u32,
 }
 
-fn instant(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+fn instant(raw: &str) -> Option<OffsetDateTime> {
     crate::gotime::parse(raw)
 }
 
@@ -49,7 +51,7 @@ fn ensure_entity(conn: &Connection, name: &str) -> rusqlite::Result<String> {
         return Ok(id);
     }
     let id = stable_id(&["entity", &name.to_lowercase()]);
-    let now = crate::gotime::format(chrono::Utc::now());
+    let now = crate::gotime::format(go_time::now());
     conn.execute(
         "INSERT OR IGNORE INTO entities(id,name,type,aliases,description,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
         params![id, name, "other", "[]", "", "sync", now, now],
@@ -196,7 +198,7 @@ fn memory_exists(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
 }
 
 fn apply_evidence(conn: &Connection, span: &EvidenceSpan) -> rusqlite::Result<bool> {
-    let created = stored_time(&span.created_at.to_rfc3339());
+    let created = stored_time(&go_time::rfc3339_plain(span.created_at));
     conn.execute(
         "INSERT OR IGNORE INTO memory_evidence(id,memory_id,source_id,source_kind,text,evidence_text,char_start,char_end,alignment_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
         params![span.id, span.memory_id, span.source_id, span.source_kind, span.text, span.evidence_text, span.char_start, span.char_end, span.alignment_status, created],

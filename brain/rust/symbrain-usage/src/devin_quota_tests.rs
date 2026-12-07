@@ -1,6 +1,7 @@
 use super::*;
 use crate::transport::Response;
 use std::sync::Mutex;
+use symbrain_core::go_time;
 struct Capture(Mutex<Vec<Request>>);
 impl Transport for Capture {
     fn request(&self, r: Request) -> Result<Response, String> {
@@ -63,8 +64,7 @@ fn devin_quota_absence_zero_and_exhaustion() {
         ),
     ] {
         let body = format!(r#"{{"userStatus":{{"planStatus":{{{fields}}}}}}}"#);
-        let result =
-            crate::parser::parse_snapshot("devin", "api", body.as_bytes(), chrono::Utc::now());
+        let result = crate::parser::parse_snapshot("devin", "api", body.as_bytes(), go_time::now());
         if let Some(used) = used {
             assert_eq!(
                 result.unwrap().meters[0].used.as_deref(),

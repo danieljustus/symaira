@@ -1,9 +1,9 @@
 //! Managed publication of explicitly requested local module builds.
 use std::path::Path;
 
-use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use symbrain_core::go_time;
 
 use crate::{ManagedError, atomic_install};
 
@@ -68,7 +68,7 @@ pub fn install_source(
                     .map_err(|error| ManagedError::Context(error.to_string()))?,
             )
         },
-        built_at: Utc::now().to_rfc3339_opts(SecondsFormat::AutoSi, true),
+        built_at: go_time::rfc3339_auto(go_time::now()),
         binary_sha256: symbrain_core::hex::lower(Sha256::digest(binary)),
     };
     crate::provenance::write_record(bin_dir, binary_name, &record).map_err(|error| {

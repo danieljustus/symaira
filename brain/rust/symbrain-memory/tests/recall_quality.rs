@@ -11,7 +11,9 @@
 #[path = "recall_bank/mod.rs"]
 mod recall_bank;
 
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use recall_bank::{CASES, HAYSTACK, id_of};
 use symbrain_memory::context::source::StoreSource;
 use symbrain_memory::context::{Assembler, ContextConfig, ContextLayer, DegradationConfig};
@@ -96,7 +98,7 @@ fn context_retrieval_reaches_every_vector_reachable_target() {
     let store = Store::open_in_memory().expect("store");
     seed(&store);
     let generator = generator();
-    let now = || -> DateTime<Utc> { Utc::now() };
+    let now = || -> OffsetDateTime { go_time::now() };
     let source = StoreSource::new(&store, &now);
     for case in CASES {
         // The degradation ladder renders one piece per item, in ranking order,

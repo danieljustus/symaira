@@ -280,12 +280,6 @@ fn is_persistent(scope: &str) -> bool {
 
 fn time_key(value: &str) -> (i64, u32, String) {
     go_time::parse(value.as_bytes())
-        .map(|time| {
-            (
-                time.timestamp(),
-                time.timestamp_subsec_nanos(),
-                String::new(),
-            )
-        })
+        .map(|time| (time.unix_timestamp(), time.nanosecond(), String::new()))
         .unwrap_or((i64::MIN, 0, value.to_owned()))
 }

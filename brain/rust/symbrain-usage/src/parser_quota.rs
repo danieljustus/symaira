@@ -1,6 +1,8 @@
 //! Undocumented coding-plan quota endpoints; never infer account or plan limits.
 use crate::{UsageError, UsageMeter, UsageSnapshot};
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde_json::Value;
 #[path = "parser_devin.rs"]
 mod devin;
@@ -9,7 +11,7 @@ fn numeric(v: Option<&Value>) -> Option<f64> {
     v.and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
         .filter(|n| n.is_finite())
 }
-fn reset(v: Option<&Value>, millis: bool) -> Result<Option<DateTime<chrono::FixedOffset>>, ()> {
+fn reset(v: Option<&Value>, millis: bool) -> Result<Option<OffsetDateTime>, ()> {
     let Some(v) = v.filter(|v| !v.is_null()) else {
         return Ok(None);
     };
@@ -19,9 +21,7 @@ fn reset(v: Option<&Value>, millis: bool) -> Result<Option<DateTime<chrono::Fixe
             return Err(());
         }
         let ms: i64 = n.trunc().to_string().parse().map_err(|_| ())?;
-        return DateTime::from_timestamp_millis(ms)
-            .map(|t| Some(t.fixed_offset()))
-            .ok_or(());
+        return go_time::from_unix_millis(ms).map(|t| Some(t)).ok_or(());
     }
     if !(0.0..=253_402_300_799.0).contains(&n) {
         return Err(());
@@ -33,14 +33,14 @@ fn reset(v: Option<&Value>, millis: bool) -> Result<Option<DateTime<chrono::Fixe
         .to_string()
         .parse()
         .map_err(|_| ())?;
-    DateTime::from_timestamp(seconds, nanos)
-        .map(|t| Some(t.fixed_offset()))
+    go_time::from_unix(seconds, nanos)
+        .map(|t| Some(t))
         .ok_or(())
 }
 pub(super) fn parse(
     id: &str,
     body: &[u8],
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<UsageSnapshot, UsageError> {
     let invalid = || UsageError::parse(id, "quota data unavailable");
     let root: Value = serde_json::from_slice(body).map_err(|_| invalid())?;

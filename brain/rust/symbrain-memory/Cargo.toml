@@ -20,7 +20,7 @@ http-body-util = "=0.1.5"
 bytes = "=1.12.2"
 percent-encoding = "=2.3.2"
 tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "time", "signal", "sync", "macros"] }
-chrono.workspace = true
+time.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

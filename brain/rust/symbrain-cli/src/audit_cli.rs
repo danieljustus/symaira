@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::io::Write;
+use symbrain_core::go_time;
 
-use chrono::{DateTime, Local};
 use symbrain_audit::Entry;
 use symbrain_core::exit;
 use symbrain_core::output::OutputFormat;
@@ -167,14 +167,9 @@ fn print_tail_usage(stderr: &mut dyn Write) {
 }
 
 fn print_entry(stdout: &mut dyn Write, entry: &Entry) -> std::io::Result<()> {
-    let local = DateTime::parse_from_rfc3339(&entry.timestamp).map_or_else(
+    let local = go_time::parse_rfc3339(&entry.timestamp).map_or_else(
         |_| "0001-01-01 00:00:00".to_string(),
-        |timestamp| {
-            timestamp
-                .with_timezone(&Local)
-                .format("%Y-%m-%d %H:%M:%S")
-                .to_string()
-        },
+        |timestamp| go_time::format_strftime(go_time::local_at(timestamp), "%Y-%m-%d %H:%M:%S"),
     );
     let extra = if entry.arg_keys.is_empty() {
         String::new()

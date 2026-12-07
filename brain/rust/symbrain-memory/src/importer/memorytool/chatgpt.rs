@@ -5,7 +5,8 @@ use super::{
 };
 use crate::consolidation_prompts::{PROMPT_FAMILY_CODE, PROMPT_MODE_KEY};
 use crate::importer::ImportResult;
-use chrono::DateTime;
+use symbrain_core::go_time;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -91,8 +92,8 @@ impl MemoryToolImporter for ChatGptImporter {
         let mut facts = Vec::new();
         for conversation in conversations.into_iter().flatten().flatten() {
             #[allow(clippy::cast_possible_truncation)]
-            let timestamp =
-                DateTime::from_timestamp(conversation.create_time as i64, 0).unwrap_or_default();
+            let timestamp = go_time::from_unix(conversation.create_time as i64, 0)
+                .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
             for node in conversation.mapping.into_values() {
                 let Some(message) = node.message else {
                     continue;

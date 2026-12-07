@@ -8,8 +8,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-chrono.workspace = true
 serde.workspace = true
+time.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 toml_edit.workspace = true
 tempfile.workspace = true

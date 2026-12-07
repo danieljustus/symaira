@@ -1,10 +1,12 @@
 use crate::{UsageError, UsageMeter, UsageSnapshot};
-use chrono::{DateTime, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde_json::Value;
 
 // Only shared weekly quota is a meter. PAYG caps are not consumed credits;
 // schema v1 has no badge/plan metadata, so do not invent a usage value.
-pub(super) fn parse(body: &[u8], now: DateTime<Utc>) -> Result<UsageSnapshot, UsageError> {
+pub(super) fn parse(body: &[u8], now: OffsetDateTime) -> Result<UsageSnapshot, UsageError> {
     let invalid = || UsageError::payload("grok", "invalid credits config or period");
     let value: Value = serde_json::from_slice(body).map_err(|_| invalid())?;
     let config = value
@@ -19,7 +21,7 @@ pub(super) fn parse(body: &[u8], now: DateTime<Utc>) -> Result<UsageSnapshot, Us
         period
             .get(key)
             .and_then(Value::as_str)
-            .and_then(|value| DateTime::parse_from_rfc3339(value.trim()).ok())
+            .and_then(|value| go_time::parse_rfc3339(value.trim()).ok())
             .ok_or_else(invalid)
     };
     let start = date("start")?;

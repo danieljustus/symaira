@@ -14,7 +14,8 @@ use crate::sync_apply::{
     PulledDelete, PulledMemory, apply_remote_delete, non_null, optional_time, stored_time,
 };
 use crate::sync_state::render_cursor;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -32,10 +33,14 @@ impl SyncRow {
         }
     }
 
-    pub(crate) fn updated_at(&self) -> Option<DateTime<Utc>> {
+    pub(crate) fn updated_at(&self) -> Option<OffsetDateTime> {
         match self {
-            Self::Lite(row) => row.updated_at.map(|time| time.with_timezone(&Utc)),
-            Self::Full(row) => row.updated_at.map(|time| time.with_timezone(&Utc)),
+            Self::Lite(row) => row
+                .updated_at
+                .map(|time| time.to_offset(time::UtcOffset::UTC)),
+            Self::Full(row) => row
+                .updated_at
+                .map(|time| time.to_offset(time::UtcOffset::UTC)),
         }
     }
 
@@ -64,7 +69,7 @@ impl SyncRow {
 /// One relay blob (`db.RelayBlob`).
 pub(crate) struct RelayBlob {
     pub id: String,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: OffsetDateTime,
     pub blob: Vec<u8>,
 }
 
@@ -79,7 +84,7 @@ impl Store {
     /// `GetMemoriesSinceCursor`.
     pub(crate) fn sync_changes(
         &self,
-        since: DateTime<Utc>,
+        since: OffsetDateTime,
         limit: i64,
         full: bool,
     ) -> Result<Vec<SyncRow>, StoreError> {
@@ -104,8 +109,8 @@ impl Store {
     /// `GetDeletedSince`: tombstones whose latest oplog entry is a delete.
     pub(crate) fn deleted_since(
         &self,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<(String, DateTime<Utc>)>, StoreError> {
+        since: OffsetDateTime,
+    ) -> Result<Vec<(String, OffsetDateTime)>, StoreError> {
         let conn = self.lock()?;
         let mut statement = conn.prepare(
             "SELECT o.memory_id, o.ts FROM sync_oplog o WHERE o.op = 'delete' AND symbrain_sync_time(o.ts) > symbrain_sync_time(?) AND o.event_id = (SELECT MAX(event_id) FROM sync_oplog WHERE memory_id = o.memory_id)",
@@ -126,7 +131,7 @@ impl Store {
     pub(crate) fn serve_apply_delete(
         &self,
         id: &str,
-        deleted_at: DateTime<Utc>,
+        deleted_at: OffsetDateTime,
         audit_enabled: bool,
     ) -> Result<bool, StoreError> {
         let conn = self.lock()?;
@@ -193,7 +198,7 @@ impl Store {
     /// `GetRelayBlobsSince`.
     pub(crate) fn relay_blobs_since(
         &self,
-        since: DateTime<Utc>,
+        since: OffsetDateTime,
         limit: i64,
     ) -> Result<Vec<RelayBlob>, StoreError> {
         let conn = self.lock()?;

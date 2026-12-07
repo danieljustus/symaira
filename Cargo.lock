@@ -474,7 +474,6 @@ checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
  "num-traits",
- "serde",
  "windows-link",
 ]
 
@@ -3212,7 +3211,6 @@ dependencies = [
 name = "symbrain-activity"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "sha2",
@@ -3220,6 +3218,7 @@ dependencies = [
  "symbrain-patterns",
  "symbrain-policy",
  "tempfile",
+ "time",
 ]
 
 [[package]]
@@ -3244,12 +3243,12 @@ version = "0.17.0"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
- "chrono",
  "serde",
  "serde_json",
  "sha2",
  "symbrain-core",
  "tempfile",
+ "time",
 ]
 
 [[package]]
@@ -3277,7 +3276,6 @@ dependencies = [
 name = "symbrain-cli"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "flate2",
  "regex",
  "rusqlite",
@@ -3304,6 +3302,7 @@ dependencies = [
  "symbrain-usage",
  "symguard-cli",
  "tempfile",
+ "time",
  "toml_edit",
  "ureq",
  "yaml_serde",
@@ -3313,10 +3312,10 @@ dependencies = [
 name = "symbrain-core"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "tempfile",
+ "time",
  "toml_edit",
 ]
 
@@ -3324,7 +3323,6 @@ dependencies = [
 name = "symbrain-gateway"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "symbrain-activity",
@@ -3340,6 +3338,7 @@ dependencies = [
  "symbrain-skills",
  "symbrain-usage",
  "tempfile",
+ "time",
 ]
 
 [[package]]
@@ -3347,7 +3346,6 @@ name = "symbrain-guard-core"
 version = "0.17.0"
 dependencies = [
  "base64 0.23.1",
- "chrono",
  "getrandom 0.4.4",
  "hkdf",
  "hmac",
@@ -3355,6 +3353,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "symbrain-core",
+ "time",
 ]
 
 [[package]]
@@ -3363,13 +3362,13 @@ version = "0.17.0"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
- "chrono",
  "libc",
  "rustix",
  "serde",
  "serde_json",
  "symbrain-core",
  "tempfile",
+ "time",
  "toml_edit",
 ]
 
@@ -3393,7 +3392,6 @@ dependencies = [
 name = "symbrain-managed"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "flate2",
  "serde",
  "serde_json",
@@ -3401,6 +3399,7 @@ dependencies = [
  "symbrain-core",
  "tar",
  "tempfile",
+ "time",
  "ureq",
  "zip",
 ]
@@ -3420,7 +3419,6 @@ version = "0.17.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
- "chrono",
  "getrandom 0.4.4",
  "hmac",
  "http-body-util",
@@ -3436,6 +3434,7 @@ dependencies = [
  "symaira-core-llm",
  "symbrain-activity",
  "symbrain-core",
+ "time",
  "tokio",
  "unicode-normalization",
  "zeroize",
@@ -3470,7 +3469,6 @@ dependencies = [
  "ambient-authority",
  "cap-fs-ext",
  "cap-std",
- "chrono",
  "fs2",
  "libc",
  "rustix",
@@ -3481,6 +3479,7 @@ dependencies = [
  "symbrain-harness",
  "tar",
  "tempfile",
+ "time",
  "toml_edit",
  "yaml_serde",
 ]
@@ -3491,7 +3490,6 @@ version = "0.17.0"
 dependencies = [
  "base64 0.23.1",
  "cap-std",
- "chrono",
  "libc",
  "regex",
  "ring",
@@ -3502,6 +3500,7 @@ dependencies = [
  "sha2",
  "symbrain-core",
  "tempfile",
+ "time",
  "toml_edit",
  "ureq",
 ]
@@ -3749,7 +3748,6 @@ dependencies = [
 name = "symguard-cli"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "symaira-cutover",
@@ -3757,6 +3755,7 @@ dependencies = [
  "symbrain-core",
  "symbrain-guard-core",
  "tempfile",
+ "time",
  "toml_edit",
  "yaml_serde",
 ]

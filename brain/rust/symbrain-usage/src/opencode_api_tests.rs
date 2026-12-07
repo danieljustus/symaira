@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 const BODY: &str = r#"{"usage":{"rolling":{"percent":0,"resetsAt":"2026-10-28T05:00:00Z"},"weekly":{"percent":23.5,"resetsAt":"2026-11-02T00:00:00Z"},"monthly":{"percent":100,"resetsAt":"2026-11-20T00:00:00Z"}}}"#;
 #[test]
 fn opencode_api_parser_preserves_zero_absence_and_server_resets() {
-    let now = "2026-10-28T00:00:00Z".parse().unwrap();
+    let now = symbrain_core::go_time::parse_flexible("2026-10-28T00:00:00Z").unwrap();
     let s = parse(BODY.as_bytes(), now, now).unwrap();
     assert_eq!(s.meters.len(), 3);
     assert_eq!(s.meters[0].used.as_deref(), Some("0"));

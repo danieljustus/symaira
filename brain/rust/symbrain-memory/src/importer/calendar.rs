@@ -11,7 +11,9 @@
 use super::http::{HttpGet, PlainHttp};
 use super::runner::{Runner, SystemRunner, truncate_bytes};
 use super::{ImportResult, ImportedFact, PrivacyLevel, SessionImporter, SessionRef};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use symbrain_core::go_time;
+use time::{Duration, OffsetDateTime, PrimitiveDateTime};
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -26,7 +28,7 @@ pub struct Calendar<'a> {
     api_base: String,
     http: Box<dyn HttpGet + 'a>,
     vault: Box<dyn Runner + 'a>,
-    now: &'a dyn Fn() -> DateTime<Utc>,
+    now: &'a dyn Fn() -> OffsetDateTime,
 }
 
 #[derive(Deserialize, Default)]
@@ -93,16 +95,13 @@ struct Listing {
     next_page_token: String,
 }
 
-fn parse_when(when: &When) -> Option<DateTime<Utc>> {
+fn parse_when(when: &When) -> Option<OffsetDateTime> {
     if !when.date_time.is_empty() {
-        return DateTime::parse_from_rfc3339(&when.date_time)
+        return go_time::parse_rfc3339(&when.date_time)
             .ok()
-            .map(|t| t.with_timezone(&Utc));
+            .map(|t| t.to_offset(time::UtcOffset::UTC));
     }
-    NaiveDate::parse_from_str(&when.date, "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map(|d| d.and_utc())
+    go_time::parse_strftime(&when.date, "%Y-%m-%d").map(PrimitiveDateTime::assume_utc)
 }
 
 impl<'a> Calendar<'a> {
@@ -116,7 +115,7 @@ impl<'a> Calendar<'a> {
             include_days,
             PlainHttp::default(),
             SystemRunner,
-            &Utc::now,
+            &go_time::now,
         )
     }
 
@@ -129,7 +128,7 @@ impl<'a> Calendar<'a> {
         include_days: i64,
         http: impl HttpGet + 'a,
         vault: impl Runner + 'a,
-        now: &'a dyn Fn() -> DateTime<Utc>,
+        now: &'a dyn Fn() -> OffsetDateTime,
     ) -> Self {
         Self {
             calendar_id: if calendar_id.is_empty() {
@@ -204,11 +203,11 @@ impl SessionImporter for Calendar<'_> {
     fn privacy_level(&self) -> Option<PrivacyLevel> {
         Some(PrivacyLevel::Confidential)
     }
-    fn discover_sessions(&self, since: DateTime<Utc>) -> ImportResult<Vec<SessionRef>> {
+    fn discover_sessions(&self, since: OffsetDateTime) -> ImportResult<Vec<SessionRef>> {
         let token = self
             .load_token()
             .map_err(|e| format!("failed to load OAuth token: {e}"))?;
-        let rfc = |t: DateTime<Utc>| t.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let rfc = |t: OffsetDateTime| go_time::format_strftime(t, "%Y-%m-%dT%H:%M:%SZ");
         let first = format!(
             "{}/calendars/{}/events?timeMin={}&timeMax={}&singleEvents=true&orderBy=startTime&maxResults=250",
             self.api_base,
@@ -282,7 +281,10 @@ impl SessionImporter for Calendar<'_> {
         let (start, end) = (parse_when(&event.start), parse_when(&event.end));
         let mut content = format!("Calendar event: {}", event.summary);
         if let Some(s) = start {
-            content.push_str(&format!(" on {}", s.format("%Y-%m-%d %H:%M")));
+            content.push_str(&format!(
+                " on {}",
+                go_time::format_strftime(s, "%Y-%m-%d %H:%M")
+            ));
         }
         if !event.location.is_empty() {
             content.push_str(&format!(" at {}", event.location));
@@ -300,7 +302,7 @@ impl SessionImporter for Calendar<'_> {
             ("source".to_owned(), "calendar".to_owned()),
             ("calendar".to_owned(), self.calendar_id.clone()),
         ]);
-        let rfc = |t: DateTime<Utc>| t.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let rfc = |t: OffsetDateTime| go_time::format_strftime(t, "%Y-%m-%dT%H:%M:%SZ");
         if let Some(s) = start {
             metadata.insert("start".into(), rfc(s));
         }

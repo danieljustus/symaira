@@ -6,7 +6,9 @@
 //! Empty bindings are intentionally not wildcards; the policy engine fails
 //! closed on them via [`crate::grant::Grant::authorizes`].
 
-use chrono::{DateTime, FixedOffset, Utc};
+use symbrain_core::go_time;
+use time::OffsetDateTime;
+
 use serde::Deserialize;
 
 use crate::grant::{Grant, Origin, is_go_zero_time};
@@ -35,8 +37,8 @@ pub struct ApprovalDecision {
 
 /// Formats an instant the way Go marshals `time.Time` for whole-second
 /// values (the corpus never carries fractional seconds).
-fn format_go_time(value: DateTime<FixedOffset>) -> String {
-    value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+fn format_go_time(value: OffsetDateTime) -> String {
+    go_time::rfc3339_secs(value)
 }
 
 /// Converts an approved decision into a standing session grant.
@@ -65,22 +67,22 @@ pub fn grant_from_decision(
     // go_time::parse normalizes to UTC, which would lose the offset that
     // encoding/json prints back. Fall back to it for validation errors
     // (its diagnostics are the pinned Go ones) and for the rare input
-    // forms chrono rejects but Go accepts (comma fractions).
-    let parsed = match DateTime::parse_from_rfc3339(&decision.decided_at) {
+    // forms the strict parser rejects but Go accepts (comma fractions).
+    let parsed = match go_time::parse_rfc3339(&decision.decided_at) {
         Ok(value) => value,
         Err(_) => crate::go_time::parse(decision.decided_at.as_bytes())?,
     };
     let decided = if is_go_zero_time(parsed) {
-        Utc::now().fixed_offset()
+        go_time::now()
     } else {
         parsed
     };
-    let expires = decided + chrono::Duration::nanoseconds(decision.ttl);
+    let expires = decided + time::Duration::nanoseconds(decision.ttl);
     Ok(Some(Grant {
         id: id.to_owned(),
         scope: "session".to_owned(),
         origin: Origin {
-            epoch: decided.timestamp(),
+            epoch: decided.unix_timestamp(),
             via: "approval".to_owned(),
         },
         granted_at: format_go_time(decided),

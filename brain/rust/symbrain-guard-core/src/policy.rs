@@ -12,6 +12,7 @@ use crate::model::{Decision, RuleTraceEntry, ToolCall};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
+use symbrain_core::go_time;
 
 /// Stable rule identifier.
 pub type RuleId = String;
@@ -353,7 +354,7 @@ impl Catalog {
         if static_result.decision != Decision::Ask || subject.is_empty() {
             return static_result;
         }
-        let now = chrono::Utc::now().fixed_offset();
+        let now = go_time::now();
         for standing in grants {
             if standing.subject != subject {
                 continue;

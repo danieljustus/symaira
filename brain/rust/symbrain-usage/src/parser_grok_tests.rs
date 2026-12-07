@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use symbrain_core::go_time;
 
 fn weekly() -> Value {
     json!({"config": {"creditUsagePercent": 23.5, "currentPeriod": {
@@ -9,7 +10,7 @@ fn weekly() -> Value {
 
 #[test]
 fn grok_weekly_missing_zero_clamp_and_payg() {
-    let now = Utc::now();
+    let now = go_time::now();
     for (percent, expected) in [
         (json!(23.5), "23.5"),
         (json!(0), "0"),
@@ -27,7 +28,7 @@ fn grok_weekly_missing_zero_clamp_and_payg() {
         assert_eq!(meter.limit.as_deref(), Some("100"));
         assert_eq!(meter.unit, "%");
         assert_eq!(
-            meter.resets_at.unwrap().to_rfc3339(),
+            go_time::rfc3339_plain(meter.resets_at.unwrap()),
             "2026-07-10T04:01:09.238389+00:00"
         );
         assert_eq!(snapshot.fetched_at, now);
@@ -60,7 +61,7 @@ fn grok_rejects_monthly_and_malformed_fields() {
     ] {
         let mut value = weekly();
         value["config"]["creditUsagePercent"] = percent;
-        assert!(parse(&serde_json::to_vec(&value).unwrap(), Utc::now()).is_err());
+        assert!(parse(&serde_json::to_vec(&value).unwrap(), go_time::now()).is_err());
     }
     for (field, replacement) in [
         ("type", "USAGE_PERIOD_TYPE_MONTHLY"),
@@ -69,7 +70,7 @@ fn grok_rejects_monthly_and_malformed_fields() {
     ] {
         let mut value = weekly();
         value["config"]["currentPeriod"][field] = json!(replacement);
-        assert!(parse(&serde_json::to_vec(&value).unwrap(), Utc::now()).is_err());
+        assert!(parse(&serde_json::to_vec(&value).unwrap(), go_time::now()).is_err());
     }
     for body in [
         b"{}".as_slice(),
@@ -78,6 +79,6 @@ fn grok_rejects_monthly_and_malformed_fields() {
         b"not json",
         b"{\"config\":{}}",
     ] {
-        assert!(parse(body, Utc::now()).is_err());
+        assert!(parse(body, go_time::now()).is_err());
     }
 }

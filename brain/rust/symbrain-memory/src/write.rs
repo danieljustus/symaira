@@ -2,7 +2,8 @@
 
 use crate::model::{Memory, SetOptions, Store, StoreError};
 use crate::store::{redact_text, redact_value};
-use chrono::Utc;
+use symbrain_core::go_time;
+
 use rusqlite::params;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -52,7 +53,7 @@ impl Store {
         let mut metadata_value = Value::Object(metadata);
         redact_value(&mut metadata_value);
         let metadata = metadata_value.as_object().cloned().unwrap_or_default();
-        let now = Utc::now();
+        let now = go_time::now();
         let session_id = redact_text(&options.session_id);
         let entities = options
             .entities
@@ -72,7 +73,7 @@ impl Store {
         };
         let expires_at = options
             .working
-            .then(|| crate::gotime::format(now + chrono::Duration::hours(24)));
+            .then(|| crate::gotime::format(now + time::Duration::hours(24)));
         let actor = if options.actor.is_empty() {
             "mcp".to_owned()
         } else {

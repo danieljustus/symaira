@@ -28,7 +28,7 @@ fn zai_quota_request_and_zero() {
     assert_eq!(s.meters.len(), 3);
     assert_eq!(s.meters[0].used.as_deref(), Some("0"));
     assert_eq!(
-        s.meters[0].resets_at.unwrap().timestamp_millis(),
+        symbrain_core::go_time::unix_millis(s.meters[0].resets_at.unwrap()),
         1_770_648_402_389
     );
     let requests = tr.requests.lock().unwrap();
@@ -48,14 +48,25 @@ fn zai_quota_absence_and_malformed() {
         r#"{"success":false,"limits":[]}"#,
     ] {
         assert!(
-            crate::parser::parse_snapshot("zai", "api", body.as_bytes(), Utc::now()).is_err(),
+            crate::parser::parse_snapshot(
+                "zai",
+                "api",
+                body.as_bytes(),
+                symbrain_core::go_time::now()
+            )
+            .is_err(),
             "{body}"
         );
     }
     assert_eq!(
-        crate::parser::parse_snapshot("zai", "api", br#"{"limits":[]}"#, Utc::now())
-            .unwrap()
-            .meters,
+        crate::parser::parse_snapshot(
+            "zai",
+            "api",
+            br#"{"limits":[]}"#,
+            symbrain_core::go_time::now()
+        )
+        .unwrap()
+        .meters,
         [] as [crate::model::UsageMeter; 0]
     );
 }

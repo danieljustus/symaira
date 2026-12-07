@@ -128,7 +128,7 @@ fn usage_fetch_620_reports_and_all_identity_headers_match_go() {
         };
         let (mut report, transport) = execute(provider, response);
         if let Some(snapshot) = &mut report.providers[0].snapshot {
-            snapshot.fetched_at = chrono::DateTime::UNIX_EPOCH;
+            snapshot.fetched_at = time::OffsetDateTime::UNIX_EPOCH;
         }
         assert_eq!(
             serde_json::to_value(&report).expect("native report"),

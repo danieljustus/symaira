@@ -54,7 +54,7 @@ pub(crate) fn acquire_pull_lock(
     let record = format!(
         "{{\"pid\":{},\"created_at\":\"{}\"}}\n",
         std::process::id(),
-        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+        symbrain_core::go_time::rfc3339_auto(symbrain_core::go_time::now())
     );
     for attempt in 0..2 {
         let mut options = OpenOptions::new();

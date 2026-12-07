@@ -18,6 +18,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
+use symbrain_core::go_time;
 
 const ORACLE: &str = include_str!("../tests/fixtures/usage_requests.json");
 const CLAUDE_OAUTH_REPORT_ORACLE: &str =
@@ -829,9 +830,9 @@ fn normalize_rfc3339_fields(value: &mut Value) {
             for (key, value) in object {
                 if matches!(key.as_str(), "fetched_at" | "resets_at")
                     && let Some(text) = value.as_str()
-                    && let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(text)
+                    && let Ok(parsed) = go_time::parse_rfc3339(text)
                 {
-                    let formatted = parsed.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+                    let formatted = go_time::rfc3339_nanos(parsed);
                     let formatted = formatted.strip_suffix('Z').unwrap_or(&formatted);
                     let normalized = formatted.split_once('.').map_or_else(
                         || format!("{formatted}Z"),
@@ -1021,13 +1022,13 @@ fn authenticated_copilot_report_matches_go_success_and_failure_oracles() {
     let snapshot = usage.snapshot.as_mut().expect("Copilot snapshot");
     // Go's source oracle canonicalizes its clock; normalize the Rust clock to
     // the same value before comparing the complete parsed snapshot.
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         copilot["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(snapshot).expect("Rust snapshot"),
         copilot["snapshot"]
@@ -1098,13 +1099,13 @@ fn authenticated_claude_admin_report_matches_go_success_and_failure_oracles() {
     assert_eq!(usage.auth_status.source.as_deref(), Some("env"));
     assert_eq!(usage.error, None);
     let snapshot = usage.snapshot.as_mut().expect("Claude snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][0]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(snapshot).expect("Rust snapshot"),
         report_oracle["providers"][0]["snapshot"]
@@ -1386,13 +1387,13 @@ fn authenticated_codex_report_matches_go_success_and_failure_oracles() {
     assert_eq!(usage.auth_status.source.as_deref(), Some("env"));
     assert_eq!(usage.error, None);
     let snapshot = usage.snapshot.as_mut().expect("Codex snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][1]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(snapshot).expect("Rust snapshot"),
         report_oracle["providers"][1]["snapshot"]
@@ -1469,13 +1470,13 @@ fn authenticated_openrouter_report_matches_go_success_and_failure_oracles() {
     assert_eq!(usage.auth_status.source.as_deref(), Some("env"));
     assert_eq!(usage.error, None);
     let snapshot = usage.snapshot.as_mut().expect("OpenRouter snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][8]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(snapshot).expect("Rust snapshot"),
         report_oracle["providers"][8]["snapshot"]
@@ -1553,13 +1554,13 @@ fn authenticated_moonshot_report_matches_go_success_and_failure_oracles() {
     assert_eq!(usage.auth_status.source.as_deref(), Some("env"));
     assert_eq!(usage.error, None);
     let snapshot = usage.snapshot.as_mut().expect("Moonshot snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][5]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(snapshot).expect("Rust snapshot"),
         report_oracle["providers"][5]["snapshot"]
@@ -1639,13 +1640,13 @@ fn authenticated_cursor_report_matches_go_success_and_failure_oracles() {
     assert_eq!(usage.auth_status.source.as_deref(), Some("env"));
     assert_eq!(usage.error, None);
     let snapshot = usage.snapshot.as_mut().expect("Cursor snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][3]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(snapshot).expect("Rust snapshot"),
         report_oracle["providers"][3]["snapshot"]
@@ -1742,31 +1743,26 @@ fn authenticated_kimi_report_matches_go_success_and_failure_oracles() {
     ] {
         assert_eq!(
             meter.resets_at,
-            Some(
-                chrono::DateTime::parse_from_rfc3339(response_time)
-                    .expect("Go response reset timestamp")
-                    .fixed_offset()
-            ),
+            Some(go_time::parse_rfc3339(response_time).expect("Go response reset timestamp")),
             "{} reset timestamp follows the Go response",
             meter.label
         );
     }
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][4]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     for (meter, index) in snapshot.meters.iter_mut().zip(0..2) {
         meter.resets_at = Some(
-            chrono::DateTime::parse_from_rfc3339(
+            go_time::parse_rfc3339(
                 report_oracle["providers"][4]["snapshot"]["meters"][index]["resets_at"]
                     .as_str()
                     .expect("oracle reset timestamp"),
             )
-            .expect("oracle reset timestamp parses")
-            .fixed_offset(),
+            .expect("oracle reset timestamp parses"),
         );
     }
     let mut rust_snapshot = serde_json::to_value(snapshot).expect("Rust snapshot");
@@ -1850,13 +1846,13 @@ fn authenticated_nous_report_matches_go_success_and_failure_oracles() {
     assert_eq!(usage.auth_status.source.as_deref(), Some("env"));
     assert_eq!(usage.error, None);
     let snapshot = usage.snapshot.as_mut().expect("Nous snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][6]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(snapshot).expect("Rust snapshot"),
         report_oracle["providers"][6]["snapshot"]
@@ -2006,20 +2002,20 @@ fn authenticated_opencode_report_matches_go_success_oracle_and_workspace_walk() 
         .snapshot
         .as_mut()
         .expect("OpenCode snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         report_oracle["providers"][7]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle timestamp"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     for (meter, expected) in snapshot.meters.iter_mut().zip(
         report_oracle["providers"][7]["snapshot"]["meters"]
             .as_array()
             .unwrap(),
     ) {
         meter.resets_at = Some(
-            chrono::DateTime::parse_from_rfc3339(
+            go_time::parse_rfc3339(
                 expected["resets_at"]
                     .as_str()
                     .expect("oracle reset timestamp"),
@@ -2160,13 +2156,13 @@ fn authenticated_codex_file_report_matches_go_success_and_failure_oracles() {
     assert_eq!(codex.auth_status.source.as_deref(), Some("file"));
     assert_eq!(codex.error, None);
     let snapshot = codex.snapshot.as_mut().expect("Codex file snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         oracle["success"]["providers"][1]["snapshot"]["fetched_at"]
             .as_str()
             .expect("oracle fetched_at"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(&report).expect("Rust Codex file report"),
         oracle["success"]
@@ -2218,13 +2214,13 @@ fn authenticated_copilot_file_report_matches_go_success_and_failure_oracles() {
     assert_eq!(copilot.auth_status.source.as_deref(), Some("file"));
     assert_eq!(copilot.error, None);
     let snapshot = copilot.snapshot.as_mut().expect("Copilot file snapshot");
-    snapshot.fetched_at = chrono::DateTime::parse_from_rfc3339(
+    snapshot.fetched_at = go_time::parse_rfc3339(
         oracle["success"]["providers"][0]["snapshot"]["fetched_at"]
             .as_str()
             .expect("Go fetched_at"),
     )
     .expect("oracle timestamp parses")
-    .with_timezone(&chrono::Utc);
+    .to_offset(time::UtcOffset::UTC);
     assert_eq!(
         serde_json::to_value(&report).expect("Rust Copilot file report"),
         oracle["success"]

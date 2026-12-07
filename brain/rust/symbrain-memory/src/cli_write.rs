@@ -1,7 +1,8 @@
 //! Frozen CLI direct-write persistence, separate from the MCP migration surface.
 
 use crate::{Store, StoreError};
-use chrono::Utc;
+use symbrain_core::go_time;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 impl Store {
@@ -134,9 +135,9 @@ pub(crate) fn sign_bits(vector: &[f32]) -> Vec<u8> {
 }
 
 pub(crate) fn timestamp() -> String {
-    let now = Utc::now();
-    let base = now.format("%Y-%m-%d %H:%M:%S").to_string();
-    let nanos = now.timestamp_subsec_nanos();
+    let now = go_time::now();
+    let base = go_time::format_strftime(now, "%Y-%m-%d %H:%M:%S");
+    let nanos = now.nanosecond();
     if nanos == 0 {
         format!("{base} +0000 UTC")
     } else {

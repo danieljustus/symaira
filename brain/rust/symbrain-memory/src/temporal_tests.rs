@@ -1,13 +1,13 @@
 use super::*;
-use chrono::TimeZone;
+use symbrain_core::go_time;
 
-fn now() -> DateTime<Utc> {
+fn now() -> OffsetDateTime {
     // 2026-07-30 12:00 UTC, a Thursday (same reference as the Go tests).
-    Utc.with_ymd_and_hms(2026, 7, 30, 12, 0, 0).unwrap()
+    go_time::utc(2026, 7, 30, 12, 0, 0).unwrap()
 }
 
-fn day(w: Option<DateTime<Utc>>) -> String {
-    w.map_or_default(|t| t.format("%Y-%m-%d").to_string())
+fn day(w: Option<OffsetDateTime>) -> String {
+    w.map_or_default(|t| go_time::format_strftime(t, "%Y-%m-%d"))
 }
 
 type Case = (&'static str, &'static str, &'static str, &'static str);
@@ -108,13 +108,13 @@ fn extract_none_table() {
 
 #[test]
 fn week_boundaries_sunday_and_january() {
-    let sunday = Utc.with_ymd_and_hms(2026, 8, 2, 8, 0, 0).unwrap();
+    let sunday = go_time::utc(2026, 8, 2, 8, 0, 0).unwrap();
     let w = extract("this week", sunday).unwrap().window;
     assert_eq!(
         (day(w.from), day(w.to)),
         ("2026-07-27".into(), "2026-08-03".into())
     );
-    let jan = Utc.with_ymd_and_hms(2026, 1, 15, 8, 0, 0).unwrap();
+    let jan = go_time::utc(2026, 1, 15, 8, 0, 0).unwrap();
     let w = extract("last month", jan).unwrap().window;
     assert_eq!(
         (day(w.from), day(w.to)),
@@ -179,14 +179,14 @@ fn the_window_bounds_are_inclusive_start_exclusive_end() {
     let start = window.from.expect("start");
     let end = window.to.expect("end");
     assert!(window.contains(start));
-    assert!(window.contains(end - chrono::Duration::seconds(1)));
+    assert!(window.contains(end - time::Duration::seconds(1)));
     assert!(!window.contains(end), "the end is exclusive");
-    assert!(!window.contains(start - chrono::Duration::seconds(1)));
+    assert!(!window.contains(start - time::Duration::seconds(1)));
     let open = TimeWindow {
         from: window.from,
         to: None,
     };
-    assert!(open.contains(end + chrono::Duration::days(400)));
+    assert!(open.contains(end + time::Duration::days(400)));
     assert_eq!(
         window.created_bounds().0,
         Some(crate::gotime::format(start))

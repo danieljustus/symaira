@@ -4,11 +4,13 @@ use super::source::ContextSource;
 use super::*;
 use crate::consolidation::hash_embed;
 use crate::model::StoreError;
-use chrono::{Duration, TimeZone};
+use symbrain_core::go_time;
+use time::Duration;
+
 use std::cell::RefCell;
 
-pub(super) fn t0() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap()
+pub(super) fn t0() -> OffsetDateTime {
+    go_time::utc(2026, 6, 1, 12, 0, 0).unwrap()
 }
 
 pub(super) fn recalled(id: &str, content: &str, kind: &str, score: f32) -> Recalled {
