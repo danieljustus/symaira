@@ -16,6 +16,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
+
 use serde_json::Value;
 
 /// Load the frozen Go oracle fixture.
@@ -37,7 +40,7 @@ fn run_child_case(test_name: &str, envs: &[(String, String)]) -> String {
     for (key, value) in envs {
         cmd.env(key, value);
     }
-    let output = cmd.output().expect("child test process must start");
+    let output = spawn_retrying_busy::output(&mut cmd);
     assert!(
         output.status.success(),
         "child case {test_name} failed: {}\n{}",
@@ -294,9 +297,12 @@ fn a_legacy_symskills_binary_on_path_changes_nothing() {
     let bin = tmp.path().join("bin");
     fs::create_dir_all(&bin).unwrap();
     let fake = bin.join("symskills");
-    fs::write(&fake, "#!/bin/sh\necho legacy\n").unwrap();
     {
         use std::os::unix::fs::PermissionsExt;
+        // The child case execs this legacy binary; a fork in another test
+        // thread must not inherit the write descriptor (ETXTBSY on Linux).
+        let _exec = spawn_retrying_busy::write_lock();
+        fs::write(&fake, "#!/bin/sh\necho legacy\n").unwrap();
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     }
 

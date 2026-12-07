@@ -1,5 +1,7 @@
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -252,15 +254,21 @@ fn production_usage_discovery_is_lazy_and_per_call() {
     fs::create_dir_all(&bin).expect("create fake command directory");
     let marker = directory.path().join("ps-invocations");
     let ps = bin.join("ps");
-    fs::write(
-        &ps,
-        b"#!/bin/sh\nprintf x >> \"$SYMBRAIN_TEST_PS_MARKER\"\n",
-    )
-    .expect("write synthetic process probe");
-    fs::set_permissions(&ps, fs::Permissions::from_mode(0o700))
-        .expect("make synthetic process probe executable");
+    {
+        // The helper child execs this probe; a fork in another test thread must
+        // not inherit the write descriptor (ETXTBSY on Linux).
+        let _exec = spawn_retrying_busy::write_lock();
+        fs::write(
+            &ps,
+            b"#!/bin/sh\nprintf x >> \"$SYMBRAIN_TEST_PS_MARKER\"\n",
+        )
+        .expect("write synthetic process probe");
+        fs::set_permissions(&ps, fs::Permissions::from_mode(0o700))
+            .expect("make synthetic process probe executable");
+    }
 
-    let output = Command::new(std::env::current_exe().expect("test executable"))
+    let mut command = Command::new(std::env::current_exe().expect("test executable"));
+    command
         .arg("production_usage_discovery_helper")
         .arg("--nocapture")
         .env_clear()
@@ -270,9 +278,8 @@ fn production_usage_discovery_is_lazy_and_per_call() {
         .env("HOME", &home)
         .env("CODEX_HOME", home.join(".codex"))
         .env("ANTHROPIC_OAUTH_TOKEN", "synthetic-no-keychain-token")
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-        .output()
-        .expect("run isolated production gateway helper");
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+    let output = spawn_retrying_busy::output(&mut command);
     assert!(
         output.status.success(),
         "isolated helper failed: {}\n{}",

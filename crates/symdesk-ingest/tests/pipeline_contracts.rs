@@ -20,6 +20,9 @@ use symdesk_ingest::{Store, goos};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
+
 struct Temp(PathBuf);
 impl Drop for Temp {
     fn drop(&mut self) {
@@ -291,6 +294,9 @@ struct Env {
 }
 
 fn run_case(case: &Value, tesseract: &str, base: &Path) -> Result<(), String> {
+    // Writes the fake tesseract and then lets the pipeline exec it: a fork in
+    // another test thread must not inherit the write descriptor (ETXTBSY).
+    let _exec = spawn_retrying_busy::write_lock();
     let mut case = case.clone();
     for key in ["steps", "jobs"] {
         yaml_wording(&mut case[key]);

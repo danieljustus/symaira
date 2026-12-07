@@ -7,6 +7,8 @@
 
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -90,6 +92,9 @@ impl Setup {
             .replace("{log}", &self.log(worker).to_string_lossy())
             .replace("{tool}", worker.tool);
         let path = self.bin().join(worker.binary);
+        // The gateway execs this worker; a fork in another test thread must not
+        // inherit the write descriptor (ETXTBSY on Linux).
+        let _exec = spawn_retrying_busy::write_lock();
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -122,7 +127,8 @@ impl Setup {
     /// Runs the real gateway binary: initialize, tools/list, then EOF.
     fn run(&self, profile: &Path) -> Output {
         let root = self.root.path();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_symbrain"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_symbrain"));
+        command
             .env_clear()
             .envs(coverage::profile_environment())
             .args(["mcp", "--profile-file", &profile.to_string_lossy()])
@@ -136,9 +142,8 @@ impl Setup {
             .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        let mut child = spawn_retrying_busy::spawn(&mut command);
         let input = concat!(
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
             "\n",

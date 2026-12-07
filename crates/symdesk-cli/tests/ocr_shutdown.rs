@@ -22,6 +22,8 @@
 mod escape_group;
 #[path = "../../test-support/process_env.rs"]
 mod process_env;
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 #[path = "../../symdesk-ingest/tests/support/imap_server.rs"]
 mod imap_server;
@@ -88,8 +90,13 @@ impl Probe {
              sh -c 'sleep {SLEEP_SECONDS} & echo $! > \"{probe}/sleep.pid\"; wait' &\n\
              wait\n"
         );
-        fs::write(&path, script).expect("fake tesseract");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+        {
+            // `symdesk` execs this script; a fork in another test thread must
+            // not inherit the write descriptor (ETXTBSY on Linux).
+            let _exec = spawn_retrying_busy::write_lock();
+            fs::write(&path, script).expect("fake tesseract");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+        }
         bin
     }
 
@@ -127,32 +134,32 @@ impl Drop for GroupCleanup {
             // The group first (a fake child leads it), then the pid alone: a helper
             // that left the group (`escape_group`) is its own leader, or sits in the
             // group `setsid` created.
-            let _ = Command::new("kill")
+            let mut with_group = Command::new("kill");
+            with_group
                 .args(["-KILL", "--", &format!("-{group}")])
-                .stderr(Stdio::null())
-                .status();
-            let _ = Command::new("kill")
+                .stderr(Stdio::null());
+            let _ = spawn_retrying_busy::status(&mut with_group);
+            let mut alone = Command::new("kill");
+            alone
                 .args(["-KILL", "--", &group.to_string()])
-                .stderr(Stdio::null())
-                .status();
+                .stderr(Stdio::null());
+            let _ = spawn_retrying_busy::status(&mut alone);
         }
     }
 }
 
 /// Whether the process `pid` exists.
 fn alive(pid: u32) -> bool {
-    let output = Command::new("ps")
-        .args(["-p", &pid.to_string(), "-o", "pid="])
-        .output()
-        .expect("ps");
+    let mut command = Command::new("ps");
+    command.args(["-p", &pid.to_string(), "-o", "pid="]);
+    let output = spawn_retrying_busy::output(&mut command);
     !String::from_utf8_lossy(&output.stdout).trim().is_empty()
 }
 
 fn group_members(group: u32) -> Vec<String> {
-    let output = Command::new("ps")
-        .args(["-A", "-o", "pid=,pgid=,command="])
-        .output()
-        .expect("ps");
+    let mut command = Command::new("ps");
+    command.args(["-A", "-o", "pid=,pgid=,command="]);
+    let output = spawn_retrying_busy::output(&mut command);
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter(|line| {
@@ -192,10 +199,9 @@ fn assert_children_gone(wrapper: u32, sleep: u32) {
 }
 
 fn signal(child: &Child, name: &str) {
-    let status = Command::new("kill")
-        .args([&format!("-{name}"), &child.id().to_string()])
-        .status()
-        .expect("kill");
+    let mut command = Command::new("kill");
+    command.args([&format!("-{name}"), &child.id().to_string()]);
+    let status = spawn_retrying_busy::status(&mut command);
     assert!(status.success(), "could not send {name}");
 }
 
@@ -262,7 +268,7 @@ fn mcp_case(label: &str, name: &str) {
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child = command.spawn().expect("start symdesk mcp");
+    let mut child = spawn_retrying_busy::spawn(&mut command);
     let mut stdin = child.stdin.take().expect("stdin");
     let request = json!({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -335,7 +341,7 @@ fn migrate_case(label: &str, name: &str) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child = command.spawn().expect("start symdesk paperless migrate");
+    let mut child = spawn_retrying_busy::spawn(&mut command);
 
     let (wrapper, sleep) = probe.wait_started();
     let _cleanup = GroupCleanup(Some(wrapper));
@@ -372,9 +378,8 @@ fn cli_command(sandbox: &Sandbox, bin: &Path, args: &[&str]) -> Command {
 }
 
 fn spawn_cli(sandbox: &Sandbox, bin: &Path, args: &[&str]) -> Child {
-    cli_command(sandbox, bin, args)
-        .spawn()
-        .expect("start symdesk")
+    let mut command = cli_command(sandbox, bin, args);
+    spawn_retrying_busy::spawn(&mut command)
 }
 
 /// Runs the fake OCR child's wait, the signal and the three assertions.
@@ -543,7 +548,7 @@ fn mail_fetch_case(label: &str, name: &str) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child = command.spawn().expect("start symdesk mail fetch");
+    let mut child = spawn_retrying_busy::spawn(&mut command);
     signal_while_ocr_runs(&probe, &mut child, name);
     server.close();
 }
@@ -584,8 +589,11 @@ fn a_second_signal_ends_the_wait_at_once() {
          wait\n",
         escape.display()
     );
-    fs::write(&path, script).expect("fake tesseract");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+    {
+        let _exec = spawn_retrying_busy::write_lock();
+        fs::write(&path, script).expect("fake tesseract");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+    }
     let vault = sandbox.root.join("vault");
     let source = png(&sandbox.root.join("cwd"));
     let mut child = spawn_cli(
@@ -674,7 +682,7 @@ fn serve_case(label: &str, name: &str) {
     let vault = sandbox.root.join("vault");
     let port = free_port();
     let listen = format!("127.0.0.1:{port}");
-    let mut child = cli_command(
+    let mut serve = cli_command(
         &sandbox,
         &bin,
         &[
@@ -689,10 +697,9 @@ fn serve_case(label: &str, name: &str) {
             "--worker-engine",
             "tesseract",
         ],
-    )
-    .stderr(Stdio::piped())
-    .spawn()
-    .expect("start symdesk serve");
+    );
+    serve.stderr(Stdio::piped());
+    let mut child = spawn_retrying_busy::spawn(&mut serve);
     // Wait for serve's own LISTENING line rather than for any listener on the
     // port: `free_port` releases the port before serve binds it, so a probe
     // connection can reach another process that took it meanwhile, and a serve

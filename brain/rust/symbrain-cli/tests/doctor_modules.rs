@@ -1,5 +1,7 @@
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -42,9 +44,14 @@ impl DoctorFixture {
 
     fn install_binary(&self, binary: &str) -> std::path::PathBuf {
         let path = self.bin.join(binary);
-        fs::write(&path, b"#!/bin/sh\nexit 0\n").expect("write test module binary");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
-            .expect("make test module executable");
+        // `doctor` execs this binary; a fork in another test thread must not
+        // inherit the write descriptor (ETXTBSY on Linux).
+        {
+            let _exec = spawn_retrying_busy::write_lock();
+            fs::write(&path, b"#!/bin/sh\nexit 0\n").expect("write test module binary");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                .expect("make test module executable");
+        }
         path
     }
 
@@ -53,7 +60,8 @@ impl DoctorFixture {
     }
 
     fn doctor(&self) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_symbrain"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_symbrain"));
+        command
             .env_clear()
             .envs(coverage::profile_environment())
             .env("HOME", &self.home)
@@ -66,9 +74,8 @@ impl DoctorFixture {
             .env("LC_ALL", "C.UTF-8")
             .env("TZ", "UTC")
             .current_dir(self.root.path().join("project"))
-            .args(["doctor", "--json"])
-            .output()
-            .expect("run isolated native doctor")
+            .args(["doctor", "--json"]);
+        spawn_retrying_busy::output(&mut command)
     }
 
     fn report(&self) -> Value {
@@ -97,16 +104,19 @@ fn doctor_reports_installed_optional_modules_and_exact_sidecar_provenance() {
         ("scope", "symscope"),
     ] {
         let path = fixture.install_binary(binary);
-        fs::write(
-            &path,
-            format!(
-                "#!/bin/sh\nprintf '%s\\n' '{binary}' >> '{}'\nexit 0\n",
-                marker.display()
-            ),
-        )
-        .expect("write non-running module executable");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
-            .expect("make module executable");
+        {
+            let _exec = spawn_retrying_busy::write_lock();
+            fs::write(
+                &path,
+                format!(
+                    "#!/bin/sh\nprintf '%s\\n' '{binary}' >> '{}'\nexit 0\n",
+                    marker.display()
+                ),
+            )
+            .expect("write non-running module executable");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                .expect("make module executable");
+        }
         let sidecar = json!({
             "binary": binary,
             "source": "brain-source",

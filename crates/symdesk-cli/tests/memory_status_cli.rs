@@ -4,6 +4,8 @@
 #[path = "../../test-support/process_env.rs"]
 mod process_env;
 use process_env::IsolatedEnvironment;
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 use symdesk_service::memory_port::EMBEDDED_COMPILED;
 
 use std::{
@@ -65,7 +67,7 @@ impl Sandbox {
             Some(value) => command.env("SYMDESK_MEMORY", value),
             None => command.env_remove("SYMDESK_MEMORY"),
         };
-        command.args(args).output().expect("run symdesk")
+        spawn_retrying_busy::output(command.args(args))
     }
 
     fn json(&self, memory: Option<&str>) -> Value {
@@ -77,6 +79,10 @@ impl Sandbox {
 
     fn with_tool(&self) {
         use std::os::unix::fs::PermissionsExt;
+        // The symdesk child execs this tool; a fork in another test thread
+        // must not inherit the write descriptor, or Linux refuses that exec
+        // with ETXTBSY.
+        let _exec = spawn_retrying_busy::write_lock();
         let tool = self.root.join("bin/symmemory");
         fs::write(&tool, "#!/bin/sh\nexit 0\n").expect("tool");
         fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).expect("mode");

@@ -17,6 +17,8 @@ use std::{
 };
 
 use serde::Deserialize;
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 #[path = "support/provider.rs"]
 mod provider;
@@ -124,6 +126,9 @@ fn run_replay(case: &Case, fixture: &Fixture) -> Result<(), String> {
             .unwrap();
     }
     if case.provider == "hermes" {
+        // `symdesk` execs this script; a fork in another test thread must not
+        // inherit the write descriptor (ETXTBSY on Linux).
+        let _exec = spawn_retrying_busy::write_lock();
         fs::write(bin.join("hermes"), &fixture.hermes_script).unwrap();
         fs::set_permissions(bin.join("hermes"), fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -162,12 +167,9 @@ fn run_replay(case: &Case, fixture: &Fixture) -> Result<(), String> {
         "SYMDESK_OLLAMA_URL".to_owned(),
         "http://127.0.0.1:9".to_owned(),
     )]);
-    let setup = command(&closed)
-        .arg("--vault")
-        .arg(&vault)
-        .arg("index")
-        .output()
-        .unwrap();
+    let mut setup_command = command(&closed);
+    setup_command.arg("--vault").arg(&vault).arg("index");
+    let setup = spawn_retrying_busy::output(&mut setup_command);
     assert!(
         setup.status.success(),
         "{}: index: {}",
@@ -202,12 +204,9 @@ fn run_replay(case: &Case, fixture: &Fixture) -> Result<(), String> {
         _ => {}
     }
     env.extend(case.env.clone());
-    let output = command(&env)
-        .arg("--vault")
-        .arg(&vault)
-        .args(&case.args)
-        .output()
-        .unwrap();
+    let mut replay = command(&env);
+    replay.arg("--vault").arg(&vault).args(&case.args);
+    let output = spawn_retrying_busy::output(&mut replay);
     let root_text = root.to_string_lossy().into_owned();
     let url = provider.as_ref().map(|p| p.url.clone()).unwrap_or_default();
     let stdout = normalize(&String::from_utf8_lossy(&output.stdout), &root_text, &url);

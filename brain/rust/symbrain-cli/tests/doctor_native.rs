@@ -2,6 +2,10 @@
 
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
+
+use spawn_retrying_busy::LockedCommand;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -63,8 +67,7 @@ fn doctor_json_reports_static_config_and_registered_harness_natively() {
 
     let output = command(&root, &["doctor", "--json"])
         .env("SYMBRAIN_GO_BINARY", root.path().join("missing-go"))
-        .output()
-        .unwrap();
+        .locked_output();
 
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     assert!(output.stderr.is_empty(), "stderr: {:?}", output.stderr);
@@ -113,7 +116,7 @@ fn doctor_detects_hermes_yaml_config_and_never_prints_an_empty_path() {
     )
     .unwrap();
 
-    let json = command(&root, &["doctor", "--json"]).output().unwrap();
+    let json = command(&root, &["doctor", "--json"]).locked_output();
     let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     let hermes = report["harnesses"]
         .as_array()
@@ -137,7 +140,7 @@ fn doctor_detects_hermes_yaml_config_and_never_prints_an_empty_path() {
         .unwrap();
     assert_eq!(registered["status"], json!("pass"));
 
-    let human = command(&root, &["doctor"]).output().unwrap();
+    let human = command(&root, &["doctor"]).locked_output();
     let text = String::from_utf8(human.stdout).unwrap();
     assert!(
         text.contains("hermes         installed, profile \"personal\""),
@@ -159,7 +162,7 @@ fn doctor_flags_managed_core_version_mismatch_with_setup_fix_hint() {
     fs::write(&binary, "#!/bin/sh\nprintf '{\"version\":\"0.0.1\"}\\n'\n").unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let json = command(&root, &["doctor", "--json"]).output().unwrap();
+    let json = command(&root, &["doctor", "--json"]).locked_output();
     let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     let core = report["managed_cores"]
         .as_array()
@@ -170,7 +173,7 @@ fn doctor_flags_managed_core_version_mismatch_with_setup_fix_hint() {
     assert_eq!(core["version"], json!("0.0.1"));
     assert_eq!(core["mismatch"], json!(true));
 
-    let human = command(&root, &["doctor"]).output().unwrap();
+    let human = command(&root, &["doctor"]).locked_output();
     let text = String::from_utf8(human.stdout).unwrap();
     assert!(
         text.lines().any(|line| line.starts_with("    !  symvault")
@@ -180,7 +183,7 @@ fn doctor_flags_managed_core_version_mismatch_with_setup_fix_hint() {
 }
 
 fn symvault_core(root: &TempDir) -> serde_json::Value {
-    let json = command(root, &["doctor", "--json"]).output().unwrap();
+    let json = command(root, &["doctor", "--json"]).locked_output();
     let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     report["managed_cores"]
         .as_array()
@@ -203,11 +206,8 @@ fn doctor_flags_a_provenance_sidecar_that_no_longer_matches_the_binary() {
     let script = format!("#!/bin/sh\nprintf '{{\"version\":\"{pinned}\"}}\\n'\n");
     fs::write(&binary, &script).unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
-    let human_without_sidecar = command(&root, &["doctor"]).output().unwrap().stdout;
-    let json_without_sidecar = command(&root, &["doctor", "--json"])
-        .output()
-        .unwrap()
-        .stdout;
+    let human_without_sidecar = command(&root, &["doctor"]).locked_output().stdout;
+    let json_without_sidecar = command(&root, &["doctor", "--json"]).locked_output().stdout;
 
     let sidecar = managed.join("symvault.provenance.json");
     let write_sidecar = |sha: &str| {
@@ -227,14 +227,11 @@ fn doctor_flags_a_provenance_sidecar_that_no_longer_matches_the_binary() {
         script.as_bytes(),
     )));
     assert_eq!(
-        command(&root, &["doctor"]).output().unwrap().stdout,
+        command(&root, &["doctor"]).locked_output().stdout,
         human_without_sidecar
     );
     assert_eq!(
-        command(&root, &["doctor", "--json"])
-            .output()
-            .unwrap()
-            .stdout,
+        command(&root, &["doctor", "--json"]).locked_output().stdout,
         json_without_sidecar
     );
 
@@ -243,7 +240,7 @@ fn doctor_flags_a_provenance_sidecar_that_no_longer_matches_the_binary() {
     let core = symvault_core(&root);
     assert_eq!(core["mismatch"], json!(null));
     assert_eq!(core["provenance_stale"], json!(true));
-    let text = String::from_utf8(command(&root, &["doctor"]).output().unwrap().stdout).unwrap();
+    let text = String::from_utf8(command(&root, &["doctor"]).locked_output().stdout).unwrap();
     assert!(
         text.lines().any(|line| line.starts_with("    !  symvault")
             && line.contains("symvault.provenance.json does not describe the installed binary")),
@@ -256,8 +253,7 @@ fn doctor_json_true_uses_json_output() {
     let root = TempDir::new().unwrap();
     let output = command(&root, &["doctor", "--json=true"])
         .env("SYMBRAIN_GO_BINARY", root.path().join("missing-go"))
-        .output()
-        .unwrap();
+        .locked_output();
 
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     assert!(output.stderr.is_empty(), "stderr: {:?}", output.stderr);
@@ -280,10 +276,7 @@ fn doctor_vault_probe_does_not_expose_child_stderr() {
     fs::set_permissions(&vault, fs::Permissions::from_mode(0o755)).unwrap();
 
     for args in [&["doctor"][..], &["doctor", "--json"][..]] {
-        let output = command(&root, args)
-            .env("PATH", &vault_dir)
-            .output()
-            .unwrap();
+        let output = command(&root, args).env("PATH", &vault_dir).locked_output();
         assert!(output.status.success(), "stderr: {:?}", output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -319,8 +312,7 @@ fn doctor_vault_agent_without_profiles_stays_native_with_invalid_go_binary() {
     let root = TempDir::new().unwrap();
     let output = command(&root, &["doctor", "--vault-agent", "agent"])
         .env("SYMBRAIN_GO_BINARY", root.path().join("missing-go"))
-        .output()
-        .unwrap();
+        .locked_output();
 
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     assert_eq!(output.stdout.first(), Some(&b's'));
@@ -336,8 +328,7 @@ fn doctor_vault_agent_skips_broken_profile_without_go() {
     fs::write(profiles.join("broken.toml"), b"[profile\n").unwrap();
     let output = command(&root, &["doctor", "--vault-agent", "agent", "--json"])
         .env("SYMBRAIN_GO_BINARY", root.path().join("missing-go"))
-        .output()
-        .unwrap();
+        .locked_output();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["profiles"], json!(["broken"]));
@@ -357,8 +348,7 @@ fn doctor_vault_agent_with_disabled_vault_profile_stays_native() {
 
     let output = command(&root, &["doctor", "--vault-agent", "other", "--json"])
         .env("SYMBRAIN_GO_BINARY", root.path().join("missing-go"))
-        .output()
-        .unwrap();
+        .locked_output();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(report.get("handshakes").is_none());
@@ -377,8 +367,7 @@ fn doctor_vault_agent_with_missing_vault_binary_stays_native() {
 
     let output = command(&root, &["doctor", "--vault-agent", "other", "--json"])
         .env("SYMBRAIN_GO_BINARY", root.path().join("missing-go"))
-        .output()
-        .unwrap();
+        .locked_output();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["handshakes"][0]["profile"], json!("personal"));
@@ -399,8 +388,7 @@ fn doctor_vault_agent_skips_unlistable_profiles_without_go() {
     fs::write(&profiles, b"profiles are not a directory").unwrap();
     let output = command(&root, &["doctor", "--vault-agent", "agent", "--json"])
         .env("SYMBRAIN_GO_BINARY", root.path().join("missing-go"))
-        .output()
-        .unwrap();
+        .locked_output();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["profiles"], json!([]));

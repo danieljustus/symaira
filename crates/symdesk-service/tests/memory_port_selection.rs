@@ -14,6 +14,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
+
 use symdesk_core::compose::Resolver;
 use symdesk_service::memory_port::{
     EMBEDDED_COMPILED, Mode, PROCESS_UNAVAILABLE, Selected, parse_mode, select_at,
@@ -95,6 +98,7 @@ fn process_without_the_tool_is_unavailable_with_the_frozen_text() {
 #[test]
 fn process_with_the_tool_selects_the_process_port() {
     let root = scratch("process-present");
+    let _exec = spawn_retrying_busy::write_lock();
     with_tool(&root.join("bin"));
     let selected = select_at(Mode::Process, resolver(&root.join("bin")), None).expect("select");
     assert_eq!(backend(&selected), "process");
@@ -129,6 +133,7 @@ fn auto_with_the_feature_compiled_out_is_process() {
         return;
     }
     let root = scratch("auto-off");
+    let _exec = spawn_retrying_busy::write_lock();
     with_tool(&root.join("bin"));
     let present = select_at(Mode::Auto, resolver(&root.join("bin")), None).expect("select");
     assert_eq!(backend(&present), "process");
@@ -168,6 +173,7 @@ fn auto_with_the_feature_and_no_database_uses_process_and_creates_nothing() {
         return;
     }
     let root = scratch("auto-no-database");
+    let _exec = spawn_retrying_busy::write_lock();
     with_tool(&root.join("bin"));
     let database = root.join("data").join("memory.db");
     let selected = select_at(
@@ -213,6 +219,7 @@ fn auto_with_the_feature_uses_an_existing_database_even_when_the_tool_exists() {
         return;
     }
     let root = scratch("auto-on");
+    let _exec = spawn_retrying_busy::write_lock();
     with_tool(&root.join("bin"));
     let database = root.join("memory.db");
     drop(symdesk_service::memory_store::open(&database).expect("existing database"));
@@ -233,6 +240,7 @@ fn auto_falls_back_to_process_when_the_database_cannot_be_opened() {
     }
     let root = scratch("auto-fallback");
     let database = newer_database(&root);
+    let _exec = spawn_retrying_busy::write_lock();
     with_tool(&root.join("bin"));
     let selected = select_at(
         Mode::Auto,
@@ -400,6 +408,7 @@ fn auto_keeps_the_reason_when_the_database_cannot_be_inspected() {
         "{reason}"
     );
     // With a tool: the process backend.
+    let _exec = spawn_retrying_busy::write_lock();
     with_tool(&root.join("bin"));
     let selected = select_at(Mode::Auto, resolver(&root.join("bin")), Some(database))
         .expect("auto falls back");

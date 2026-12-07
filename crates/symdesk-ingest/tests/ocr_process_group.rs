@@ -18,6 +18,8 @@ use symdesk_ingest::ocr::{Context, KIND_PNG, Runner};
 
 #[path = "../../test-support/escape_group.rs"]
 mod escape_group;
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 fn scratch(label: &str) -> PathBuf {
     let nanos = SystemTime::now()
@@ -116,6 +118,7 @@ fn image(dir: &Path) -> PathBuf {
 /// child's group survives: the wrapper and its helper are gone.
 #[test]
 fn a_timed_out_ocr_takes_its_helpers_with_it() {
+    let _exec = spawn_retrying_busy::write_lock();
     let root = scratch("group");
     let tesseract = fake_tesseract(&root, &sleeper(&root));
     let runner = Runner::new(
@@ -160,6 +163,7 @@ fn a_timed_out_ocr_takes_its_helpers_with_it() {
 /// the test never skips.
 #[test]
 fn a_helper_that_leaves_the_group_does_not_hold_the_call() {
+    let _exec = spawn_retrying_busy::write_lock();
     let root = scratch("escape");
     let escaped = escape_group::install(&root, 60, "escaped.pid");
     let tesseract = fake_tesseract(&root, &format!("'{}'", escaped.display()));

@@ -194,6 +194,12 @@ fn hermes(context: &Context<'_>, prompt: &[u8]) -> Result<String, String> {
     }
     let answer = String::from_utf8_lossy(&stdout).trim().to_owned();
     if answer.is_empty() {
+        // An empty stdout is only the backend's answer when its pipe reached
+        // end of file; otherwise a descendant held it past the drain bound and
+        // the answer is unknown, not empty (CI run 46617624102).
+        if finished.drain_timed_out {
+            return Err("hermes backend output pipe did not close after the answer".to_owned());
+        }
         return Err("hermes backend returned an empty answer".to_owned());
     }
     Ok(answer)

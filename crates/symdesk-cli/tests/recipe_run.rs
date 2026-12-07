@@ -13,6 +13,8 @@ use std::{
 };
 
 use serde::Deserialize;
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 /// Two replays in one test binary can share a clock tick; the counter keeps
 /// their scratch roots (and Hermes transcripts) distinct.
@@ -233,8 +235,13 @@ fn replay(case: &Case, script: &str) -> Result<usize, String> {
         fs::create_dir_all(dir).unwrap();
     }
     let runner = root.join("bin/fake-runner");
-    fs::write(&runner, script).unwrap();
-    fs::set_permissions(&runner, fs::Permissions::from_mode(0o700)).unwrap();
+    {
+        // `symdesk` execs this script; a fork in another test thread must not
+        // inherit the write descriptor (ETXTBSY on Linux).
+        let _exec = spawn_retrying_busy::write_lock();
+        fs::write(&runner, script).unwrap();
+        fs::set_permissions(&runner, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     for (name, content) in &case.files {
         let dest = root.join(name);
         fs::create_dir_all(dest.parent().unwrap()).unwrap();
@@ -280,7 +287,7 @@ fn replay(case: &Case, script: &str) -> Result<usize, String> {
         for (key, value) in &step.env {
             command.env(key, expand(value).replace("$PATH", &path));
         }
-        let output = command.output().expect("run Rust symdesk process");
+        let output = spawn_retrying_busy::output(&mut command);
         discover(&vault, &mut normalizer.ids);
         let stdout_raw = String::from_utf8_lossy(&output.stdout).into_owned();
         if let Some(id) = stdout_run_id(&stdout_raw) {

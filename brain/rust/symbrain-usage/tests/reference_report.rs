@@ -1,6 +1,8 @@
 //! Issue #930: isolated subprocess fixtures, never the operator's vault or network.
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, process::Command, sync::Arc};
 use symbrain_usage::{FixtureTransport, Response, Service, all_providers};
 
@@ -33,8 +35,15 @@ fn reference_report() {
                     }
                 );
                 let binary = dir.path().join("symvault");
-                fs::write(&binary, script).expect("fake vault");
-                fs::set_permissions(binary, fs::Permissions::from_mode(0o700)).expect("executable");
+                {
+                    // The child process execs this fake vault; a fork in
+                    // another test thread must not inherit the write
+                    // descriptor (ETXTBSY on Linux).
+                    let _exec = spawn_retrying_busy::write_lock();
+                    fs::write(&binary, script).expect("fake vault");
+                    fs::set_permissions(binary, fs::Permissions::from_mode(0o700))
+                        .expect("executable");
+                }
             }
             let mut child = Command::new(std::env::current_exe().expect("test executable"));
             child
@@ -47,7 +56,7 @@ fn reference_report() {
             for name in CREDENTIALS {
                 child.env(name, format!("{scheme}fixture/openrouter"));
             }
-            let result = child.output().expect("fixture child");
+            let result = spawn_retrying_busy::output(&mut child);
             assert!(
                 result.status.success(),
                 "{scheme} {mode}: {}{}",

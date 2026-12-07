@@ -297,6 +297,35 @@ fn spec<'a>(
 }
 
 fn replay(case: &Case, failures: &mut Vec<String>) {
+    let mut attempt = Vec::new();
+    replay_once(case, &mut attempt);
+    if provider_transport_failed(case, &attempt) {
+        // A recorded provider answer replaced by a connection failure: this
+        // case reaches the real Anthropic endpoint, and a loaded runner can
+        // drop that connection before the request is answered (CI run
+        // 44420359048). One retry in a fresh root, with the same recorded
+        // expectation; a failure that persists through both attempts still
+        // fails the replay.
+        attempt.clear();
+        replay_once(case, &mut attempt);
+    }
+    failures.extend(attempt);
+}
+
+/// Whether the only difference is a transport error in place of a recorded
+/// provider answer, i.e. the request never reached the endpoint.
+fn provider_transport_failed(case: &Case, failures: &[String]) -> bool {
+    !failures.is_empty()
+        && failures
+            .iter()
+            .all(|failure| failure.contains("transport_error"))
+        && !case
+            .steps
+            .iter()
+            .any(|step| step.stdout.contains("transport_error"))
+}
+
+fn replay_once(case: &Case, failures: &mut Vec<String>) {
     let root = isolated_root::create("symdesk-mcp-calls");
     mcp_run::make_dirs(&root);
     let root = root.canonicalize().unwrap();

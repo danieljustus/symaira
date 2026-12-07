@@ -12,6 +12,8 @@ use std::{
 };
 
 use serde::Deserialize;
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 /// Two replays in one test binary can share a clock tick; the counter keeps
 /// their scratch roots (and Hermes transcripts) distinct.
@@ -67,6 +69,9 @@ fn replay(case: &Case, script: &str) -> Result<(), String> {
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(&bin).unwrap();
     if !case.no_binary {
+        // `symdesk` execs this script; a fork in another test thread must not
+        // inherit the write descriptor (ETXTBSY on Linux).
+        let _exec = spawn_retrying_busy::write_lock();
         fs::write(bin.join("hermes"), script).unwrap();
         fs::set_permissions(bin.join("hermes"), fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -89,7 +94,7 @@ fn replay(case: &Case, script: &str) -> Result<(), String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn().expect("spawn Rust symdesk");
+    let mut child = spawn_retrying_busy::spawn(&mut command);
     child
         .stdin
         .take()

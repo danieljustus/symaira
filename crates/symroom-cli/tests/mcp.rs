@@ -22,6 +22,9 @@ use std::{
 use serde_json::{Value, json};
 use sha2::Digest;
 
+#[path = "../../../brain/rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
+
 /// `<repo>/testdata/port/room`.
 fn testdata_room_dir(root: &Path) -> PathBuf {
     root.join("testdata").join("port").join("room")
@@ -273,16 +276,17 @@ fn mcp_subcommand_serves_framed_tool_inventory() {
     let home = std::env::temp_dir().join(format!("symroom-mcp-serve-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    let created = Command::new(env!("CARGO_BIN_EXE_symroom"))
+    let mut create = Command::new(env!("CARGO_BIN_EXE_symroom"));
+    create
         .env("SYMDESK_PRE_RUST_BACKUP", "off")
         .args(["identity", "create", "owner"])
         .env("HOME", &home)
         .env("XDG_DATA_HOME", &home)
-        .env("XDG_CONFIG_HOME", &home)
-        .output()
-        .unwrap();
+        .env("XDG_CONFIG_HOME", &home);
+    let created = spawn_retrying_busy::output(&mut create);
     assert!(created.status.success(), "identity create: {created:?}");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_symroom"))
+    let mut serve = Command::new(env!("CARGO_BIN_EXE_symroom"));
+    serve
         .env("SYMDESK_PRE_RUST_BACKUP", "off")
         .args(["mcp", "--identity", "owner"])
         .env("HOME", &home)
@@ -290,9 +294,8 @@ fn mcp_subcommand_serves_framed_tool_inventory() {
         .env("XDG_CONFIG_HOME", &home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::piped());
+    let mut child = spawn_retrying_busy::spawn(&mut serve);
     {
         let mut stdin = child.stdin.take().unwrap();
         write!(stdin, "Content-Length: {}\r\n\r\n", request.len()).unwrap();
@@ -342,17 +345,18 @@ fn real_mcp_server_gives_the_symdesk_child_a_null_stdin() {
         &path_dir,
         scenario["symdesk_script"].as_str().expect("script"),
     );
-    let created = Command::new(env!("CARGO_BIN_EXE_symroom"))
+    let mut create = Command::new(env!("CARGO_BIN_EXE_symroom"));
+    create
         .env("SYMDESK_PRE_RUST_BACKUP", "off")
         .args(["identity", "create", "owner"])
         .env("HOME", &home)
         .env("XDG_DATA_HOME", &home)
-        .env("XDG_CONFIG_HOME", &home)
-        .output()
-        .expect("identity create");
+        .env("XDG_CONFIG_HOME", &home);
+    let created = spawn_retrying_busy::output(&mut create);
     assert!(created.status.success(), "identity create: {created:?}");
     let artifact_root = root.join("testdata/port/room");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_symroom"))
+    let mut serve = Command::new(env!("CARGO_BIN_EXE_symroom"));
+    serve
         .env("SYMDESK_PRE_RUST_BACKUP", "off")
         .arg("mcp")
         .arg("--room")
@@ -366,9 +370,8 @@ fn real_mcp_server_gives_the_symdesk_child_a_null_stdin() {
         .env("PATH", &path_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn symroom mcp");
+        .stderr(Stdio::piped());
+    let mut child = spawn_retrying_busy::spawn(&mut serve);
     let request = serde_json::to_vec(&json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -905,6 +908,9 @@ impl ScenarioContext<'_> {
 /// Installs the `symdesk` script the Go oracle ran as an executable in `dir`.
 fn install_fake_symdesk(dir: &Path, script: &str) {
     let path = dir.join("symdesk");
+    // The server execs this script; a fork in another test thread must not
+    // inherit the write descriptor (ETXTBSY on Linux).
+    let _exec = spawn_retrying_busy::write_lock();
     std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("fake symdesk");
     #[cfg(unix)]
     {
@@ -991,6 +997,9 @@ fn replay_scenarios(fixture_name: &str, fixture_steps: usize) -> usize {
             if let Some(input) = step["input"].as_str() {
                 let input = substitute_text(input, &replacements);
                 let mut output = Vec::new();
+                // The server forks the fake `symdesk`; hold the write-then-exec
+                // lock so no other test thread is writing an executable now.
+                let _exec = spawn_retrying_busy::write_lock();
                 let result = mcp::serve_io_with_search_path(
                     BufReader::new(Cursor::new(expand_hex(&input))),
                     &mut output,
@@ -1018,6 +1027,7 @@ fn replay_scenarios(fixture_name: &str, fixture_steps: usize) -> usize {
                 let mut input = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
                 input.extend_from_slice(&body);
                 let mut output = Vec::new();
+                let _exec = spawn_retrying_busy::write_lock();
                 mcp::serve_io_with_search_path(
                     BufReader::new(Cursor::new(input)),
                     &mut output,
