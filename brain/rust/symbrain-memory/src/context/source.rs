@@ -105,6 +105,7 @@ fn recalled(row: &rusqlite::Row<'_>, score: f32) -> rusqlite::Result<Recalled> {
         tier: row.get(4)?,
         created_at: gotime::parse(&created).unwrap_or_default(),
         score,
+        conflict: None,
     })
 }
 
@@ -186,9 +187,8 @@ impl ContextSource for StoreSource<'_> {
         source: &str,
         limit: usize,
     ) -> Result<Vec<Recalled>, StoreError> {
-        Ok(self
-            .store
-            .search_ranked(vector, source, "", limit)?
+        let hits = self.store.search_ranked(vector, source, "", limit)?;
+        let mut items: Vec<Recalled> = hits
             .into_iter()
             .map(|hit| Recalled {
                 id: hit.memory.id,
@@ -201,7 +201,20 @@ impl ContextSource for StoreSource<'_> {
                     .created_at
                     .map_or_default(|t| t.with_timezone(&Utc)),
                 score: hit.score,
+                conflict: None,
             })
-            .collect())
+            .collect();
+        // A reader must see that a retrieved fact has an unresolved
+        // counterpart (#1437), not just the audit log.
+        let ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
+        if let Ok(markers) = {
+            let conn = self.store.lock()?;
+            crate::conflicts::pending_markers(&conn, &ids)
+        } {
+            for item in &mut items {
+                item.conflict = markers.get(&item.id).cloned();
+            }
+        }
+        Ok(items)
     }
 }

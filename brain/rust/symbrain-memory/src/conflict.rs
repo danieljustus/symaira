@@ -184,6 +184,7 @@ pub(crate) fn check(
             prefilter,
             filters: &crate::SearchFilters::default(),
             observe,
+            window: None,
         },
     )
     .map_err(|error| format!("conflict: candidate recall: {error}"))?;

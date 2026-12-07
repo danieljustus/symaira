@@ -277,6 +277,32 @@ impl Store {
         )
     }
 
+    /// [`Self::search_ranked`] restricted to a `created_at` window (#1429).
+    ///
+    /// # Errors
+    /// Returns a `StoreError` when the vector does not fit the embedding
+    /// dimension or SQLite access fails.
+    pub fn search_ranked_windowed(
+        &self,
+        query_vector: &[f32],
+        query_source: &str,
+        scope: &str,
+        limit: usize,
+        prefilter: bool,
+        window: crate::temporal::TimeWindow,
+    ) -> Result<Vec<crate::search_rows::SearchHit>, StoreError> {
+        let conn = self.lock()?;
+        crate::retrieval::search_windowed(
+            &conn,
+            query_vector,
+            query_source,
+            scope,
+            limit,
+            prefilter,
+            Some(window),
+        )
+    }
+
     /// The service search (`SearchMemoriesFilteredWithTrust`): optional
     /// Hamming prefilter and the entity, trust and policy filters.
     ///
@@ -297,6 +323,7 @@ impl Store {
                 prefilter: request.prefilter,
                 filters: request.filters,
                 observe: request.observe,
+                window: None,
             },
         )
     }

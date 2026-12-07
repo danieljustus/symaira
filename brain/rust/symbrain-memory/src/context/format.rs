@@ -72,21 +72,34 @@ pub(crate) fn first_line(content: &str) -> String {
 
 pub(crate) fn single_result(item: &Recalled, level: Level) -> String {
     match level {
-        Level::Full => format!("- {}", item.content),
+        Level::Full => format!("- {}{}", item.content, conflict_note(item)),
         Level::Summary => format!(
-            "- {} [ref: {}]",
+            "- {} [ref: {}]{}",
             summarize_content(&item.content, 80),
-            item.id
+            item.id,
+            conflict_note(item)
         ),
-        Level::Reference => format!("- [{}] {}", item.id, first_line(&item.content)),
+        Level::Reference => format!(
+            "- [{}] {}{}",
+            item.id,
+            first_line(&item.content),
+            conflict_note(item)
+        ),
     }
+}
+
+/// Reader-side marker of a pending write conflict (#1437); empty otherwise.
+pub(crate) fn conflict_note(item: &Recalled) -> String {
+    item.conflict.as_ref().map_or_else(String::new, |conflict| {
+        format!(" [conflict {} with {}]", conflict.status, conflict.with)
+    })
 }
 
 /// Legacy single block at full level (at most ten items).
 pub(crate) fn retrieval_block(items: &[Recalled]) -> String {
     let mut out = String::from("Relevant stored memories:\n");
     for item in items.iter().take(10) {
-        out.push_str(&format!("- {}\n", item.content));
+        out.push_str(&format!("- {}{}\n", item.content, conflict_note(item)));
     }
     out
 }

@@ -15,6 +15,8 @@ pub(super) struct Config {
     pub ollama_url: String,
     pub ollama_model: String,
     pub prefilter: bool,
+    /// `search.temporal_extraction_enabled` (#1429).
+    pub temporal_extraction: bool,
     pub conflict_enabled: bool,
     pub conflict_contradiction: f64,
     pub conflict_near_dup: f64,
@@ -38,6 +40,7 @@ impl Default for Config {
             ollama_url: "http://localhost:11434/api/embeddings".to_owned(),
             ollama_model: "nomic-embed-text".to_owned(),
             prefilter: false,
+            temporal_extraction: false,
             conflict_enabled: true,
             conflict_contradiction: 0.80,
             conflict_near_dup: 0.95,
@@ -92,6 +95,9 @@ fn apply(config: &mut Config, path: &str, value: &str) {
         "ollama.model" => value.clone_into(&mut config.ollama_model),
         "hybrid_search.prefilter_enabled" => {
             config.prefilter = memory_config::parse_bool(value).unwrap_or(false);
+        }
+        "search.temporal_extraction_enabled" => {
+            config.temporal_extraction = memory_config::parse_bool(value).unwrap_or(false);
         }
         "jwt.secret" => value.clone_into(&mut config.jwt_secret),
         "jwt.secret_path" => value.clone_into(&mut config.jwt_secret_path),

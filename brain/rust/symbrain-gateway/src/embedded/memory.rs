@@ -275,6 +275,20 @@ pub(crate) fn dispatch(store: &Store, name: &str, value: &Value) -> Result<Strin
     }
 }
 
+/// The read-path marker of a pending write conflict (#1437).
+fn conflict_json(marker: &symbrain_memory::MemoryConflictMarker) -> Value {
+    json!({
+        "status": marker.status,
+        "with": marker.with,
+        "similarity": marker.similarity,
+    })
+}
+
+/// The `created_at` window a temporal query constrains (#1429).
+fn search_window(query: &str) -> Option<symbrain_memory::temporal::TimeWindow> {
+    symbrain_memory::temporal::window_for_query(query, chrono::Utc::now())
+}
+
 fn memory_get(store: &Store, value: &Value) -> Result<String, GatewayError> {
     let id = string_arg(value, "id")?;
     let client_id = optional_str(value, "client_id")?;
@@ -282,21 +296,27 @@ fn memory_get(store: &Store, value: &Value) -> Result<String, GatewayError> {
     let Some(memory) = store.get_for_client(&id, &client_id)? else {
         return Ok(format!("memory not found: {id}"));
     };
-    if !with_evidence {
+    let conflict = store.pending_conflict(&id)?;
+    if !with_evidence && conflict.is_none() {
         return pretty(&memory);
     }
-    let evidence = store.get_memory_evidence(&id)?;
     let mut obj = match serde_json::to_value(&memory)
         .map_err(|err| GatewayError::Serialization(err.to_string()))?
     {
         Value::Object(map) => map,
         _ => serde_json::Map::new(),
     };
-    obj.insert(
-        "evidence".into(),
-        serde_json::to_value(evidence)
-            .map_err(|err| GatewayError::Serialization(err.to_string()))?,
-    );
+    if let Some(conflict) = &conflict {
+        obj.insert("conflict".into(), conflict_json(conflict));
+    }
+    if with_evidence {
+        let evidence = store.get_memory_evidence(&id)?;
+        obj.insert(
+            "evidence".into(),
+            serde_json::to_value(evidence)
+                .map_err(|err| GatewayError::Serialization(err.to_string()))?,
+        );
+    }
     pretty(&SortedValue(&Value::Object(obj)))
 }
 
@@ -428,6 +448,27 @@ fn parse_opt_bound(
 
 fn memory_search(store: &Store, value: &Value) -> Result<String, GatewayError> {
     let query = string_arg(value, "query")?;
+    let embedding = query_embedder().generate(&query);
+    memory_search_with(
+        store,
+        value,
+        &query,
+        Some((&embedding.vector, &embedding.source)),
+    )
+}
+
+/// The `memory_search` handler with the query embedding injected.
+///
+/// Production generates the embedding from the configured backend; the
+/// recall-quality test passes the deterministic hash embedding so the case
+/// bank needs no model and no network.
+#[allow(clippy::too_many_lines)] // One handler: argument scrub, filters, window, render.
+fn memory_search_with(
+    store: &Store,
+    value: &Value,
+    query: &str,
+    embedding: Option<(&[f32], &str)>,
+) -> Result<String, GatewayError> {
     let scope = optional_str(value, "scope")?;
     let profile = optional_str(value, "profile")?;
     let entity_name = optional_str(value, "entity")?;
@@ -477,20 +518,28 @@ fn memory_search(store: &Store, value: &Value) -> Result<String, GatewayError> {
         policy: policy.clone(),
     };
 
-    let embedding = query_embedder().generate(&query);
     let actor = if policy.client_id.is_empty() {
         "mcp"
     } else {
         policy.client_id.as_str()
     };
     let log_params = serde_json::to_string(value).ok();
+    // An expression such as "last week" restricts the search to its window
+    // when `search.temporal_extraction_enabled` is on (#1429). An explicit
+    // `from`/`to` bound keeps priority over the extracted window.
+    let window = if from.is_none() && to.is_none() {
+        search_window(query)
+    } else {
+        None
+    };
     let result = store.search_hybrid(&HybridSearchRequest {
-        query: &query,
-        embedding: Some((&embedding.vector, &embedding.source)),
+        query,
+        embedding,
         scopes: &scopes,
         filters: &filters,
         from,
         to,
+        window,
         min_score,
         prefilter: false,
         with_evidence,
@@ -512,11 +561,25 @@ fn memory_search(store: &Store, value: &Value) -> Result<String, GatewayError> {
         .hits
         .into_iter()
         .map(|hit| {
-            if with_evidence {
-                json!({"memory": hit.memory, "score": hit.score, "evidence": hit.evidence})
+            let symbrain_memory::HybridSearchHit {
+                memory,
+                score,
+                evidence,
+                conflict,
+            } = hit;
+            let mut item = if with_evidence {
+                json!({"memory": memory, "score": score, "evidence": evidence})
             } else {
-                json!({"memory": hit.memory, "score": hit.score})
+                json!({"memory": memory, "score": score})
+            };
+            // Unresolved write conflicts travel with the hit so an agent can
+            // see both sides instead of confidently answering one (#1437).
+            if let Some(conflict) = &conflict
+                && let Some(object) = item.as_object_mut()
+            {
+                object.insert("conflict".into(), conflict_json(conflict));
             }
+            item
         })
         .collect();
     render_array_bounded(&items, max_payload_bytes)
@@ -720,6 +783,8 @@ mod tests {
 
     use super::*;
 
+    use super::recall_bank;
+
     fn test_gateway(db: &std::path::Path) -> crate::Gateway {
         let profile = symbrain_policy::profile::parse::parse(
             "personal",
@@ -734,6 +799,115 @@ mod tests {
         )
         .expect("gateway")
         .with_identity_injection(false)
+    }
+
+    /// An endpoint that refuses immediately, so the generator always falls back
+    /// to the deterministic hash vector (no model, no network).
+    const RECALL_UNREACHABLE: &str = "http://127.0.0.1:1/api/embeddings";
+
+    fn seed_bank(store: &Store) {
+        for (_, content) in recall_bank::HAYSTACK {
+            store
+                .set_with_options(
+                    content,
+                    "global",
+                    "reference",
+                    serde_json::Map::new(),
+                    &symbrain_memory::SetOptions {
+                        actor: "recall-bank".into(),
+                        ..symbrain_memory::SetOptions::default()
+                    },
+                )
+                .expect("seed memory");
+        }
+    }
+
+    #[test]
+    fn memory_search_reaches_every_bank_case() {
+        // The handler is a thin wrapper around [`memory_search_with`]; the
+        // injected hash embedding is what makes the bank deterministic.
+        let store = Store::open_in_memory().expect("store");
+        seed_bank(&store);
+        let generator = EmbeddingGenerator::new(RECALL_UNREACHABLE, "recall-bank");
+        for case in recall_bank::CASES {
+            let embedding = generator.generate(case.query);
+            let out = memory_search_with(
+                &store,
+                &json!({"query": case.query, "limit": 10}),
+                case.query,
+                Some((&embedding.vector, &embedding.source)),
+            )
+            .expect("search");
+            let parsed: Vec<Value> = serde_json::from_str(&out).expect("json array");
+            let top: Vec<&str> = parsed
+                .iter()
+                .filter_map(|hit| hit["memory"]["content"].as_str())
+                .filter_map(recall_bank::id_of)
+                .take(case.top_k)
+                .collect();
+            assert!(
+                top.contains(&case.expected),
+                "{}: expected {} in top {} of {:?}",
+                case.name,
+                case.expected,
+                case.top_k,
+                top
+            );
+        }
+    }
+
+    #[test]
+    fn memory_search_flags_both_sides_of_a_pending_conflict() {
+        let store = Store::open_in_memory().expect("store");
+        let first = store
+            .set_with_options(
+                "Quarzblau rollout opens on Monday in the north hall",
+                "global",
+                "reference",
+                serde_json::Map::new(),
+                &symbrain_memory::SetOptions::default(),
+            )
+            .expect("first");
+        let second = store
+            .set_with_options(
+                "Quarzblau rollout opens on Tuesday in the south hall",
+                "global",
+                "reference",
+                serde_json::Map::new(),
+                &symbrain_memory::SetOptions::default(),
+            )
+            .expect("second");
+        store
+            .record_pending_conflict("global", &first.id, &second.id, 0.85)
+            .expect("record conflict");
+        let generator = EmbeddingGenerator::new(RECALL_UNREACHABLE, "recall-bank");
+        let query = "quarzblau rollout hall";
+        let embedding = generator.generate(query);
+        let out = memory_search_with(
+            &store,
+            &json!({"query": query, "limit": 5}),
+            query,
+            Some((&embedding.vector, &embedding.source)),
+        )
+        .expect("search");
+        let parsed: Vec<Value> = serde_json::from_str(&out).expect("json array");
+        let marker = |hit: &Value, other: &str| {
+            assert_eq!(hit["conflict"]["status"], "pending", "{hit}");
+            assert_eq!(hit["conflict"]["with"], other, "{hit}");
+        };
+        let by_id = |id: &str| {
+            parsed
+                .iter()
+                .find(|hit| hit["memory"]["id"] == id)
+                .unwrap_or_else(|| panic!("missing {id} in {out}"))
+        };
+        marker(by_id(&first.id), &second.id);
+        marker(by_id(&second.id), &first.id);
+
+        // `memory_get` marks the memory too.
+        let got = dispatch(&store, "memory_get", &json!({"id": first.id})).expect("get");
+        assert!(got.contains("\"conflict\""), "{got}");
+        assert!(got.contains(&second.id), "{got}");
     }
 
     #[test]
@@ -949,3 +1123,11 @@ mod tests {
         let _ = old_mem;
     }
 }
+
+/// The shared deterministic recall bank (#1439). `#[path]` here resolves
+/// against this file's directory, so the gateway test runs the same fixture as
+/// the memory crate and the CLI without copying it.
+#[cfg(test)]
+#[allow(dead_code)] // Each entry point uses a different subset of the helpers.
+#[path = "../../../symbrain-memory/tests/recall_bank/mod.rs"]
+mod recall_bank;

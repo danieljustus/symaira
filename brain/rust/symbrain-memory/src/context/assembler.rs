@@ -34,6 +34,8 @@ pub struct Assembler<'a> {
     pub(super) profile: Option<ProfileLayerConfig>,
     pub(super) session: Option<SessionContextConfig>,
     pub(super) recall_receipts: bool,
+    /// `search.temporal_extraction_enabled`; `None` reads the memory config.
+    pub(super) temporal: Option<bool>,
     pub(super) snapshots: Mutex<HashMap<String, Vec<ContentHashSnapshot>>>,
     pub(super) cached_profile: Mutex<Option<Profile>>,
 }
@@ -76,6 +78,7 @@ impl<'a> Assembler<'a> {
             profile: None,
             session: None,
             recall_receipts: false,
+            temporal: None,
             snapshots: Mutex::new(HashMap::new()),
             cached_profile: Mutex::new(None),
         }
@@ -130,6 +133,15 @@ impl<'a> Assembler<'a> {
         self
     }
 
+    /// Overrides `search.temporal_extraction_enabled` for this assembler.
+    ///
+    /// Without an override the process-wide memory config decides (#1429).
+    #[must_use]
+    pub const fn with_temporal_extraction(mut self, enabled: bool) -> Self {
+        self.temporal = Some(enabled);
+        self
+    }
+
     /// Mints recall receipts on retrieval pieces (#487).
     #[must_use]
     pub const fn with_recall_receipts(mut self, enabled: bool) -> Self {
@@ -143,6 +155,15 @@ impl<'a> Assembler<'a> {
         self.snapshots
             .lock()
             .map_or_default(|map| map.get(session_id).cloned().unwrap_or_default())
+    }
+
+    /// The `created_at` window `query` constrains, when extraction is on.
+    pub(super) fn query_window(&self, query: &str) -> Option<crate::temporal::TimeWindow> {
+        match self.temporal {
+            Some(false) => None,
+            Some(true) => crate::temporal::extract(query, (self.now)()).map(|found| found.window),
+            None => crate::temporal::window_for_query(query, (self.now)()),
+        }
     }
 
     pub(super) fn estimate(&self, text: &str) -> i64 {

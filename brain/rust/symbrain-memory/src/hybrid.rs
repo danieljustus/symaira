@@ -63,6 +63,8 @@ pub struct HybridSearchRequest<'a> {
     pub from: Option<DateTime<Utc>>,
     /// Upper validity bound (`valid_from <= to` when set).
     pub to: Option<DateTime<Utc>>,
+    /// `created_at` window of a temporal query (#1429); `None` means all.
+    pub window: Option<crate::temporal::TimeWindow>,
     /// Minimum normalized score threshold in `[0.0, 1.0]`.
     pub min_score: f64,
     /// Whether `hybrid_search.prefilter_enabled` applies to the vector arm.
@@ -88,6 +90,8 @@ pub struct HybridSearchHit {
     pub score: f32,
     /// Grounded evidence spans when `with_evidence` is requested.
     pub evidence: Vec<EvidenceSpan>,
+    /// Pending write-path conflict this memory is part of (#1437).
+    pub conflict: Option<crate::conflicts::ConflictMarker>,
 }
 
 /// Complete output of [`Store::search_hybrid`], distinguishing empty DBs from `min_score` cutoffs.
@@ -261,6 +265,7 @@ fn admits_record(
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
     as_of: Option<DateTime<Utc>>,
+    window: Option<crate::temporal::TimeWindow>,
 ) -> bool {
     if !metadata_admits(
         &record.memory.metadata,
@@ -268,6 +273,11 @@ fn admits_record(
         &record.superseded_by,
         filters,
     ) {
+        return false;
+    }
+    if let Some(window) = window
+        && !window.contains(record.memory.created_at)
+    {
         return false;
     }
     if let Some(from) = from
@@ -664,6 +674,7 @@ impl Store {
             hits.push(SearchHit {
                 memory: row,
                 score: normalized_lexical_score(candidate, total_tokens, rank, now),
+                conflict: None,
             });
             if hits.len() >= limit {
                 break;
@@ -701,6 +712,7 @@ impl Store {
             filters: &filters,
             from: None,
             to: None,
+            window: None,
             min_score: 0.0,
             prefilter: false,
             with_evidence: false,
@@ -766,6 +778,7 @@ impl Store {
                         prefilter: request.prefilter,
                         filters: request.filters,
                         observe: None,
+                        window: request.window,
                     },
                 )?;
                 for (idx, hit) in hits.into_iter().enumerate() {
@@ -807,7 +820,14 @@ impl Store {
             let Some(record) = records.remove(&id) else {
                 continue;
             };
-            if !admits_record(&record, request.filters, request.from, request.to, None) {
+            if !admits_record(
+                &record,
+                request.filters,
+                request.from,
+                request.to,
+                None,
+                request.window,
+            ) {
                 continue;
             }
             let prec = scope_precedence
@@ -862,6 +882,8 @@ impl Store {
             .then(|| (request.offset + page.len()).to_string());
 
         let mut hits = Vec::with_capacity(page.len());
+        let page_ids: Vec<String> = page.iter().map(|(memory, _)| memory.id.clone()).collect();
+        let markers = crate::conflicts::pending_markers(&conn, &page_ids)?;
         drop(conn);
         for (memory, score) in page {
             let evidence = if request.with_evidence {
@@ -869,10 +891,12 @@ impl Store {
             } else {
                 Vec::new()
             };
+            let conflict = markers.get(&memory.id).cloned();
             hits.push(HybridSearchHit {
                 memory,
                 score,
                 evidence,
+                conflict,
             });
         }
         if !request.log_actor.is_empty() || !request.log_session.is_empty() {
@@ -919,7 +943,7 @@ impl Store {
         let mut matched = Vec::new();
         for row in rows {
             let record = row?;
-            if admits_record(&record, &request.filters, None, None, request.as_of) {
+            if admits_record(&record, &request.filters, None, None, request.as_of, None) {
                 matched.push(record.memory);
             }
         }
@@ -964,7 +988,7 @@ impl Store {
         let mut matched = Vec::new();
         for row in rows {
             let record = row?;
-            if admits_record(&record, &request.filters, None, None, request.as_of) {
+            if admits_record(&record, &request.filters, None, None, request.as_of, None) {
                 matched.push(record.memory);
             }
         }
@@ -1151,6 +1175,7 @@ mod tests {
                 filters: &exclude_filters,
                 from: Some(parse_bound_timestamp("2026-02-01", false).unwrap()),
                 to: Some(parse_bound_timestamp("2026-02-01", true).unwrap()),
+                window: None,
                 min_score: 0.0,
                 prefilter: false,
                 with_evidence: false,
@@ -1173,6 +1198,7 @@ mod tests {
                 filters: &include_filters,
                 from: None,
                 to: None,
+                window: None,
                 min_score: 0.0,
                 prefilter: false,
                 with_evidence: false,
@@ -1193,6 +1219,7 @@ mod tests {
                 filters: &exclude_filters,
                 from: Some(parse_bound_timestamp("2026-07-01", false).unwrap()),
                 to: None,
+                window: None,
                 min_score: 0.0,
                 prefilter: false,
                 with_evidence: false,

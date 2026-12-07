@@ -71,6 +71,11 @@ impl Assembler<'_> {
         let (vector, space) = embed(query);
         let limit = usize::try_from((token_budget / 50).clamp(1, 20)).unwrap_or(1);
         let mut results = source.vector_search(&vector, &space, limit).ok()?;
+        // A temporal query constrains retrieval to its `created_at` window and
+        // keeps the retrieval ordering inside it (#1429).
+        if let Some(window) = self.query_window(query) {
+            results.retain(|item| window.contains(item.created_at));
+        }
         // Defense in depth: prompt context never carries a raw credential (#515).
         for item in &mut results {
             item.content = redact(&item.content);

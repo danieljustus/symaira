@@ -270,4 +270,6 @@ pub struct Recalled {
     pub created_at: DateTime<Utc>,
     /// Retrieval score (aging already applied).
     pub score: f32,
+    /// Pending write-path conflict this memory is part of (#1437).
+    pub conflict: Option<crate::conflicts::ConflictMarker>,
 }

@@ -282,6 +282,8 @@ pub struct SearchHit {
     pub memory: SearchRow,
     /// Composite similarity score.
     pub score: f32,
+    /// Pending write-path conflict this memory is part of (#1437).
+    pub conflict: Option<crate::conflicts::ConflictMarker>,
 }
 
 impl SearchHit {
@@ -291,11 +293,25 @@ impl SearchHit {
     }
 
     /// Renders the result the way the shipped `SearchResult` marshals it.
+    ///
+    /// A memory that is part of a pending write conflict carries one extra
+    /// `conflict` member (#1437); without one the bytes are the shipped ones.
     #[must_use]
     pub fn to_go_json(&self) -> String {
         let mut members = Members::default();
         members.raw("memory", &self.memory.to_go_json());
         members.raw("similarity_score", &gojson::number_f32(self.score));
+        if let Some(conflict) = &self.conflict {
+            members.raw(
+                "conflict",
+                &format!(
+                    "{{\"status\":{},\"with\":{},\"similarity\":{}}}",
+                    gojson::quote(&conflict.status),
+                    gojson::quote(&conflict.with),
+                    gojson::number_f32(conflict.similarity),
+                ),
+            );
+        }
         members.finish()
     }
 }

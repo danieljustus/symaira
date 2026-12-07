@@ -20,6 +20,7 @@ pub(super) fn recalled(id: &str, content: &str, kind: &str, score: f32) -> Recal
         tier: "long_term".into(),
         created_at: t0() - Duration::days(3),
         score,
+        conflict: None,
     }
 }
 

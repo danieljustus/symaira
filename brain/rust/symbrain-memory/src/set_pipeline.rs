@@ -391,6 +391,9 @@ impl Pipeline<'_> {
         }
         let mut superseded_by = String::new();
         let mut contradictions = Vec::new();
+        // Ambiguous pairs become durable rows below, once the new memory row
+        // exists to reference (#1437). The audit entry stays as before.
+        let mut pending: Vec<(String, f32)> = Vec::new();
         for resolution in &resolutions {
             match resolution.verdict {
                 Verdict::Contradiction => {
@@ -400,6 +403,7 @@ impl Pipeline<'_> {
                     contradictions.push(resolution);
                 }
                 Verdict::Ambiguous => {
+                    pending.push((resolution.candidate.id.clone(), resolution.similarity));
                     audit(
                         self.conn,
                         audit_enabled,
@@ -419,6 +423,21 @@ impl Pipeline<'_> {
             ..*row
         };
         insert(self.conn, &row, audit_enabled)?;
+        for (other_id, similarity) in &pending {
+            if let Err(error) = crate::conflicts::record_pending(
+                self.conn,
+                row.scope,
+                row.id,
+                other_id,
+                *similarity,
+                Utc::now(),
+            ) {
+                log.warn(
+                    "failed to record pending conflict",
+                    &[("other", other_id), ("error", &error.to_string())],
+                );
+            }
+        }
         for resolution in contradictions {
             if resolution.winner_id == row.id {
                 // The new fact wins: close the loser's validity window at the

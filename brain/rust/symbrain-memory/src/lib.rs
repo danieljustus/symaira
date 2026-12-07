@@ -11,6 +11,7 @@ mod cli_entity;
 mod cli_write;
 mod conflict;
 mod conflict_llm;
+mod conflicts;
 pub mod consolidation;
 mod consolidation_apply;
 pub mod consolidation_journal;
@@ -101,6 +102,9 @@ pub use activity_store::{
 pub use aging::{AgingConfig, AgingReport, decay_factor};
 pub use conflict::ConflictConfig;
 pub use conflict_llm::LlmSettings;
+pub use conflicts::{
+    ConflictMarker as MemoryConflictMarker, PendingConflict, Resolution as ConflictResolution,
+};
 pub use embedding::{EmbeddingGenerator, GeneratedEmbedding, HASH_FALLBACK_SOURCE};
 pub use entity_api::{EnsuredEntity, RelateEndpoint, RelateError};
 pub use goduration::parse_max_age_duration;

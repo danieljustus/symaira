@@ -128,3 +128,67 @@ fn matched_text_and_precedence() {
     let got = extract("today and 5 days ago", now()).unwrap();
     assert_eq!(got.matched_text, "today");
 }
+
+fn entries(value: Option<&str>) -> Vec<Entry> {
+    value.map_or_else(Vec::new, |text| {
+        vec![Entry {
+            path: EXTRACTION_SETTING,
+            setting: Setting::Scalar(text.to_owned()),
+            raw: None,
+        }]
+    })
+}
+
+#[test]
+fn the_window_only_applies_when_the_setting_is_on() {
+    let query = "what did we decide last week";
+    assert_eq!(
+        window_for_query_in(&entries(None), query, now()),
+        None,
+        "the default is off"
+    );
+    let off = window_for_query_in(&entries(Some("false")), query, now());
+    assert_eq!(off, None, "an explicit false stays off");
+
+    let on = window_for_query_in(&entries(Some("true")), query, now()).expect("window");
+    assert_eq!(
+        on,
+        extract(query, now()).expect("extracted").window,
+        "the configured window is the parsed one"
+    );
+    // A later entry (project TOML / environment) overrides an earlier one.
+    let mut overridden = entries(Some("true"));
+    overridden.push(Entry {
+        path: EXTRACTION_SETTING,
+        setting: Setting::Scalar("false".to_owned()),
+        raw: None,
+    });
+    assert_eq!(window_for_query_in(&overridden, query, now()), None);
+}
+
+#[test]
+fn queries_without_an_expression_stay_unconstrained() {
+    let on = entries(Some("true"));
+    assert_eq!(window_for_query_in(&on, "release checklist", now()), None);
+    assert_eq!(window_for_query_in(&on, "", now()), None);
+}
+
+#[test]
+fn the_window_bounds_are_inclusive_start_exclusive_end() {
+    let window = extract("yesterday", now()).expect("window").window;
+    let start = window.from.expect("start");
+    let end = window.to.expect("end");
+    assert!(window.contains(start));
+    assert!(window.contains(end - chrono::Duration::seconds(1)));
+    assert!(!window.contains(end), "the end is exclusive");
+    assert!(!window.contains(start - chrono::Duration::seconds(1)));
+    let open = TimeWindow {
+        from: window.from,
+        to: None,
+    };
+    assert!(open.contains(end + chrono::Duration::days(400)));
+    assert_eq!(
+        window.created_bounds().0,
+        Some(crate::gotime::format(start))
+    );
+}

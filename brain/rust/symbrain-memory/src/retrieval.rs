@@ -209,7 +209,7 @@ pub(crate) fn search(
     scope: &str,
     limit: usize,
 ) -> Result<Vec<SearchHit>, StoreError> {
-    search_prefiltered(conn, query_vector, query_source, scope, limit, false)
+    search_windowed(conn, query_vector, query_source, scope, limit, false, None)
 }
 
 /// `search` with the `hybrid_search.prefilter_enabled` Hamming prefilter.
@@ -221,6 +221,30 @@ pub(crate) fn search_prefiltered(
     limit: usize,
     prefilter: bool,
 ) -> Result<Vec<SearchHit>, StoreError> {
+    search_windowed(
+        conn,
+        query_vector,
+        query_source,
+        scope,
+        limit,
+        prefilter,
+        None,
+    )
+}
+
+/// `search` restricted to a `created_at` window (#1429).
+///
+/// The window filters candidates before scoring, so the ranking inside it is
+/// still the shipped relevance ordering.
+pub(crate) fn search_windowed(
+    conn: &Connection,
+    query_vector: &[f32],
+    query_source: &str,
+    scope: &str,
+    limit: usize,
+    prefilter: bool,
+    window: Option<crate::temporal::TimeWindow>,
+) -> Result<Vec<SearchHit>, StoreError> {
     search_with(
         conn,
         &Query {
@@ -231,6 +255,7 @@ pub(crate) fn search_prefiltered(
             prefilter,
             filters: &SearchFilters::default(),
             observe: None,
+            window,
         },
     )
 }
@@ -262,6 +287,8 @@ pub(crate) struct Query<'a> {
     pub prefilter: bool,
     pub filters: &'a SearchFilters,
     pub observe: Observe<'a>,
+    /// `created_at` window of a temporal query (#1429); `None` means all.
+    pub window: Option<crate::temporal::TimeWindow>,
 }
 
 /// The shipped `prefilterCandidates`: with the prefilter on, keep the
@@ -337,6 +364,11 @@ pub(crate) fn search_with(
         .into_iter()
         .filter(|candidate| Some(candidate.embedding_dim) == i64::try_from(query.vector.len()).ok())
         .filter(|candidate| query.filters.admits(candidate))
+        .filter(|candidate| {
+            query
+                .window
+                .is_none_or(|window| window.contains(candidate.created_at))
+        })
         .collect();
     if candidates.is_empty() {
         record(&[]);
@@ -478,7 +510,11 @@ fn hydrate(
         for id in chunk {
             if let Some(position) = hydrated.iter().position(|(candidate, _)| candidate == id) {
                 let (_, memory) = hydrated.remove(position);
-                hits.push(SearchHit { memory, score: 0.0 });
+                hits.push(SearchHit {
+                    memory,
+                    score: 0.0,
+                    conflict: None,
+                });
             }
         }
     }

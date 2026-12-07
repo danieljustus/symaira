@@ -10,6 +10,11 @@ use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 use regex::Regex;
 use std::sync::OnceLock;
 
+use symbrain_core::memory_config::{self, Entry, Setting};
+
+/// Config path that switches the extraction on (`[search]` table).
+pub const EXTRACTION_SETTING: &str = "search.temporal_extraction_enabled";
+
 /// Optional lower/upper bound of a time window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TimeWindow {
@@ -17,6 +22,24 @@ pub struct TimeWindow {
     pub from: Option<DateTime<Utc>>,
     /// Exclusive end.
     pub to: Option<DateTime<Utc>>,
+}
+
+impl TimeWindow {
+    /// Whether `at` falls inside the window: `from` inclusive, `to` exclusive.
+    #[must_use]
+    pub fn contains(&self, at: DateTime<Utc>) -> bool {
+        self.from.is_none_or(|from| at >= from) && self.to.is_none_or(|to| at < to)
+    }
+
+    /// The window rendered as the two `created_at` bounds the store compares
+    /// against: `(from, to)` in the shipped timestamp format.
+    #[must_use]
+    pub fn created_bounds(&self) -> (Option<String>, Option<String>) {
+        (
+            self.from.map(crate::gotime::format),
+            self.to.map(crate::gotime::format),
+        )
+    }
 }
 
 /// An extracted constraint.
@@ -204,6 +227,51 @@ pub fn extract(s: &str, now: DateTime<Utc>) -> Option<Extracted> {
         }
     }
     None
+}
+
+/// Whether these applied settings switch the extraction on.
+///
+/// The last entry for [`EXTRACTION_SETTING`] wins, matching the merge order of
+/// global TOML, project TOML and environment. The default is off.
+#[must_use]
+pub fn extraction_enabled_in(entries: &[Entry]) -> bool {
+    entries
+        .iter()
+        .rev()
+        .find(|entry| entry.path == EXTRACTION_SETTING)
+        .and_then(|entry| match &entry.setting {
+            Setting::Scalar(text) => memory_config::parse_bool(text),
+            Setting::List(_) => None,
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the process-wide memory config switches the extraction on.
+#[must_use]
+pub fn extraction_enabled() -> bool {
+    extraction_enabled_in(memory_config::snapshot().unwrap_or_default())
+}
+
+/// The window `query` constrains, when `entries` switch the extraction on.
+///
+/// `None` means "no constraint": the setting is off, or the query carries no
+/// recognised expression.
+#[must_use]
+pub fn window_for_query_in(
+    entries: &[Entry],
+    query: &str,
+    now: DateTime<Utc>,
+) -> Option<TimeWindow> {
+    if !extraction_enabled_in(entries) {
+        return None;
+    }
+    extract(query, now).map(|extracted| extracted.window)
+}
+
+/// [`window_for_query_in`] against the process-wide memory config.
+#[must_use]
+pub fn window_for_query(query: &str, now: DateTime<Utc>) -> Option<TimeWindow> {
+    window_for_query_in(memory_config::snapshot().unwrap_or_default(), query, now)
 }
 
 #[cfg(test)]
