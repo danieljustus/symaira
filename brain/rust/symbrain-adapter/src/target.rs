@@ -101,11 +101,13 @@ impl Target {
             return Ok(PathBuf::from(xdg));
         }
         let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        let home = std::env::var_os(home_var).filter(|v| !v.is_empty()).ok_or_else(|| {
-            AdapterError::Harness(HarnessError::Unsupported(
-                "unable to resolve home directory".to_owned(),
-            ))
-        })?;
+        let home = std::env::var_os(home_var)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| {
+                AdapterError::Harness(HarnessError::Unsupported(
+                    "unable to resolve home directory".to_owned(),
+                ))
+            })?;
         Ok(PathBuf::from(home).join(".config"))
     }
 

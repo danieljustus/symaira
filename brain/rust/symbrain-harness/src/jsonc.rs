@@ -180,11 +180,7 @@ fn apply_remove(buf: &mut Vec<u8>, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn remove_member_by_key(
-    buf: &mut Vec<u8>,
-    obj: &ObjectSpan,
-    name: &str,
-) -> Result<bool, String> {
+fn remove_member_by_key(buf: &mut Vec<u8>, obj: &ObjectSpan, name: &str) -> Result<bool, String> {
     let matches: Vec<(usize, &MemberSpan)> = obj
         .members
         .iter()
