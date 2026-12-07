@@ -552,7 +552,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "getrandom",
         "source": "registry",
-        "version": "0.4.3",
+        "version": "0.4.4",
         "workspace_member": false
       },
       {
@@ -1063,7 +1063,7 @@
         "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
         "name": "r-efi",
         "source": "registry",
-        "version": "6.0.0",
+        "version": "7.2.0",
         "workspace_member": false
       },
       {
@@ -1238,7 +1238,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "serde_json",
         "source": "registry",
-        "version": "1.0.151",
+        "version": "1.0.157",
         "workspace_member": false
       },
       {

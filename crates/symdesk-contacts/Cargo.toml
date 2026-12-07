@@ -17,7 +17,7 @@ time.workspace = true
 argon2.workspace = true
 aes-gcm.workspace = true
 regex.workspace = true
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 
 [dev-dependencies]
 serde_json.workspace = true

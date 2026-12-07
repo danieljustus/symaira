@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 base64.workspace = true
 cap-std.workspace = true
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 thiserror.workspace = true
 noyalib = { workspace = true, features = ["lossless-u64"] }
 serde.workspace = true

@@ -41,9 +41,6 @@ updates:
     schedule:
       interval: "daily"
     ignore:
-      # The pinned CoreKit requires serde_json =1.0.151, so any newer version
-      # fails to resolve. Remove after danieljustus/symaira-corekit#475.
-      - dependency-name: "serde_json"
       # Same rusqlite/libsqlite3-sys hold as in the root entry above.
       - dependency-name: "rusqlite"
       - dependency-name: "libsqlite3-sys"
