@@ -9,6 +9,10 @@ struct OnboardingView: View {
     /// user learns why they are back here instead of in their vault (#444).
     var missingVaultPath: String?
 
+    /// The configured vault that macOS currently refuses to open (#1409).
+    /// Defaulted so previews and tests can build the view without one.
+    var blockedVault: VaultConfig.BlockedVault? = nil
+
     @State private var step: Step = .chooseLocation
     @State private var selectedSource: VaultSource?
     @State private var chosenURL: URL?
@@ -30,6 +34,15 @@ struct OnboardingView: View {
     private var missingVaultNotice: some View {
         if let path = missingVaultPath {
             MissingVaultNotice(path: path)
+        }
+    }
+
+    /// Explains a refusal instead of a missing folder: macOS is blocking the
+    /// vault's volume, the folder is still there (#1409).
+    @ViewBuilder
+    private var blockedVaultNotice: some View {
+        if let blockedVault {
+            BlockedVaultNotice(blockedVault: blockedVault)
         }
     }
 
@@ -119,6 +132,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 40)
 
             missingVaultNotice
+            blockedVaultNotice
 
             if isLoading {
                 SymairaLoadingState(progressMessage)
@@ -447,8 +461,61 @@ private struct MissingVaultNotice: View {
     }
 }
 
+/// macOS refused the vault's volume. Distinct from a deleted folder: nothing
+/// is gone, the folder just cannot be read, and saying so once is what stops
+/// the launch-time retry (#1409).
+private struct BlockedVaultNotice: View {
+    let blockedVault: VaultConfig.BlockedVault
+
+    private static let privacySettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+
+    private var title: String {
+        if let volume = blockedVault.volume {
+            return "macOS is blocking the volume “\(volume)”"
+        }
+        return "macOS is blocking your vault folder"
+    }
+
+    private var message: String {
+        let blocked = blockedVault.volume.map { "the external volume “\($0)”" }
+            ?? "the folder “\(blockedVault.path)”"
+        return "Symaira was not allowed to read \(blocked). Your documents are still there; "
+            + "nothing was deleted or moved. Allow access for Symaira under System Settings › "
+            + "Privacy & Security › Files and Folders, then try again. Until then Symaira does "
+            + "not ask macOS again, so nothing on the volume is held up."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SymairaSpacing.small) {
+            SymairaNotice(title: title, message: message, tone: .warning)
+
+            HStack(spacing: SymairaSpacing.small) {
+                Button("Open System Settings") {
+                    if let url = Self.privacySettingsURL {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .symairaButtonStyle(.secondary)
+
+                Button("Try Again") {
+                    VaultConfig.clearVolumeDenial(volume: blockedVault.volume)
+                    NotificationCenter.default.post(name: .vaultAccessRetry, object: nil)
+                }
+                .symairaButtonStyle(.secondary)
+                .help("Ask macOS once more for access to this volume")
+            }
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: 720)
+    }
+}
+
 extension Notification.Name {
     static let onboardingComplete = Notification.Name("symdesk.onboardingComplete")
+    /// Posted when the user asks macOS again for a vault volume macOS had
+    /// denied (#1409).
+    static let vaultAccessRetry = Notification.Name("symdesk.vaultAccessRetry")
     static let openDiscover = Notification.Name("symdesk.openDiscover")
     /// Opens the Dashboard. Distinct from `openDiscover`, which opens the
     /// capabilities screen — the View menu item conflated the two (issue #443).

@@ -25,6 +25,17 @@ public struct VaultConfig {
     /// and the resolved path is returned.  If bookmark resolution fails the
     /// stored string path is returned as a fallback.
     public static func vaultPath() -> String? {
+        let storedPath = UserDefaults.standard.string(forKey: Key.vaultPath)
+        // A volume macOS already denied is never touched again (#1409):
+        // resolving the bookmark would stat `/Volumes/...` on every launch,
+        // and while that request is pending every I/O on the device blocks.
+        // The stored string path is enough to report the blocked state.
+        if let storedPath, !storedPath.isEmpty,
+           let volume = RemovableVolumeAccess.volumeName(forPath: storedPath),
+           RemovableVolumeDenials().volumes().contains(volume) {
+            return storedPath
+        }
+
         // Try bookmark resolution first (works under sandbox)
         if let bookmarkData = UserDefaults.standard.data(forKey: Key.vaultBookmark) {
             var isStale = false
@@ -45,8 +56,54 @@ public struct VaultConfig {
             }
         }
 
-        let path = UserDefaults.standard.string(forKey: Key.vaultPath)
-        return path?.isEmpty == true ? nil : path
+        return storedPath?.isEmpty == true ? nil : storedPath
+    }
+
+    /// The state of a configured local vault folder, classified so a volume
+    /// macOS denied is reported as such instead of as a deleted folder, and is
+    /// not probed again once the denial is known (#1409).
+    public static func vaultAccessState(
+        for path: String,
+        defaults: any PreferenceKeyValueStoring = UserDefaults.standard
+    ) -> VaultAccessState {
+        let denials = RemovableVolumeDenials(defaults: defaults)
+        let access = RemovableVolumeAccess(allowedRoots: [path], deniedVolumes: denials.volumes())
+        let state = VaultFolderProbe.state(for: path, access: access)
+        if case .denied(let volume) = state, let volume {
+            denials.record(volume)
+        }
+        return state
+    }
+
+    /// A configured local vault that macOS currently refuses to open.
+    public struct BlockedVault: Equatable, Sendable {
+        public let path: String
+        /// The denied volume name, or `nil` for a folder-level refusal.
+        public let volume: String?
+
+        public init(path: String, volume: String?) {
+            self.path = path
+            self.volume = volume
+        }
+    }
+
+    /// The configured local vault when macOS denies access to it.
+    ///
+    /// Nil for a remote or unconfigured vault. A missing folder is *not* a
+    /// blocked vault: it is reported through ``missingLocalVaultPath``.
+    public static var blockedLocalVault: BlockedVault? {
+        guard !ServerConnectionConfig.hasConnection else { return nil }
+        guard let path = vaultPath() else { return nil }
+        guard case .denied(let volume) = vaultAccessState(for: path) else { return nil }
+        return BlockedVault(path: path, volume: volume)
+    }
+
+    /// Forgets a recorded volume denial so the next probe asks macOS again.
+    /// Called when the user picks a folder on that volume in a panel, which is
+    /// when macOS hands out fresh access.
+    public static func clearVolumeDenial(volume: String?) {
+        guard let volume else { return }
+        RemovableVolumeDenials().clear(volume)
     }
 
     /// Whether the user is currently in demo mode.
@@ -80,13 +137,24 @@ public struct VaultConfig {
     public static var missingLocalVaultPath: String? {
         guard !ServerConnectionConfig.hasConnection else { return nil }
         guard let path = vaultPath() else { return nil }
-        return isVaultDirectoryMissing(path) ? path : nil
+        // A denied volume is reported by ``blockedLocalVault``; claiming the
+        // folder is gone would invite the user to "restore" a vault that is
+        // still there (#1409).
+        switch vaultAccessState(for: path) {
+        case .available, .denied:
+            return nil
+        case .missing:
+            return path
+        }
     }
 
     /// Save a chosen vault folder URL. Stores both a security-scoped bookmark
     /// (for sandbox persistence) and the plain string path.
     public static func setVault(url: URL) {
         ServerConnectionConfig.reset()
+        // The panel just granted access to this folder, so a denial recorded
+        // for its volume no longer applies (#1409).
+        clearVolumeDenial(volume: RemovableVolumeAccess.volumeName(forPath: url.path))
         let accessGranted = url.startAccessingSecurityScopedResource()
         defer {
             if accessGranted { url.stopAccessingSecurityScopedResource() }
@@ -130,6 +198,9 @@ public struct VaultConfig {
             // vault clears any server connection. A server entry never resets
             // the server config here — the server connection owns that mode.
             ServerConnectionConfig.reset()
+            // Picking a vault is user consent: a denial recorded for its
+            // volume is re-asked once instead of being applied forever.
+            clearVolumeDenial(volume: entry.path.flatMap(RemovableVolumeAccess.volumeName(forPath:)))
             applyLocalKeys(entry, defaults: UserDefaults.standard)
         }
         let registry = VaultRegistry()
@@ -211,8 +282,13 @@ public struct VaultConfig {
     /// Call once per launch after the vault is known. If the setting is
     /// enabled but the entry was removed manually from Finder since then,
     /// this respects that removal instead of re-adding it.
+    ///
+    /// Skipped unless the vault folder is actually readable: a launch-time
+    /// sidebar scan for a vault macOS refuses to open only produces another
+    /// removable-volume request (issue #1409).
     public static func reconcileFinderFavoritesOnLaunch() {
-        guard finderFavoritesEnabled, vaultPath() != nil else { return }
+        guard finderFavoritesEnabled, let path = vaultPath() else { return }
+        guard case .available = vaultAccessState(for: path) else { return }
         if !isVaultInFinderFavorites() {
             UserDefaults.standard.set(false, forKey: Key.finderFavoritesEnabled)
         }

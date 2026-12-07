@@ -25,9 +25,12 @@ struct SymDeskApp: App {
 
     /// Set when a vault is configured but its folder is gone, so onboarding can
     /// name the path instead of opening it as an empty vault (issue #444).
-    @State private var missingVaultPath = VaultConfig.missingLocalVaultPath
-    @State private var vaultConfigured = VaultConfig.hasConfiguredVault
-        && VaultConfig.missingLocalVaultPath == nil
+    @State private var missingVaultPath: String?
+    /// Set when macOS refuses access to the configured vault, so the app shows
+    /// the blocked state instead of retrying the volume on every launch
+    /// (issue #1409).
+    @State private var blockedVault: VaultConfig.BlockedVault?
+    @State private var vaultConfigured: Bool
     @State private var showDemoBanner = VaultConfig.isDemoMode
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @FocusedValue(\.deskDestination) private var destination
@@ -66,6 +69,13 @@ struct SymDeskApp: App {
     }
 
     init() {
+        // One probe of the configured vault for the whole launch: a folder
+        // that is gone and a volume macOS refuses are different states, and a
+        // denied volume must not be touched again (#444, #1409).
+        let launch = LaunchVaultAccess.resolve()
+        _missingVaultPath = State(initialValue: launch.missingPath)
+        _blockedVault = State(initialValue: launch.blocked)
+        _vaultConfigured = State(initialValue: launch.isUsable)
         // Dictation is created and, if the user switched it on earlier and macOS already
         // grants what it needs, re-armed here, at app level and not from a view, so it keeps
         // working with every window closed. It never prompts for a permission at launch.
@@ -98,7 +108,7 @@ struct SymDeskApp: App {
                             }
                         }
                 } fallback: {
-                    OnboardingView(missingVaultPath: missingVaultPath)
+                    OnboardingView(missingVaultPath: missingVaultPath, blockedVault: blockedVault)
                 }
             }
             .environmentObject(core)
@@ -126,6 +136,9 @@ struct SymDeskApp: App {
                 await core.initialize()
                 // Skipped when the configured folder is gone: loading it would
                 // point every command at a path that no longer exists (#444).
+                // Also skipped when macOS denied the vault's volume, so neither
+                // this app nor its core subprocess repeats that request on
+                // every launch (#1409).
                 if vaultConfigured {
                     core.loadVaultFromConfig()
                     VaultConfig.reconcileFinderFavoritesOnLaunch()
@@ -138,6 +151,7 @@ struct SymDeskApp: App {
             }
             .onReceive(NotificationCenter.default.publisher(for: .onboardingComplete)) { _ in
                 missingVaultPath = nil
+                blockedVault = nil
                 vaultConfigured = true
                 showDemoBanner = VaultConfig.isDemoMode
                 core.loadVaultFromConfig()
@@ -146,6 +160,20 @@ struct SymDeskApp: App {
                 }
                 Task {
                     await notificationManager.refreshNotifications(with: core)
+                }
+            }
+            // The blocked-vault notice asked macOS again after the user cleared
+            // the denial in System Settings (#1409). One probe; if it is still
+            // denied the notice stays.
+            .onReceive(NotificationCenter.default.publisher(for: .vaultAccessRetry)) { _ in
+                let launch = LaunchVaultAccess.resolve()
+                blockedVault = launch.blocked
+                missingVaultPath = launch.missingPath
+                guard launch.isUsable, !vaultConfigured else { return }
+                vaultConfigured = true
+                core.loadVaultFromConfig()
+                if let tool = core.tool {
+                    watcher.start(tool: tool, vaultPath: core.vaultPath)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .vaultSwitched)) { _ in
@@ -163,6 +191,7 @@ struct SymDeskApp: App {
             }
             .onReceive(NotificationCenter.default.publisher(for: .vaultReset)) { _ in
                 missingVaultPath = nil
+                blockedVault = nil
                 vaultConfigured = false
                 showDemoBanner = false
                 vaultEpoch += 1
@@ -272,6 +301,39 @@ struct SymDeskApp: App {
                 .environmentObject(watcher)
                 .onAppear { appearance.apply() }
         }
+    }
+}
+
+/// The launch-time decision about the configured vault: usable, gone, or
+/// refused by macOS.
+///
+/// Resolved once per launch so the folder is probed exactly once, and so a
+/// volume macOS already denied is not touched again (#444, #1409).
+struct LaunchVaultAccess: Equatable {
+    var isConfigured = false
+    var missingPath: String?
+    var blocked: VaultConfig.BlockedVault?
+
+    /// A vault the app can open right now.
+    var isUsable: Bool {
+        isConfigured && missingPath == nil && blocked == nil
+    }
+
+    static func resolve() -> LaunchVaultAccess {
+        var state = LaunchVaultAccess()
+        state.isConfigured = VaultConfig.hasConfiguredVault
+        // A server vault has no local folder to probe.
+        guard !ServerConnectionConfig.hasConnection else { return state }
+        guard let path = VaultConfig.vaultPath() else { return state }
+        switch VaultConfig.vaultAccessState(for: path) {
+        case .available:
+            break
+        case .missing:
+            state.missingPath = path
+        case .denied(let volume):
+            state.blocked = VaultConfig.BlockedVault(path: path, volume: volume)
+        }
+        return state
     }
 }
 
