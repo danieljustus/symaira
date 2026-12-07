@@ -55,6 +55,8 @@ pub struct CliSet {
     pub metadata: BTreeMap<String, String>,
     /// The `--author` flag value.
     pub author: Vec<u8>,
+    /// The `--session` flag value, if any.
+    pub session: Vec<u8>,
     /// Trimmed, non-empty entity names.
     pub entities: Vec<Vec<u8>>,
     /// `--staged`.
@@ -471,9 +473,10 @@ impl Store {
         log: &mut LogSink<'_>,
     ) -> Result<String, StoreError> {
         let embed = |text: &[u8]| generator.generate_bytes(text);
+        let session = String::from_utf8_lossy(&request.session);
         let origin = Origin {
             source_tool: SOURCE_TOOL,
-            session: "",
+            session: session.as_ref(),
             working_ttl: None,
             governed: true,
             audit_enabled: true,

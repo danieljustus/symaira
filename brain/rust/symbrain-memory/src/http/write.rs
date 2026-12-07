@@ -67,6 +67,7 @@ impl Server {
             kind: String::new(),
             metadata: input.metadata.clone(),
             author: author.into_bytes(),
+            session: Vec::new(),
             entities: input
                 .entities
                 .iter()

@@ -66,3 +66,105 @@ fn staged_write_bypasses_the_checker() {
     s.steps = vec![set("the sky is blue today", &["--staged", "--json"])];
     compare(&s);
 }
+
+#[test]
+fn memory_set_session_and_offline_lexical_search_work_end_to_end() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let home = dir.path().join("home");
+    let config = dir.path().join("config");
+    let data = dir.path().join("data");
+    let cache = dir.path().join("cache");
+    for path in [&home, &config, &data, &cache] {
+        std::fs::create_dir_all(path).expect("dir");
+    }
+    std::fs::create_dir_all(config.join("symmemory")).expect("symmemory config dir");
+    std::fs::write(
+        config.join("symmemory/config.toml"),
+        "[ollama]\nurl = \"http://127.0.0.1:9/api/embeddings\"\n",
+    )
+    .expect("write offline ollama config");
+
+    let db = dir.path().join("default.db");
+    let run_cli = |args: &[&str]| {
+        std::process::Command::new(BIN)
+            .env_clear()
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_CACHE_HOME", &cache)
+            .env("PATH", "/usr/bin:/bin")
+            .args(args)
+            .output()
+            .expect("run symbrain memory cli")
+    };
+
+    for (content, entity) in [
+        ("corekit workspace release package", "corekit"),
+        ("Homebrew tap distribution workflow", "Homebrew"),
+        ("Symaira Media indexing pipeline docs", "Symaira Media"),
+    ] {
+        let out = run_cli(&[
+            "memory",
+            "set",
+            content,
+            "--kind",
+            "reference",
+            "--scope",
+            "global",
+            "--session",
+            "sess-1494",
+            "--entities",
+            entity,
+            "--db",
+            db.to_str().unwrap(),
+            "--output",
+            "json",
+        ]);
+        assert!(
+            out.status.success(),
+            "set failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let conn = rusqlite::Connection::open(&db).expect("open db");
+    let session: String = conn
+        .query_row("SELECT created_session FROM memories LIMIT 1", [], |row| {
+            row.get(0)
+        })
+        .expect("query created_session");
+    assert_eq!(session, "sess-1494");
+
+    // Simulate Ollama-embedded rows while Ollama is unreachable during search.
+    conn.execute("UPDATE memories SET embedding_source='ollama'", [])
+        .expect("mark rows ollama");
+    drop(conn);
+
+    for query in ["corekit", "Homebrew", "Symaira Media"] {
+        let out = run_cli(&[
+            "memory",
+            "search",
+            query,
+            "--output",
+            "json",
+            "--limit",
+            "5",
+            "--db",
+            db.to_str().unwrap(),
+        ]);
+        assert!(
+            out.status.success(),
+            "search {query} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let rows: serde_json::Value =
+            serde_json::from_slice(&out.stdout).expect("json search output");
+        assert!(
+            !rows.as_array().expect("array").is_empty(),
+            "offline search for {query} returned empty: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+}

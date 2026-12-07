@@ -84,9 +84,8 @@ pub struct SearchFilters {
     pub policy: PolicyFilter,
 }
 
-fn meta<'a>(candidate: &'a Candidate, key: &str) -> &'a str {
-    candidate
-        .metadata
+fn meta<'a>(metadata: &'a serde_json::Map<String, serde_json::Value>, key: &str) -> &'a str {
+    metadata
         .get(key)
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
@@ -105,80 +104,94 @@ fn csv(text: &str) -> impl Iterator<Item = &str> {
         .filter(|part| !part.is_empty())
 }
 
+pub(crate) fn metadata_admits(
+    metadata: &serde_json::Map<String, serde_json::Value>,
+    created_at: DateTime<Utc>,
+    superseded_by: &str,
+    filters: &SearchFilters,
+) -> bool {
+    let trust = &filters.trust;
+    if trust.exclude_superseded && !superseded_by.is_empty() {
+        return false;
+    }
+    if !trust.min_confidence.is_empty() {
+        let confidence = meta(metadata, "confidence");
+        let confidence = if confidence.is_empty() {
+            "medium"
+        } else {
+            confidence
+        };
+        let order = ["low", "medium", "high"];
+        if rank(&order, confidence, 1) < rank(&order, &trust.min_confidence, 1) {
+            return false;
+        }
+    }
+    if !trust.verification_status.is_empty() {
+        let status = meta(metadata, "verification_status");
+        let status = if status.is_empty() {
+            "unverified"
+        } else {
+            status
+        };
+        if status != trust.verification_status {
+            return false;
+        }
+    }
+    if let Some(max_age) = trust.max_age
+        && !max_age.is_zero()
+        && Utc::now()
+            .signed_duration_since(created_at)
+            .to_std()
+            .is_ok_and(|age| age > max_age)
+    {
+        return false;
+    }
+    let policy = &filters.policy;
+    if !policy.max_sensitivity.is_empty() {
+        let sensitivity = meta(metadata, "sensitivity");
+        let sensitivity = if sensitivity.is_empty() {
+            "internal"
+        } else {
+            sensitivity
+        };
+        let order = ["public", "internal", "confidential", "secret"];
+        if rank(&order, sensitivity, 1) > rank(&order, &policy.max_sensitivity, 1) {
+            return false;
+        }
+    }
+    if !policy.min_sharing_level.is_empty() {
+        let sharing = meta(metadata, "sharing_level");
+        let sharing = if sharing.is_empty() {
+            "private"
+        } else {
+            sharing
+        };
+        let order = ["private", "team", "org", "public"];
+        if rank(&order, sharing, 0) < rank(&order, &policy.min_sharing_level, 0) {
+            return false;
+        }
+    }
+    if !policy.client_id.is_empty() {
+        let denied = meta(metadata, "denied_clients");
+        if csv(denied).any(|client| client == policy.client_id) {
+            return false;
+        }
+        let allowed = meta(metadata, "allowed_clients");
+        if !allowed.is_empty() && !csv(allowed).any(|client| client == policy.client_id) {
+            return false;
+        }
+    }
+    true
+}
+
 impl SearchFilters {
     fn admits(&self, candidate: &Candidate) -> bool {
-        let trust = &self.trust;
-        if trust.exclude_superseded && !candidate.superseded_by.is_empty() {
-            return false;
-        }
-        if !trust.min_confidence.is_empty() {
-            let confidence = meta(candidate, "confidence");
-            let confidence = if confidence.is_empty() {
-                "medium"
-            } else {
-                confidence
-            };
-            let order = ["low", "medium", "high"];
-            if rank(&order, confidence, 1) < rank(&order, &trust.min_confidence, 1) {
-                return false;
-            }
-        }
-        if !trust.verification_status.is_empty() {
-            let status = meta(candidate, "verification_status");
-            let status = if status.is_empty() {
-                "unverified"
-            } else {
-                status
-            };
-            if status != trust.verification_status {
-                return false;
-            }
-        }
-        if let Some(max_age) = trust.max_age
-            && !max_age.is_zero()
-            && Utc::now()
-                .signed_duration_since(candidate.created_at)
-                .to_std()
-                .is_ok_and(|age| age > max_age)
-        {
-            return false;
-        }
-        let policy = &self.policy;
-        if !policy.max_sensitivity.is_empty() {
-            let sensitivity = meta(candidate, "sensitivity");
-            let sensitivity = if sensitivity.is_empty() {
-                "internal"
-            } else {
-                sensitivity
-            };
-            let order = ["public", "internal", "confidential", "secret"];
-            if rank(&order, sensitivity, 1) > rank(&order, &policy.max_sensitivity, 1) {
-                return false;
-            }
-        }
-        if !policy.min_sharing_level.is_empty() {
-            let sharing = meta(candidate, "sharing_level");
-            let sharing = if sharing.is_empty() {
-                "private"
-            } else {
-                sharing
-            };
-            let order = ["private", "team", "org", "public"];
-            if rank(&order, sharing, 0) < rank(&order, &policy.min_sharing_level, 0) {
-                return false;
-            }
-        }
-        if !policy.client_id.is_empty() {
-            let denied = meta(candidate, "denied_clients");
-            if csv(denied).any(|client| client == policy.client_id) {
-                return false;
-            }
-            let allowed = meta(candidate, "allowed_clients");
-            if !allowed.is_empty() && !csv(allowed).any(|client| client == policy.client_id) {
-                return false;
-            }
-        }
-        true
+        metadata_admits(
+            &candidate.metadata,
+            candidate.created_at,
+            &candidate.superseded_by,
+            self,
+        )
     }
 }
 

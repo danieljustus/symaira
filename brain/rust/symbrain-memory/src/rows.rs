@@ -20,10 +20,6 @@ pub(crate) fn row_memory(row: &Row<'_>) -> rusqlite::Result<Memory> {
     })
 }
 
-pub(crate) fn row_memory_score(row: &Row<'_>) -> rusqlite::Result<(Memory, f32)> {
-    Ok((row_memory(row)?, 1.0))
-}
-
 /// Stored decode errors are data errors, never successful empty defaults.
 pub(crate) fn json<T: serde::de::DeserializeOwned>(
     row: &Row<'_>,

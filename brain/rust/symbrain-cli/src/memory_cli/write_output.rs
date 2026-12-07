@@ -162,6 +162,7 @@ mod tests {
                 kind: "reference".into(),
                 metadata: [("fixture".into(), "value".into())].into(),
                 author: b"cli:symbrain".to_vec(),
+                session: vec![],
                 entities: vec![],
                 staged: false,
                 quantize_binary: false,

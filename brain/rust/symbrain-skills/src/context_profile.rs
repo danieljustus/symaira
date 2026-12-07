@@ -89,6 +89,44 @@ fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Extracts explicit memory scopes declared in a profile TOML (`memory_scopes` or `memory.scopes`),
+/// falling back to standard inherited precedence (`project`, `global`).
+#[must_use]
+pub fn memory_scopes(global: &Path, name: &str) -> Vec<String> {
+    let path = global.join(format!("{name}.toml"));
+    if let Ok(text) = std::fs::read_to_string(path)
+        && let Ok(doc) = text.parse::<DocumentMut>()
+    {
+        for key in ["memory_scopes", "scopes"] {
+            if let Some(arr) = doc.get(key).and_then(|item| item.as_array()) {
+                let scopes: Vec<String> = arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::trim))
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect();
+                if !scopes.is_empty() {
+                    return scopes;
+                }
+            }
+        }
+        if let Some(table) = doc.get("memory").and_then(|item| item.as_table())
+            && let Some(arr) = table.get("scopes").and_then(|item| item.as_array())
+        {
+            let scopes: Vec<String> = arr
+                .iter()
+                .filter_map(|v| v.as_str().map(str::trim))
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+            if !scopes.is_empty() {
+                return scopes;
+            }
+        }
+    }
+    vec!["project".into(), "global".into()]
+}
+
 /// Lists profiles from the most specific context without writing.
 ///
 /// # Errors

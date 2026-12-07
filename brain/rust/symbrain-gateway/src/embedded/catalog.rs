@@ -56,7 +56,7 @@ fn schema(name: &str) -> Box<serde_json::value::RawValue> {
     serde_json::value::RawValue::from_string(text.to_string()).expect("static schema")
 }
 
-fn listed(name: &str) -> ListedTool {
+pub(super) fn listed(name: &str) -> ListedTool {
     if let Some(tool) = super::memory_catalog::listed(name) {
         return tool;
     }

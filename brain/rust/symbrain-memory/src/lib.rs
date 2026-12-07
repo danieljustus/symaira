@@ -35,6 +35,7 @@ mod goscan;
 mod gotext;
 mod gotime;
 pub mod http;
+pub mod hybrid;
 pub mod importer;
 mod list_rows;
 mod lsh;
@@ -100,9 +101,14 @@ pub use activity_store::{
 pub use aging::{AgingConfig, AgingReport, decay_factor};
 pub use conflict::ConflictConfig;
 pub use conflict_llm::LlmSettings;
-pub use embedding::{EmbeddingGenerator, GeneratedEmbedding};
+pub use embedding::{EmbeddingGenerator, GeneratedEmbedding, HASH_FALLBACK_SOURCE};
 pub use entity_api::{EnsuredEntity, RelateEndpoint, RelateError};
+pub use goduration::parse_max_age_duration;
 pub use goscan::raw_bytes;
+pub use hybrid::{
+    HybridSearchHit, HybridSearchRequest, HybridSearchResult, ListRequest, QueryLogRequest,
+    parse_bound_timestamp,
+};
 pub use list_rows::{MemoryListRow, RuleRow};
 pub use model::{Memory, SetOptions, Store, StoreError};
 pub use retrieval::{PolicyFilter, SearchFilters, ServiceSearch, TrustFilter};

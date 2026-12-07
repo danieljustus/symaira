@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::activity::{ActivityPage, ActivitySearch};
 use crate::model::{Memory, Store, StoreError};
-use crate::rows::{row_memory, row_memory_score};
+use crate::rows::row_memory;
 const MAX_LIST_RESULTS: usize = 1000;
 
 /// Which part of the shipped opener's connect phase failed.
@@ -172,27 +172,7 @@ impl Store {
         scope: &str,
         limit: usize,
     ) -> Result<Vec<(Memory, f32)>, StoreError> {
-        let pattern = format!("%{}%", query.to_lowercase());
-        let now = crate::gotime::format(Utc::now());
-        let conn = self.lock()?;
-        let sql = if scope.is_empty() {
-            "SELECT id,content,scope,metadata,created_at,updated_at,created_by,created_session,consolidation_status,kind,importance,COALESCE((SELECT json_group_array(e.name) FROM memory_entities me JOIN entities e ON e.id=me.entity_id WHERE me.memory_id=memories.id),'[]') FROM memories WHERE review_status != 'staged' AND (expires_at IS NULL OR expires_at > ?) AND lower(content) LIKE ? ORDER BY updated_at DESC,id DESC LIMIT ?"
-        } else {
-            "SELECT id,content,scope,metadata,created_at,updated_at,created_by,created_session,consolidation_status,kind,importance,COALESCE((SELECT json_group_array(e.name) FROM memory_entities me JOIN entities e ON e.id=me.entity_id WHERE me.memory_id=memories.id),'[]') FROM memories WHERE review_status != 'staged' AND scope=? AND (expires_at IS NULL OR expires_at > ?) AND lower(content) LIKE ? ORDER BY updated_at DESC,id DESC LIMIT ?"
-        };
-        let mut statement = conn.prepare(sql)?;
-        let rows = if scope.is_empty() {
-            statement.query_map(
-                params![now, pattern, limit_i64(limit.min(MAX_LIST_RESULTS))],
-                row_memory_score,
-            )?
-        } else {
-            statement.query_map(
-                params![scope, now, pattern, limit_i64(limit.min(MAX_LIST_RESULTS))],
-                row_memory_score,
-            )?
-        };
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        self.search_lexical_memories(query, scope, limit.min(MAX_LIST_RESULTS))
     }
 
     /// Executes a bounded store operation.

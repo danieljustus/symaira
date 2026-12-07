@@ -186,6 +186,7 @@ fn definition(verb: &str, name: &[u8]) -> Option<(&'static str, Kind)> {
         b"actor" if verb == "query-log" => "actor",
         b"kind" | b"k" if verb == "set" => "kind",
         b"author" if verb == "set" => "author",
+        b"session" if verb == "set" => "session",
         b"metadata" if verb == "set" => "metadata",
         b"entities" if verb == "set" => "entities",
         b"staged" if verb == "set" => return Some(("staged", Kind::Boolean)),

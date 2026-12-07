@@ -158,6 +158,37 @@ pub(crate) fn parse_max_age(text: &str) -> Result<i64, String> {
     parse(text)
 }
 
+/// Parses `max_age` durations for MCP search (`d`, `w`, `y`, plus Go duration units).
+///
+/// # Errors
+/// Returns an error string when `text` cannot be parsed as a non-negative duration.
+pub fn parse_max_age_duration(text: &str) -> Result<std::time::Duration, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(std::time::Duration::ZERO);
+    }
+    let nanos = if let Some(weeks) = trimmed.strip_suffix('w') {
+        let count: u64 = weeks
+            .parse()
+            .map_err(|_| format!("invalid max_age duration: {trimmed}"))?;
+        i64::try_from(count.saturating_mul(7 * 24 * 3_600_000_000_000))
+            .map_err(|_| format!("max_age duration overflow: {trimmed}"))?
+    } else if let Some(years) = trimmed.strip_suffix('y') {
+        let count: u64 = years
+            .parse()
+            .map_err(|_| format!("invalid max_age duration: {trimmed}"))?;
+        i64::try_from(count.saturating_mul(365 * 24 * 3_600_000_000_000))
+            .map_err(|_| format!("max_age duration overflow: {trimmed}"))?
+    } else {
+        parse_max_age(trimmed)?
+    };
+    if nanos < 0 {
+        return Err(format!("max_age must not be negative: {trimmed}"));
+    }
+    #[allow(clippy::cast_sign_loss)]
+    Ok(std::time::Duration::from_nanos(nanos as u64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

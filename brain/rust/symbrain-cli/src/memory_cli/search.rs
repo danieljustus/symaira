@@ -42,11 +42,12 @@ pub(super) fn run_search(
     let embedding =
         symbrain_memory::EmbeddingGenerator::new(&config.ollama_url, &config.ollama_model)
             .generate(&query);
+    let requested_limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let mut hits = match store.search_ranked_prefiltered(
         &embedding.vector,
         &embedding.source,
         scope.as_str(),
-        usize::try_from(limit).unwrap_or(usize::MAX),
+        requested_limit,
         config.prefilter,
     ) {
         Ok(hits) => hits,
@@ -55,6 +56,25 @@ pub(super) fn run_search(
             return exit::GENERIC;
         }
     };
+    if embedding.source == symbrain_memory::HASH_FALLBACK_SOURCE
+        && hits.len() < requested_limit
+        && store
+            .has_other_embedding_space(scope.as_str(), &embedding.source)
+            .unwrap_or(false)
+        && let Ok(lexical) = store.search_lexical_cli(&query, scope.as_str(), requested_limit)
+    {
+        for fallback in lexical {
+            if hits.len() >= requested_limit {
+                break;
+            }
+            if !hits
+                .iter()
+                .any(|existing| existing.memory.id == fallback.memory.id)
+            {
+                hits.push(fallback);
+            }
+        }
+    }
     // The shipped CLI redacts at the response boundary, on top of the
     // write-time redaction.
     for hit in &mut hits {

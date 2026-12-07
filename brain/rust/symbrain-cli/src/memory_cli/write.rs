@@ -98,6 +98,7 @@ pub(super) fn run_set(
         kind: kind.to_owned(),
         metadata,
         author: parsed.bytes_of("author").to_vec(),
+        session: parsed.bytes_of("session").to_vec(),
         entities,
         staged,
         quantize_binary: config.quantize_binary,
