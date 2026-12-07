@@ -72,7 +72,6 @@ hyper = { version = "=1.13.0", default-features = false, features = ["client", "
 rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "=1.16.0", features = ["std"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
 cap-fs-ext = "=4.0.3"
 fs2 = "=0.4.3"
 libc = "0.2.189"

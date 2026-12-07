@@ -3,10 +3,11 @@ all-features = true
 
 [advisories]
 ignore = [
-    # RUSTSEC-2026-0543: `chrono` is unmaintained and no fixed version exists.
-    # Tracked in issue #1445; remove this entry when chrono is migrated to `time`.
+    # RUSTSEC-2026-0543: `chrono` is unmaintained and no fixed version exists. No Brain
+    # crate depends on it any more (#1445); it is ignored here only because `brain/deny.toml`
+    # checks the whole workspace graph, where `rxing` (via `symdesk-ingest`) still pulls it.
     # Keep in sync with .cargo/audit.toml.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fixed version; migrate to time (#1445)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fixed version; only pulled in by rxing (symdesk-ingest), not by Brain (#1445)" },
 ]
 
 [licenses]
