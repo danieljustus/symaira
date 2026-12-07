@@ -88,6 +88,11 @@ fn memory_set_session_and_offline_lexical_search_work_end_to_end() {
     let run_cli = |args: &[&str]| {
         std::process::Command::new(BIN)
             .env_clear()
+            // Keep LLVM's profiling destination and run outside the crate
+            // directory, or the instrumented child writes default_*.profraw
+            // into rust/symbrain-cli and the coverage gate rejects the run.
+            .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|path| ("LLVM_PROFILE_FILE", path)))
+            .current_dir(dir.path())
             .env("HOME", &home)
             .env("USERPROFILE", &home)
             .env("XDG_CONFIG_HOME", &config)
