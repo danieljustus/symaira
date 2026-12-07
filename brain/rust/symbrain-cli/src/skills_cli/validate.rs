@@ -21,7 +21,9 @@ const SPEC: Spec = Spec {
     usage: "Usage: symbrain skills validate [skill-dir|library-skill] [--strict] [--targets] [--json]\n\n\
 Validate a skill directory or library skill. Exits non-zero when errors exist;\n\
 --strict also fails on warnings. --targets adds advisory per-harness delivery\n\
-warnings measured on each enabled target's rendered bundle.\n",
+warnings measured on each enabled target's rendered bundle. A provider-token\n\
+shape in SKILL.md or a text resource is reported as a `secret` error naming the\n\
+file and line only (never the value).\n",
 };
 
 #[derive(Serialize)]
@@ -55,7 +57,11 @@ pub(super) fn run(
         Ok(bundle) => bundle,
         Err(error) => return ops::fail(stderr, "validate", format!("load skill: {error}")),
     };
-    let issues = validate(&bundle);
+    let mut issues = validate(&bundle);
+    match symbrain_skills::secret::scan_bundle(&bundle) {
+        Ok(findings) => issues.extend(symbrain_skills::secret::issues(&findings)),
+        Err(error) => return ops::fail(stderr, "validate", format!("scan skill: {error}")),
+    }
     let findings = parsed
         .flag("targets")
         .then(|| evaluate_bundle(&bundle, &env.disabled_targets));

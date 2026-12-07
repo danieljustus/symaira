@@ -229,6 +229,12 @@ fn runtime_capabilities(target: &str) -> BTreeMap<&'static str, &'static str> {
     ]);
     if matches!(target, "claude" | "hermes") {
         states.insert("subagents", "supported");
+        // Every installed skill is `/name` without extra output (#1484).
+        states.insert("slash_commands", "implicit");
+    }
+    if target == "opencode" {
+        // Commands live beside skills, so install renders a managed wrapper.
+        states.insert("slash_commands", "wrapper");
     }
     states
 }

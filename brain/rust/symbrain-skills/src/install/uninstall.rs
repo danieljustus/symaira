@@ -160,6 +160,9 @@ pub(crate) fn uninstall_inner(
     for (_, backup) in moved {
         remove_tree(&backup)?;
     }
+    // A generated slash-command wrapper belongs to the removed install; a
+    // hand-written command of the same name is left untouched (#1484).
+    crate::command::remove(target, name, options)?;
     Ok(true)
 }
 

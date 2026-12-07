@@ -5,7 +5,7 @@ use tempfile::TempDir;
 #[path = "support/skills_preflight_process.rs"]
 mod process;
 
-const USAGE: &[u8] = b"\nUsage of skills sync:\n  -dry-run\n    \treport the plan without writing\n  -scope string\n    \tinstall scope: user or project (default \"user\")\n  -target string\n    \tlimit to one harness target\n";
+const USAGE: &[u8] = b"\nUsage of skills sync:\n  -dry-run\n    \treport the plan without writing\n  -scope string\n    \tinstall scope: user or project (default \"user\")\n  -skill value\n    \tlimit to one or more skill names (repeatable)\n  -target string\n    \tlimit to one harness target\n";
 
 #[test]
 fn literal_unicode_flag_name_is_preserved() {

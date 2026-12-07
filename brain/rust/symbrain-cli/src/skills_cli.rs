@@ -14,6 +14,7 @@ use symbrain_core::exit;
 use symbrain_core::output::OutputFormat;
 use symbrain_skills::gotext::clean;
 
+mod diff;
 mod doctor;
 mod doctor_catalog;
 mod env;
@@ -144,6 +145,7 @@ pub fn run(
         Some("validate") => validate::run(rest, stdout, stderr, format),
         Some("history") => history::run(rest, stdout, stderr, format),
         Some("restore") => restore::run(rest, stdout, stderr, format),
+        Some("diff") => diff::run(rest, stdout, stderr, format),
         _ => {
             let _ = writeln!(
                 stderr,

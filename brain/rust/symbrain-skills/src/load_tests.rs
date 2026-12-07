@@ -135,7 +135,7 @@ fn repeated_bundle_reads_and_clones_share_the_loading_budget() {
 }
 
 #[test]
-fn a_second_bundle_cannot_reset_the_operation_budget() {
+fn a_second_bundle_shares_the_budget_until_the_operation_resets() {
     let temp = tempdir().unwrap();
     let document = b"---\nname: bounded\ndescription: test\n---\nbody\n";
     for name in ["a", "b"] {
@@ -143,9 +143,8 @@ fn a_second_bundle_cannot_reset_the_operation_budget() {
         fs::write(temp.path().join(name).join("SKILL.md"), document).unwrap();
     }
     let loader = super::BundleLoader {
-        budget: std::sync::Arc::new(std::sync::Mutex::new(ReadBudget::new(
-            document.len() as u64,
-            "test operation",
+        budget: std::sync::Arc::new(std::sync::Mutex::new(std::sync::Arc::new(
+            std::sync::Mutex::new(ReadBudget::new(document.len() as u64, "test operation")),
         ))),
     };
     loader.load(&temp.path().join("a")).unwrap();
@@ -157,6 +156,10 @@ fn a_second_bundle_cannot_reset_the_operation_budget() {
             .0
             .contains("test operation exceeds maximum total size")
     );
+    // A new skill operation starts a fresh budget; the loaded bundle keeps the
+    // one it charged.
+    loader.reset();
+    loader.load(&temp.path().join("b")).unwrap();
 }
 
 #[test]

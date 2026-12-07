@@ -67,6 +67,9 @@ pub(super) fn compare_one<F>(
 where
     F: Fn(StatusKind, Vec<super::drift::FileDrift>, Option<String>) -> InstallStatus,
 {
+    // Each skill is one operation: the read budget bounds this bundle, not the
+    // whole library (#1447).
+    loader.reset();
     let bundle = loader.load(source)?;
     let rendered = render_target(&bundle, target, &RenderMetadata::default())?;
     let temp = tempfile::tempdir()

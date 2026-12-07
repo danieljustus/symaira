@@ -21,6 +21,7 @@ const SPEC: Spec = Spec {
         "force",
         "allow-executable",
         "ignore-capabilities",
+        "allow-secret",
     ],
     values: &["target", "scope", "mode", "output", "profile"],
     shorts: &[('o', "output")],
@@ -31,14 +32,17 @@ Flags:\n\
   --scope user|project   install scope (default user)\n\
   --mode symlink|copy    install mode (default symlink)\n\
   --dry-run              plan without writing\n\
-  --require-clean        refuse a source with uncommitted git changes\n\\
+  --require-clean        refuse a source with uncommitted git changes\n\
   --force                adopt an unmanaged skill at the target path\n\
   --allow-executable     keep executable bits on resource files\n\
   --ignore-capabilities  install despite unsupported target capabilities\n\
+  --allow-secret         install even when the package contains a provider-token shape\n\
   -o, --output DIR       render output directory\n\n\
 Render a skill (or every skill of a context profile) and install it into the\n\
 selected harness targets. --force adopts an unmanaged skill at the target path,\n\
-moving the existing one to a backup directory. --dry-run plans without writing.\n",
+moving the existing one to a backup directory. --dry-run plans without writing.\n\
+A provider-token shape refuses the install (file and pattern type only) unless\n\
+--allow-secret is given; rotate the credential rather than silencing the check.\n",
 };
 
 pub(super) fn run(
@@ -87,16 +91,9 @@ pub(super) fn run(
     let mut dirty = Dirty::default();
     let mut failed = false;
     for job in &jobs {
-        if parsed.flag("require-clean") && dirty.check(&job.path) {
-            let message = format!(
-                "{} has uncommitted changes (source-dirty)",
-                job.path.display()
-            );
-            return ops::fail(stderr, "install", message);
-        }
-        let bundle = match load_bundle(&job.path) {
+        let bundle = match checked_bundle(&job.path, &parsed, &mut dirty) {
             Ok(bundle) => bundle,
-            Err(error) => return ops::fail(stderr, "install", format!("load skill: {error}")),
+            Err(message) => return ops::fail(stderr, "install", message),
         };
         for target in &targets {
             let options = InstallOptions {
@@ -142,6 +139,38 @@ pub(super) fn run(
         exit::GENERIC
     } else {
         code
+    }
+}
+
+/// Loads one install job's bundle, enforcing `--require-clean` and the
+/// provider-token refusal.
+fn checked_bundle(
+    path: &std::path::Path,
+    parsed: &opargs::Args,
+    dirty: &mut Dirty,
+) -> Result<symbrain_skills::Bundle, String> {
+    if parsed.flag("require-clean") && dirty.check(path) {
+        return Err(format!(
+            "{} has uncommitted changes (source-dirty)",
+            path.display()
+        ));
+    }
+    let bundle = load_bundle(path).map_err(|error| format!("load skill: {error}"))?;
+    if !parsed.flag("allow-secret") {
+        refuse_secret_package(&bundle)?;
+    }
+    Ok(bundle)
+}
+
+/// Returns a refusal message when the package carries a provider-token shape.
+fn refuse_secret_package(bundle: &symbrain_skills::Bundle) -> Result<(), String> {
+    match symbrain_skills::secret::first_finding(bundle) {
+        Ok(Some(finding)) => Err(format!(
+            "{}: line {}: possible {}; refusing to install (rotate the credential, or pass --allow-secret)",
+            finding.path, finding.line, finding.kind
+        )),
+        Ok(None) => Ok(()),
+        Err(error) => Err(format!("scan skill: {error}")),
     }
 }
 

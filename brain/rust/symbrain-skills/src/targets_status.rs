@@ -288,7 +288,19 @@ fn state_and_hint(
 }
 
 /// Declared state of one runtime capability for a target.
+///
+/// `slash_commands` reports how commands are produced, not merely whether they
+/// exist: `implicit` where every skill is `/name`, `wrapper` where a managed
+/// command file is rendered (#1484), and `unknown` where the command surface is
+/// not verified.
 fn capability_state(spec: TargetSpec, name: &str) -> &'static str {
+    if name == "slash_commands" {
+        return match spec.slash_commands {
+            crate::target::SlashCommands::Implicit => "implicit",
+            crate::target::SlashCommands::Wrapper => "wrapper",
+            crate::target::SlashCommands::Unknown => CAPABILITY_UNKNOWN,
+        };
+    }
     match spec
         .capabilities
         .iter()

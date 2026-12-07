@@ -7,6 +7,17 @@ use symbrain_harness::SkillTarget;
 /// The canonical `OpenCode` target identity.
 pub const OPENCODE: &str = "opencode";
 
+/// How a target exposes a skill as a slash command (#1484).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlashCommands {
+    /// Every installed skill is `/name` without extra output (Claude, Hermes).
+    Implicit,
+    /// Commands live beside skills, so a managed wrapper is rendered.
+    Wrapper,
+    /// Not verified for this target; nothing is generated.
+    Unknown,
+}
+
 /// Static rendering metadata for a registered skill target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TargetSpec {
@@ -20,6 +31,8 @@ pub struct TargetSpec {
     pub capabilities: &'static [(&'static str, bool)],
     /// Optional generated metadata file relative to the rendered skill root.
     pub metadata_file: Option<&'static str>,
+    /// How this target exposes slash commands.
+    pub slash_commands: SlashCommands,
 }
 
 const SUBAGENTS: &[(&str, bool)] = &[("subagents", true)];
@@ -30,6 +43,7 @@ const OPENCODE_SPEC: TargetSpec = TargetSpec {
     name: OPENCODE,
     display_name: "OpenCode",
     capabilities: NO_CAPABILITIES,
+    slash_commands: SlashCommands::Wrapper,
     metadata_file: None,
 };
 const CLAUDE_SPEC: TargetSpec = TargetSpec {
@@ -37,6 +51,7 @@ const CLAUDE_SPEC: TargetSpec = TargetSpec {
     name: "claude",
     display_name: "Claude Code",
     capabilities: SUBAGENTS,
+    slash_commands: SlashCommands::Implicit,
     metadata_file: None,
 };
 const CODEX_SPEC: TargetSpec = TargetSpec {
@@ -44,6 +59,7 @@ const CODEX_SPEC: TargetSpec = TargetSpec {
     name: "codex",
     display_name: "Codex",
     capabilities: NO_CAPABILITIES,
+    slash_commands: SlashCommands::Unknown,
     metadata_file: Some("agents/openai.yaml"),
 };
 const HERMES_SPEC: TargetSpec = TargetSpec {
@@ -51,6 +67,7 @@ const HERMES_SPEC: TargetSpec = TargetSpec {
     name: "hermes",
     display_name: "Hermes",
     capabilities: SUBAGENTS,
+    slash_commands: SlashCommands::Implicit,
     metadata_file: None,
 };
 const ANTIGRAVITY_SPEC: TargetSpec = TargetSpec {
@@ -58,6 +75,7 @@ const ANTIGRAVITY_SPEC: TargetSpec = TargetSpec {
     name: "antigravity",
     display_name: "Antigravity",
     capabilities: NO_CAPABILITIES,
+    slash_commands: SlashCommands::Unknown,
     metadata_file: None,
 };
 const OPENCLAW_SPEC: TargetSpec = TargetSpec {
@@ -65,6 +83,7 @@ const OPENCLAW_SPEC: TargetSpec = TargetSpec {
     name: "openclaw",
     display_name: "OpenClaw",
     capabilities: NO_CAPABILITIES,
+    slash_commands: SlashCommands::Unknown,
     metadata_file: None,
 };
 
@@ -138,6 +157,24 @@ pub fn config_dir(
         ("openclaw", _) => Some(home.join(".openclaw")),
         _ => None,
     }
+}
+
+/// Resolves the directory a wrapper-style target reads slash commands from.
+///
+/// Returns `None` for targets that expose every skill implicitly or whose
+/// command surface is not verified, so callers never write an unowned path.
+#[must_use]
+pub fn commands_dir(
+    target_name: &str,
+    home: &Path,
+    project: Option<&Path>,
+    scope: &str,
+) -> Option<PathBuf> {
+    let spec = lookup(target_name)?;
+    if spec.slash_commands != SlashCommands::Wrapper {
+        return None;
+    }
+    config_dir(target_name, home, project, scope).map(|dir| dir.join("commands"))
 }
 
 /// Returns skill targets in canonical harness registry order.

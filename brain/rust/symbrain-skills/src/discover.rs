@@ -65,6 +65,9 @@ fn candidate(path: &Path, source: &str, target: &str, loader: &BundleLoader) -> 
         status: if managed { "managed" } else { "candidate" },
         diagnostics: Vec::new(),
     };
+    // One candidate is one input operation, so scanning many harness roots does
+    // not accumulate their sizes against a single budget (#1447).
+    loader.reset();
     match loader.load(path) {
         Err(error) => {
             row.valid = false;

@@ -211,9 +211,11 @@ fn library_rejections_and_normal_order_are_stable() {
 }
 
 #[test]
-fn runner_shares_input_budget_across_library_bundles() {
+fn runner_applies_the_input_budget_per_skill_not_per_library() {
     let temp = tempfile::tempdir().unwrap();
     let library = temp.path().join("library");
+    // Two skills of 32 MiB each: together they exceed the 64 MiB budget, but
+    // each one stays inside it, so a large library must not skip either.
     for name in ["a", "b"] {
         let root = library.join(name);
         fs::create_dir_all(&root).unwrap();
@@ -233,7 +235,7 @@ fn runner_shares_input_budget_across_library_bundles() {
             render_dir: temp.path().join("rendered").display().to_string(),
             base_dir: temp.path().join("base").display().to_string(),
             home_dir: temp.path().display().to_string(),
-            // The test checks the shared input budget, not the 30 s production
+            // The test checks the input budget, not the 30 s production
             // default, which a loaded host can exhaust before the budget error.
             timeout: std::time::Duration::from_secs(600),
             ..Default::default()
@@ -241,12 +243,41 @@ fn runner_shares_input_budget_across_library_bundles() {
         true,
     )
     .unwrap();
-    assert_eq!(results[0].status, "error");
-    assert!(
-        results[0]
-            .message
-            .as_deref()
-            .unwrap()
-            .contains("skill operation inputs exceeds maximum total size")
-    );
+    assert_eq!(results[0].status, "ok", "{results:?}");
+    assert_eq!(results[0].message.as_deref(), Some("2 skills planned"));
+}
+
+#[test]
+fn a_single_oversized_skill_still_fails_without_hiding_the_others() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = temp.path().join("library");
+    for (name, files) in [("big", 9), ("small", 1)] {
+        let root = library.join(name);
+        fs::create_dir_all(&root).unwrap();
+        skill(&root);
+        for index in 0..files {
+            fs::File::create(root.join(format!("data{index}.md")))
+                .unwrap()
+                .set_len(MAX_TOTAL_RESOURCE_BYTES / 8)
+                .unwrap();
+        }
+    }
+    let results = symbrain_skills::runner::run(
+        &mut symbrain_skills::runner::NoopContext,
+        &["claude".into()],
+        symbrain_skills::runner::Options {
+            library_dir: library.display().to_string(),
+            render_dir: temp.path().join("rendered").display().to_string(),
+            base_dir: temp.path().join("base").display().to_string(),
+            home_dir: temp.path().display().to_string(),
+            timeout: std::time::Duration::from_secs(600),
+            ..Default::default()
+        },
+        true,
+    )
+    .unwrap();
+    assert_eq!(results[0].status, "error", "{results:?}");
+    let message = results[0].message.as_deref().unwrap();
+    assert!(message.contains("big: load:"), "{message}");
+    assert!(!message.contains("small"), "{message}");
 }

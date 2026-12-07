@@ -250,6 +250,8 @@ fn reinstall(
     loader: &BundleLoader,
 ) -> SyncResult {
     let source = options.library_dir.join(&status.name);
+    // One skill per operation: reset the shared budget before loading it (#1447).
+    loader.reset();
     let bundle = match loader.load(&source) {
         Ok(bundle) => bundle,
         Err(error) => return failed(status, error.0),

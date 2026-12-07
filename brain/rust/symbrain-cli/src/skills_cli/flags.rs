@@ -55,12 +55,20 @@ impl Verb {
         if self == Self::Log {
             text.push_str("  -skill string\n    \tlimit to one skill name\n");
         }
+        if self == Self::Sync {
+            text.push_str("  -skill value\n    \tlimit to one or more skill names (repeatable)\n");
+        }
         text.push_str("  -target string\n    \tlimit to one harness target\n");
         text
     }
 
     const fn has_skill_and_limit(self) -> bool {
         matches!(self, Self::Log)
+    }
+
+    /// `sync` accepts a repeatable `-skill` name filter (#1447).
+    const fn has_skill_filter(self) -> bool {
+        matches!(self, Self::Sync)
     }
 
     const fn has_dry_run(self) -> bool {
@@ -74,6 +82,8 @@ pub(super) struct Flags {
     pub(super) target: Vec<u8>,
     pub(super) scope: Vec<u8>,
     pub(super) skill: Vec<u8>,
+    /// Repeated `-skill` values for `sync`, in argument order.
+    pub(super) skills: Vec<String>,
     pub(super) limit: i64,
     pub(super) dry_run: bool,
 }
@@ -89,6 +99,7 @@ pub(super) fn parse(verb: Verb, args: &[OsString], stderr: &mut dyn Write) -> Re
         target: Vec::new(),
         scope: b"user".to_vec(),
         skill: Vec::new(),
+        skills: Vec::new(),
         limit: 0,
         dry_run: false,
     };
@@ -111,6 +122,7 @@ pub(super) fn parse(verb: Verb, args: &[OsString], stderr: &mut dyn Write) -> Re
         let inline = (name_end < arg.len()).then(|| arg[name_end + 1..].to_vec());
         let defined = matches!(name, b"target" | b"scope")
             || (verb.has_skill_and_limit() && matches!(name, b"skill" | b"limit" | b"l"))
+            || (verb.has_skill_filter() && name == b"skill")
             || (verb.has_dry_run() && name == b"dry-run");
         if !defined {
             if matches!(name, b"h" | b"help") {
@@ -147,6 +159,11 @@ pub(super) fn parse(verb: Verb, args: &[OsString], stderr: &mut dyn Write) -> Re
         match name {
             b"target" => flags.target = value,
             b"scope" => flags.scope = value,
+            b"skill" if verb == Verb::Sync => {
+                flags
+                    .skills
+                    .push(String::from_utf8_lossy(&value).into_owned());
+            }
             b"skill" => flags.skill = value,
             _ => match parse_int(&value) {
                 Ok(number) => flags.limit = number,

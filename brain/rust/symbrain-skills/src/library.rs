@@ -118,7 +118,6 @@ pub fn list_library(library_dir: &Path) -> (Vec<LibraryEntry>, Vec<Issue>) {
         }
     };
 
-    let mut budget = ReadBudget::new(MAX_TOTAL_RESOURCE_BYTES, "library skill inputs");
     let mut loaded = Vec::new();
     let mut issues = Vec::new();
     for entry in entries {
@@ -135,9 +134,12 @@ pub fn list_library(library_dir: &Path) -> (Vec<LibraryEntry>, Vec<Issue>) {
                 continue;
             }
         };
+        // One skill is one input operation: a large library must not stop the
+        // listing where its accumulated size crosses the limit (#1447).
+        let mut budget = ReadBudget::new(MAX_TOTAL_RESOURCE_BYTES, "library skill inputs");
         if let Err(error) = budget.charge(bytes.len() as u64) {
             issues.push(load_issue(&error, &issue_path));
-            break;
+            continue;
         }
         let frontmatter = match crate::model::parse_frontmatter_go(&bytes) {
             Ok(frontmatter) => frontmatter,

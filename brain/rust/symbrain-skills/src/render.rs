@@ -211,6 +211,16 @@ fn capability_gaps(
             )));
         }
         let state = metadata.capabilities.get(required).copied().or_else(|| {
+            // A harness that exposes every skill as a command, or for which we
+            // render a managed wrapper, does satisfy a `slash_commands`
+            // requirement even though the generic table stays unknown (#1484).
+            if required == "slash_commands" {
+                return match spec.slash_commands {
+                    crate::target::SlashCommands::Implicit
+                    | crate::target::SlashCommands::Wrapper => Some(true),
+                    crate::target::SlashCommands::Unknown => None,
+                };
+            }
             spec.capabilities
                 .iter()
                 .find(|(name, _)| *name == required)

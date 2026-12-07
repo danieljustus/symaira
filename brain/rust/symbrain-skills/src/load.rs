@@ -29,19 +29,26 @@ pub fn load_bundle(root: &Path) -> Result<Bundle, SkillError> {
     BundleLoader::default().load(root)
 }
 
-/// One actual-read budget shared by an operation's bundles and their later reads.
+/// One actual-read budget shared by a skill operation's bundles and their
+/// later reads.
+///
+/// The budget is per skill operation, not per command run: a sync or status
+/// pass over a large library resets it before each skill ([`BundleLoader::reset`]),
+/// so one large library cannot make every later skill fail on the accumulated
+/// total (#1447). A bundle keeps the budget it was loaded with, so its own
+/// resources stay bounded.
 #[derive(Debug, Clone)]
 pub struct BundleLoader {
-    budget: Arc<Mutex<ReadBudget>>,
+    budget: Arc<Mutex<Arc<Mutex<ReadBudget>>>>,
 }
 
 impl Default for BundleLoader {
     fn default() -> Self {
         Self {
-            budget: Arc::new(Mutex::new(ReadBudget::new(
+            budget: Arc::new(Mutex::new(Arc::new(Mutex::new(ReadBudget::new(
                 MAX_TOTAL_RESOURCE_BYTES,
                 "skill operation inputs",
-            ))),
+            ))))),
         }
     }
 }
@@ -53,7 +60,30 @@ impl BundleLoader {
     ///
     /// Returns a loader error or rejects inputs that exceed the shared budget.
     pub fn load(&self, root: &Path) -> Result<Bundle, SkillError> {
-        load_bundle_with_budget(root, Arc::clone(&self.budget))
+        let budget = {
+            let current = self
+                .budget
+                .lock()
+                .map_err(|_| SkillError("skill input budget lock poisoned".into()))?;
+            Arc::clone(&current)
+        };
+        load_bundle_with_budget(root, budget)
+    }
+
+    /// Starts a fresh read budget for the next skill operation.
+    ///
+    /// Call this before every per-skill load in a loop over a library: the
+    /// limit bounds one skill's inputs, not the whole library. Bundles that
+    /// were already loaded keep the budget they charged.
+    pub fn reset(&self) {
+        let mut current = match self.budget.lock() {
+            Ok(current) => current,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *current = Arc::new(Mutex::new(ReadBudget::new(
+            MAX_TOTAL_RESOURCE_BYTES,
+            "skill operation inputs",
+        )));
     }
 }
 

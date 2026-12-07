@@ -202,7 +202,9 @@ fn sync_target(
             continue; // not a skill directory
         }
 
-        // Load the skill bundle
+        // Load the skill bundle. One skill is one input operation, so a large
+        // library cannot exhaust the budget for the skills after it (#1447).
+        loader.reset();
         let bundle = match loader.load(&skill_root) {
             Ok(b) => b,
             Err(err) => {

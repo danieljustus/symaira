@@ -50,7 +50,7 @@ pub(super) fn run(
         project_dir: Some(env.project_dir.clone()),
         scope,
         targets: env.target_selection(target),
-        skills: Vec::new(),
+        skills: parsed.skills.clone(),
         base_dir: Some(cleaned(&env.cfg.base_dir)),
         render_dir: Some(cleaned(&env.cfg.render_dir)),
         // An empty mode preserves the marker's original copy/symlink mode.

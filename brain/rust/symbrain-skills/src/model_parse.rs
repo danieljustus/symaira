@@ -317,7 +317,20 @@ fn parse_frontmatter_fields(text: &str) -> Result<Frontmatter, SkillError> {
         platforms: strings("platforms")?,
         required_environment_variables: strings("required_environment_variables")?,
         metadata,
+        user_invocable: boolean(map, "user_invocable")?,
     })
+}
+
+/// Reads an optional frontmatter boolean; absent or null is false.
+fn boolean(map: &serde_yaml_ng::Mapping, name: &str) -> Result<bool, SkillError> {
+    match map.get(serde_yaml_ng::Value::String(name.into())) {
+        None => Ok(false),
+        Some(value) if value.is_null() => Ok(false),
+        Some(serde_yaml_ng::Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(SkillError(format!(
+            "frontmatter field {name:?} must be a boolean"
+        ))),
+    }
 }
 
 fn yaml_scalar_string(value: &serde_yaml_ng::Value) -> Option<String> {

@@ -70,6 +70,16 @@ pub struct Frontmatter {
     #[serde(default)]
     /// Field `metadata`.
     pub metadata: serde_json::Value,
+    /// Whether a harness that separates commands from skills should get a
+    /// generated command wrapper for this skill (#1484).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub user_invocable: bool,
+}
+
+// `skip_serializing_if` requires a reference predicate even for a boolean.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// The optional TOML manifest accompanying SKILL.md.

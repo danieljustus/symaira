@@ -136,6 +136,15 @@ pub fn install_rendered(
     options: &InstallOptions,
 ) -> Result<InstallResult, SkillError> {
     let result = install_rendered_inner(bundle, rendered, options);
+    if result.is_ok()
+        && let Err(error) = crate::command::publish(bundle, rendered, options)
+    {
+        record_install_outcome(&rendered.target, &rendered.name, options, &result);
+        return Err(SkillError(format!(
+            "installed {}/{} but the slash command wrapper failed: {error}",
+            rendered.target, rendered.name
+        )));
+    }
     record_install_outcome(&rendered.target, &rendered.name, options, &result);
     result
 }

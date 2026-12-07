@@ -80,6 +80,8 @@ fn list(_value: &Value) -> Result<String, GatewayError> {
         if !path.join("SKILL.md").exists() {
             continue;
         }
+        // Each listed skill is one input operation (#1447).
+        loader.reset();
         match loader.load(&path) {
             Ok(bundle) => {
                 let cat = bundle.frontmatter.category.clone();
@@ -155,7 +157,10 @@ fn validate_tool(value: &Value) -> Result<String, GatewayError> {
     let bundle = load_bundle(&path)
         .map_err(|err| GatewayError::InvalidArguments(format!("load skill bundle: {err}")))?;
 
-    let issues = validate(&bundle);
+    let mut issues = validate(&bundle);
+    let findings = symbrain_skills::secret::scan_bundle(&bundle)
+        .map_err(|err| GatewayError::InvalidArguments(format!("scan skill bundle: {err}")))?;
+    issues.extend(symbrain_skills::secret::issues(&findings));
     let issue_messages: Vec<String> = issues.into_iter().map(|i| i.message).collect();
     let res = json!({
         "valid": issue_messages.is_empty(),
@@ -210,6 +215,27 @@ fn install_tool(value: &Value) -> Result<String, GatewayError> {
 
     let bundle = load_bundle(&path)
         .map_err(|err| GatewayError::InvalidArguments(format!("load skill bundle: {err}")))?;
+
+    let allow_secret = value
+        .get("allow_secret")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !allow_secret {
+        match symbrain_skills::secret::first_finding(&bundle) {
+            Ok(Some(finding)) => {
+                return Err(GatewayError::InvalidArguments(format!(
+                    "{}: line {}: possible {}; refusing to install (rotate the credential, or pass allow_secret)",
+                    finding.path, finding.line, finding.kind
+                )));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                return Err(GatewayError::InvalidArguments(format!(
+                    "scan skill bundle: {error}"
+                )));
+            }
+        }
+    }
 
     let rendered = render_target(&bundle, target_name, &RenderMetadata::default())
         .map_err(|err| GatewayError::InvalidArguments(format!("render skill: {err}")))?;
