@@ -236,11 +236,82 @@ pub(crate) fn entry_value(entry: Entry) -> Value {
     })
 }
 
+pub(crate) fn opencode_entry_value(entry: Entry) -> Value {
+    let mut argv = Vec::with_capacity(1 + entry.args.len());
+    argv.push(Value::String(entry.command));
+    argv.extend(entry.args.into_iter().map(Value::String));
+    Value::Object({
+        let mut object = Object::new();
+        object.set("type", Value::String("local".to_owned()));
+        object.set("command", Value::Array(argv));
+        object
+    })
+}
+
 pub(crate) fn ensure_server_map(root: &mut Value, key: &str) {
     let Value::Object(root) = root else { return };
     if !matches!(root.get(key), Some(Value::Object(_))) {
         root.set(key, Value::Object(Object::new()));
     }
+}
+
+pub(crate) fn ensure_opencode_server_map(root: &mut Value) {
+    let Value::Object(root) = root else { return };
+    if !matches!(root.get("mcp"), Some(Value::Object(_))) {
+        root.set("mcp", Value::Object(Object::new()));
+    }
+    if let Some(Value::Object(mcp)) = root.values.get_mut("mcp")
+        && !matches!(mcp.get("servers"), Some(Value::Object(_)))
+    {
+        mcp.set("servers", Value::Object(Object::new()));
+    }
+}
+
+pub(crate) fn opencode_server_map_mut(root: &mut Value) -> Option<&mut Object> {
+    let Value::Object(root) = root else {
+        return None;
+    };
+    let Some(Value::Object(mcp)) = root.values.get_mut("mcp") else {
+        return None;
+    };
+    match mcp.values.get_mut("servers") {
+        Some(Value::Object(servers)) => Some(servers),
+        _ => None,
+    }
+}
+
+pub(crate) fn remove_opencode_server(root: &mut Value, name: &str) -> bool {
+    let Value::Object(root) = root else {
+        return false;
+    };
+    if let Some(Value::Object(mcp)) = root.values.get_mut("mcp") {
+        if let Some(Value::Object(servers)) = mcp.values.get_mut("servers")
+            && servers.remove(name)
+        {
+            if servers.keys.is_empty() {
+                mcp.remove("servers");
+            }
+            if mcp.keys.is_empty() {
+                root.remove("mcp");
+            }
+            return true;
+        }
+        if mcp.remove(name) {
+            if mcp.keys.is_empty() {
+                root.remove("mcp");
+            }
+            return true;
+        }
+    }
+    if let Some(Value::Object(legacy)) = root.values.get_mut("mcpServers")
+        && legacy.remove(name)
+    {
+        if legacy.keys.is_empty() {
+            root.remove("mcpServers");
+        }
+        return true;
+    }
+    false
 }
 
 pub(crate) fn remove_empty_server_map(root: &mut Value, key: &str, removed: bool) {
@@ -285,8 +356,7 @@ pub(crate) fn server_map<'a>(root: &'a Value, key: &str) -> Option<&'a Object> {
 ///
 /// `OpenCode` 2.x nests servers under `mcp.servers`; `OpenCode` 1.x used the flat
 /// `mcp` map, and symbrain's legacy writer used `mcpServers`. Every other
-/// harness keeps its single configured key. Writes still target that key, so
-/// existing symbrain entries stay byte-compatible.
+/// harness keeps its single configured key.
 pub(crate) fn read_server_maps<'a>(root: &'a Value, key: &str, opencode: bool) -> Vec<&'a Object> {
     let mut maps = Vec::new();
     if opencode {
@@ -298,7 +368,7 @@ pub(crate) fn read_server_maps<'a>(root: &'a Value, key: &str, opencode: bool) -
                 _ => maps.push(mcp),
             }
         }
-        if let Some(legacy) = server_map(root, key) {
+        if let Some(legacy) = server_map(root, "mcpServers") {
             maps.push(legacy);
         }
     } else if let Some(map) = server_map(root, key) {

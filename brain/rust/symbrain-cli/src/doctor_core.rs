@@ -250,6 +250,24 @@ pub(super) fn parse_server_map(
     spec: HarnessSpec,
     bytes: &[u8],
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    if spec.name == "opencode" {
+        let harness = symbrain_harness::lookup("opencode").map_err(|error| error.to_string())?;
+        let document =
+            symbrain_harness::parse(harness, bytes).map_err(|error| error.to_string())?;
+        let mut result = BTreeMap::new();
+        for name in document.server_names() {
+            let mut value = serde_json::Map::new();
+            if let Some(entry) = document.server(&name) {
+                value.insert("command".to_string(), entry.command.into());
+                value.insert(
+                    "args".to_string(),
+                    serde_json::Value::Array(entry.args.into_iter().map(Into::into).collect()),
+                );
+            }
+            result.insert(name, serde_json::Value::Object(value));
+        }
+        return Ok(result);
+    }
     if spec.format == "json" {
         let root: serde_json::Value =
             serde_json::from_slice(bytes).map_err(|error| error.to_string())?;

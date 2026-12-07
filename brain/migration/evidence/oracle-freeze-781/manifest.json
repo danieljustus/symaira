@@ -29,7 +29,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -224,7 +224,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -275,7 +275,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -327,7 +327,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -375,7 +375,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -423,7 +423,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -465,13 +465,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-cli/tests/fixtures/cli_tree_expectations.json",
-     "sha256": "93ba863f73a80261cd52d66cf5b558d3bba430e7460cb6dbea151135ecdbdd80",
-     "bytes": 49968,
+     "sha256": "e582cf2894d788bd1e9298e5f3f24a988320f24aa3a096856a4ec5b5ae9d17d6",
+     "bytes": 48757,
      "last_modified_commit": "dbdd92aef9507d13e92ea791e501cbc2599ab7cc"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -519,7 +519,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -567,7 +567,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -615,7 +615,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -663,7 +663,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -711,7 +711,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -759,7 +759,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -807,7 +807,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -856,7 +856,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -909,7 +909,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -957,7 +957,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1005,7 +1005,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1053,7 +1053,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1101,7 +1101,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1149,7 +1149,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1197,7 +1197,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1239,13 +1239,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-harness/tests/fixtures/install_oracle_darwin.json",
-     "sha256": "7759177aefb83bdc85fb450003f57fae74e6a89e57e6bc3f5392ae80435279e1",
-     "bytes": 29736,
+     "sha256": "ef37c1ac4460acaf96b180daa0bcedc4287fc08e1159b50c0d6aecf3cc8961e0",
+     "bytes": 29404,
      "last_modified_commit": "efe8361dce3a187dcfab284728742b659d586c6e"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "darwin",
@@ -1293,7 +1293,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "darwin",
@@ -1341,7 +1341,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1389,7 +1389,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -1429,13 +1429,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-harness/tests/fixtures/install_oracle_linux.json",
-     "sha256": "fd53216af91a83a9915aeaf81c99c277356c5ea5d4906737cebf941d2be47493",
-     "bytes": 29434,
+     "sha256": "a2ff44b608699ee07f7f18154f2eb974cf052d8118e4cc83db2a27a93553ad90",
+     "bytes": 29102,
      "last_modified_commit": "efe8361dce3a187dcfab284728742b659d586c6e"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator-foreign-platform",
     "go_toolchain": "go1.26.7",
     "platform": "linux",
@@ -1466,13 +1466,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-harness/tests/fixtures/install_oracle_windows.json",
-     "sha256": "65838952f933da53bacca0a9f78073105caa65c4bd3427b814bb6bfcf63cb354",
-     "bytes": 38258,
+     "sha256": "8197c589d12e226071567a0775c7c34f6e1bf9d0bef3c68466a2804b444fb632",
+     "bytes": 37926,
      "last_modified_commit": "efe8361dce3a187dcfab284728742b659d586c6e"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator-foreign-platform",
     "go_toolchain": "go1.26.7",
     "platform": "windows",
@@ -1509,7 +1509,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-generator-foreign-platform",
     "go_toolchain": "go1.26.7",
     "platform": "linux",
@@ -1540,7 +1540,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -1567,7 +1567,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1594,7 +1594,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1651,7 +1651,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1678,7 +1678,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1723,7 +1723,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1762,7 +1762,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1783,13 +1783,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-cli/tests/fixtures/project_path_go_shapes.darwin.json",
-     "sha256": "7c37f76578890a2678b7ca923fbbae4994862fc7593e42c83077488a29041589",
-     "bytes": 827273,
+     "sha256": "9ad1520926297a5643b08e4d2cbf72fd384e448ff7de2cc7554ea32e763af7dd",
+     "bytes": 830043,
      "last_modified_commit": "ca2ecbbbac076181c2e7598aac04a7ef214d5cfe"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -1810,13 +1810,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-cli/tests/fixtures/project_path_go_shapes.linux.json",
-     "sha256": "95136e963dd3947dfa6310e155ac01ffb0f0bc40ada9e58269467a7bb97358eb",
-     "bytes": 834165,
+     "sha256": "e0e0c7a285fa931eddb4c413721475e8aa78a8ef23372abd87da6e00d63eb54b",
+     "bytes": 836808,
      "last_modified_commit": "ca2ecbbbac076181c2e7598aac04a7ef214d5cfe"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "linux",
@@ -1843,7 +1843,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1876,7 +1876,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1909,7 +1909,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -1936,7 +1936,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -1963,7 +1963,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "linux",
@@ -1990,7 +1990,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -2017,7 +2017,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -2044,7 +2044,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -2077,7 +2077,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "linux",
@@ -2128,7 +2128,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "recorded-corpus",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -2201,8 +2201,8 @@
     },
     {
      "path": "rust/symbrain-harness/tests/fixtures/golden/opencode/after.json",
-     "sha256": "2220443a65b3bf65122ced3cf1c065b05ef116c7628983213c09e710178d0120",
-     "bytes": 157,
+     "sha256": "f5d9ae4adad93eb36b172e44cf1494bb16ba8724d92e953ca3d0921b993a6624",
+     "bytes": 208,
      "last_modified_commit": "ca2ecbbbac076181c2e7598aac04a7ef214d5cfe"
     },
     {
@@ -2219,7 +2219,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "hand-authored",
     "go_toolchain": "n/a (hand-authored, no Go involved)",
     "platform": "any",
@@ -2256,7 +2256,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "hand-authored",
     "go_toolchain": "n/a (hand-authored, no Go involved)",
     "platform": "any",
@@ -2281,7 +2281,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "hand-authored",
     "go_toolchain": "n/a (hand-authored, no Go involved)",
     "platform": "any",
@@ -2380,7 +2380,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-repo-testdata",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -2790,7 +2790,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-repo-testdata",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -2872,7 +2872,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-repo-testdata",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -2902,11 +2902,11 @@
      "path": "rust/symbrain-cli/tests/fixtures/harness_nonutf8_go.darwin.json",
      "sha256": "995cf2d7ebbcf5b2206ef23be484b8ae82b03335cea4b708068b926eeda11475",
      "bytes": 9785,
-     "last_modified_commit": "dbdd92aef9507d13e92ea791e501cbc2599ab7cc"
+     "last_modified_commit": "25c76d2f761fca3ac399cf2b9ff8bf50d074236a"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -2939,7 +2939,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "any",
@@ -2986,13 +2986,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-cli/tests/fixtures/rust_differential_go.darwin.json",
-     "sha256": "20309a373cf5db09f5493e6408ca1542c5d94922b8a4f3a100becca4ce58ec80",
-     "bytes": 750579,
+     "sha256": "0b73d2f3924b27efef428920e0cb4333fbf4d7b30d379b7f87ea41b7e713ef24",
+     "bytes": 750455,
      "last_modified_commit": "dbdd92aef9507d13e92ea791e501cbc2599ab7cc"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -3027,7 +3027,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -3062,7 +3062,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -3097,7 +3097,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -3132,7 +3132,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -3161,7 +3161,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "go-repo-testdata",
     "go_toolchain": "go1.26.7",
     "platform": "any",
@@ -4401,7 +4401,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "go1.27.3",
     "platform": "darwin",
@@ -5241,7 +5241,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "go1.27.3",
     "platform": "darwin",
@@ -5273,13 +5273,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-cli/tests/fixtures/rust_differential_go.linux.json",
-     "sha256": "1547aaab10b6e9c339c552d03b96f6e5926dc5f3fa5b6bb7feacbadbdb573653",
-     "bytes": 745694,
+     "sha256": "59470c912bf0e42b3d25333cdee726cee6b6bf146b99552164aeab0bd7cf5714",
+     "bytes": 745570,
      "last_modified_commit": "dbdd92aef9507d13e92ea791e501cbc2599ab7cc"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "linux",
@@ -5314,7 +5314,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "linux",
@@ -5339,7 +5339,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "hand-authored",
     "go_toolchain": "n/a (hand-authored, no Go involved)",
     "platform": "any",
@@ -5364,7 +5364,7 @@
     }
    ],
    "provenance": {
-    "sealed_at_commit": "0b187fd4e245cf0e4cf38539c0cb1305ebe55804",
+    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
     "origin": "hand-authored",
     "go_toolchain": "n/a (hand-authored, no Go involved)",
     "platform": "any",

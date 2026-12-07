@@ -5,9 +5,7 @@ use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
-#[cfg(test)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[path = "guard_paths.rs"]
 mod paths;
@@ -342,11 +340,13 @@ fn go_html_escape(text: &str) -> String {
 
 pub(crate) fn source_path(source: Source) -> PathBuf {
     let home = symbrain_core::xdg::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    if source.client == "opencode" {
+        return opencode_source_path(&home);
+    }
     let parts: &[&str] = match source.client {
         "hermes" => &[".config", "hermes", "config.json"],
         "cursor" => &[".cursor", "mcp.json"],
         "vscode" => &[".vscode", "mcp.json"],
-        "opencode" => &[".config", "opencode", "config.json"],
         "claude-desktop" if cfg!(target_os = "macos") => &[
             "Library",
             "Application Support",
@@ -362,6 +362,24 @@ pub(crate) fn source_path(source: Source) -> PathBuf {
         _ => return PathBuf::new(),
     };
     join_native_path(&home, parts)
+}
+
+fn opencode_source_path(home: &Path) -> PathBuf {
+    const CANDIDATES: [&str; 3] = ["opencode.jsonc", "opencode.json", "config.json"];
+    let xdg_dir = env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(|v| join_native_path(Path::new(&v), &["opencode"]));
+    let home_dir = join_native_path(home, &[".config", "opencode"]);
+    for dir in xdg_dir.iter().chain(std::iter::once(&home_dir)) {
+        for candidate in CANDIDATES {
+            let path = join_native_path(dir, &[candidate]);
+            if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file()) {
+                return path;
+            }
+        }
+    }
+    let default_dir = xdg_dir.as_ref().unwrap_or(&home_dir);
+    join_native_path(default_dir, &[CANDIDATES[0]])
 }
 
 fn view(server: Server) -> ServerView {

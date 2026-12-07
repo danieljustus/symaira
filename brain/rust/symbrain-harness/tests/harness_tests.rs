@@ -438,3 +438,73 @@ fn failed_remove_is_rollback_safe() {
     assert!(!document.remove_server("missing"));
     assert_eq!(document.marshal().unwrap(), snapshot);
 }
+
+#[test]
+fn opencode_jsonc_preserves_comments_and_trailing_commas_across_install_and_uninstall() {
+    let harness = lookup("opencode").unwrap();
+    let initial = br#"{
+  // User OpenCode configuration
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    /* keep existing servers */
+    "servers": {
+      "other": {
+        "type": "remote",
+        "url": "https://example.test/mcp",
+      },
+    },
+  },
+}
+"#;
+    let mut document = parse(harness, initial).unwrap();
+    document.set_server(SERVER_NAME, Entry::new("personal"));
+    let installed = String::from_utf8(document.marshal().unwrap()).unwrap();
+    assert!(installed.contains("// User OpenCode configuration"));
+    assert!(installed.contains("/* keep existing servers */"));
+    assert!(installed.contains("\"url\": \"https://example.test/mcp\","));
+    assert!(installed.contains("\"symbrain\""));
+
+    let reparsed = parse(harness, installed.as_bytes()).unwrap();
+    assert_eq!(reparsed.server_names(), ["other", "symbrain"]);
+    let entry = reparsed.server(SERVER_NAME).unwrap();
+    assert_eq!(entry.command, "symbrain");
+    assert_eq!(entry.args, ["mcp", "--profile", "personal"]);
+
+    let mut updating = parse(harness, installed.as_bytes()).unwrap();
+    updating.set_server(SERVER_NAME, Entry::new("work"));
+    let updated = String::from_utf8(updating.marshal().unwrap()).unwrap();
+    assert!(updated.contains("// User OpenCode configuration"));
+    assert!(updated.contains("/* keep existing servers */"));
+    assert_eq!(
+        parse(harness, updated.as_bytes())
+            .unwrap()
+            .server(SERVER_NAME)
+            .unwrap()
+            .args,
+        ["mcp", "--profile", "work"]
+    );
+
+    let mut removing = parse(harness, updated.as_bytes()).unwrap();
+    assert!(removing.remove_server(SERVER_NAME));
+    let uninstalled = String::from_utf8(removing.marshal().unwrap()).unwrap();
+    assert!(uninstalled.contains("// User OpenCode configuration"));
+    assert!(uninstalled.contains("/* keep existing servers */"));
+    assert!(uninstalled.contains("\"other\""));
+    assert!(!uninstalled.contains("\"symbrain\""));
+    let final_doc = parse(harness, uninstalled.as_bytes()).unwrap();
+    assert_eq!(final_doc.server_names(), ["other"]);
+}
+
+#[test]
+fn opencode_jsonc_refuses_duplicate_container_keys_without_stripping_comments() {
+    let harness = lookup("opencode").unwrap();
+    let duplicate_mcp = br#"{
+  // keep comment
+  "mcp": {},
+  "mcp": {"servers": {}},
+}
+"#;
+    let mut doc = parse(harness, duplicate_mcp).unwrap();
+    doc.set_server(SERVER_NAME, Entry::new("personal"));
+    assert!(doc.marshal().is_err());
+}

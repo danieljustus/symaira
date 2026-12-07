@@ -173,3 +173,23 @@ fn directory_read_failure_is_a_read_error_with_go_errno_text() {
     assert_eq!(failure.op, "read");
     assert!(read_error_message(&dir, &failure).ends_with(": is a directory"));
 }
+
+#[test]
+fn opencode_v2_jsonc_with_mcp_servers_and_command_array_is_discovered() {
+    let input = br#"{
+  // OpenCode 2.x JSONC
+  "mcp": {
+    "servers": {
+      "symbrain": {
+        "type": "local",
+        "command": ["symbrain", "mcp", "--profile", "personal"],
+      },
+    },
+  },
+}"#;
+    let parsed = parse_config(input, "mcp").expect("OpenCode v2 JSONC");
+    let entry = &parsed["symbrain"];
+    assert_eq!(entry.command, "symbrain");
+    assert_eq!(entry.args, ["mcp", "--profile", "personal"]);
+    assert_eq!(entry.transport(), "stdio");
+}

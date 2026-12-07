@@ -28,7 +28,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -79,7 +79,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/home/.claude.json (harness: claude, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/home/.claude.json (harness: claude, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -125,7 +125,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/home/Library/Application Support/Claude/claude_desktop_config.json (harness: claude-desktop, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/home/Library/Application Support/Claude/claude_desktop_config.json (harness: claude-desktop, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -186,7 +186,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/config/opencode/opencode.jsonc (harness: opencode, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/config/opencode/opencode.jsonc (harness: opencode, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -208,7 +208,7 @@
           "path": "config/opencode/opencode.jsonc",
           "type": "file",
           "mode": 384,
-          "bytes": "ewogICJtY3BTZXJ2ZXJzIjogewogICAgInN5bWJyYWluIjogewogICAgICAiY29tbWFuZCI6ICJzeW1icmFpbiIsCiAgICAgICJhcmdzIjogWwogICAgICAgICJtY3AiLAogICAgICAgICItLXByb2ZpbGUiLAogICAgICAgICJwZXJzb25hbCIKICAgICAgXQogICAgfQogIH0KfQo="
+          "bytes": "ewogICJtY3AiOiB7CiAgICAic2VydmVycyI6IHsKICAgICAgInN5bWJyYWluIjogewogICAgICAgICJ0eXBlIjogImxvY2FsIiwKICAgICAgICAiY29tbWFuZCI6IFsKICAgICAgICAgICJzeW1icmFpbiIsCiAgICAgICAgICAibWNwIiwKICAgICAgICAgICItLXByb2ZpbGUiLAogICAgICAgICAgInBlcnNvbmFsIgogICAgICAgIF0KICAgICAgfQogICAgfQogIH0KfQo="
         },
         {
           "path": "data",
@@ -237,7 +237,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/home/.codex/config.toml (harness: codex, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/home/.codex/config.toml (harness: codex, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -288,7 +288,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/home/.gemini/config/mcp_config.json (harness: antigravity, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/home/.gemini/config/mcp_config.json (harness: antigravity, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -342,7 +342,7 @@
         "claude"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/home/.claude.json (harness: claude, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/home/.claude.json (harness: claude, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -397,7 +397,7 @@
         "claude"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/home/.claude.json (harness: claude, profile: restricted)\n",
+      "stdout": "installed symbrain into <root>/home/.claude.json (harness: claude, profile: restricted)\n",
       "stderr": "",
       "files": [
         {
@@ -453,7 +453,7 @@
       ],
       "exit": 2,
       "stdout": "",
-      "stderr": "symbrain install: config: failed to load \u003croot\u003e/config/symbrain/config.toml: global config error: failed to parse \u003croot\u003e/config/symbrain/config.toml: toml: line 1 (last key \"invalid\"): expected value but found \"unterminated\" instead\n",
+      "stderr": "symbrain install: config: failed to load <root>/config/symbrain/config.toml: global config error: failed to parse <root>/config/symbrain/config.toml: toml: line 1 (last key \"invalid\"): expected value but found \"unterminated\" instead\n",
       "files": [
         {
           "path": "cache",
@@ -542,7 +542,7 @@
       ],
       "exit": 2,
       "stdout": "",
-      "stderr": "symbrain install: \u003croot\u003e/home/.claude.json: harness: claude config is not valid json; refusing to edit a config symbrain cannot parse: parse json: invalid character 'n'\n",
+      "stderr": "symbrain install: <root>/home/.claude.json: harness: claude config is not valid json; refusing to edit a config symbrain cannot parse: parse json: invalid character 'n'\n",
       "files": [
         {
           "path": "cache",
@@ -587,7 +587,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "backed up \u003croot\u003e/home/.cursor/mcp.json to \u003croot\u003e/home/.cursor/mcp.json.bak.\u003ctimestamp\u003e\nmigrated superseded core entries: old-memory (superseded symmemory), old-skills (superseded symskills) (roll back by restoring \u003croot\u003e/home/.cursor/mcp.json.bak.\u003ctimestamp\u003e)\ninstalled symbrain into \u003croot\u003e/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
+      "stdout": "backed up <root>/home/.cursor/mcp.json to <root>/home/.cursor/mcp.json.bak.<timestamp>\nmigrated superseded core entries: old-memory (superseded symmemory), old-skills (superseded symskills) (roll back by restoring <root>/home/.cursor/mcp.json.bak.<timestamp>)\ninstalled symbrain into <root>/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -622,7 +622,7 @@
           "bytes": "ewogICJtY3BTZXJ2ZXJzIjogewogICAgInZhdWx0IjogewogICAgICAiY29tbWFuZCI6ICJzeW12YXVsdCIKICAgIH0sCiAgICAib3RoZXIiOiB7CiAgICAgICJjb21tYW5kIjogIm90aGVyIgogICAgfSwKICAgICJzeW1icmFpbiI6IHsKICAgICAgImNvbW1hbmQiOiAic3ltYnJhaW4iLAogICAgICAiYXJncyI6IFsKICAgICAgICAibWNwIiwKICAgICAgICAiLS1wcm9maWxlIiwKICAgICAgICAicGVyc29uYWwiCiAgICAgIF0KICAgIH0KICB9Cn0K"
         },
         {
-          "path": "home/.cursor/mcp.json.bak.\u003ctimestamp\u003e",
+          "path": "home/.cursor/mcp.json.bak.<timestamp>",
           "type": "file",
           "mode": 416,
           "bytes": "eyJtY3BTZXJ2ZXJzIjp7Im9sZC1tZW1vcnkiOnsiY29tbWFuZCI6Ii9vcHQvYmluL3N5bW1lbW9yeSJ9LCJvbGQtc2tpbGxzIjp7ImNvbW1hbmQiOiJzeW1za2lsbHMifSwidmF1bHQiOnsiY29tbWFuZCI6InN5bXZhdWx0In0sIm90aGVyIjp7ImNvbW1hbmQiOiJvdGhlciJ9fX0="
@@ -645,7 +645,7 @@
         "--keep-superseded"
       ],
       "exit": 0,
-      "stdout": "backed up \u003croot\u003e/home/.cursor/mcp.json to \u003croot\u003e/home/.cursor/mcp.json.bak.\u003ctimestamp\u003e\ninstalled symbrain into \u003croot\u003e/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
+      "stdout": "backed up <root>/home/.cursor/mcp.json to <root>/home/.cursor/mcp.json.bak.<timestamp>\ninstalled symbrain into <root>/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -680,7 +680,7 @@
           "bytes": "ewogICJtY3BTZXJ2ZXJzIjogewogICAgIm9sZC1tZW1vcnkiOiB7CiAgICAgICJjb21tYW5kIjogIi9vcHQvYmluL3N5bW1lbW9yeSIKICAgIH0sCiAgICAib2xkLXNraWxscyI6IHsKICAgICAgImNvbW1hbmQiOiAic3ltc2tpbGxzIgogICAgfSwKICAgICJ2YXVsdCI6IHsKICAgICAgImNvbW1hbmQiOiAic3ltdmF1bHQiCiAgICB9LAogICAgIm90aGVyIjogewogICAgICAiY29tbWFuZCI6ICJvdGhlciIKICAgIH0sCiAgICAic3ltYnJhaW4iOiB7CiAgICAgICJjb21tYW5kIjogInN5bWJyYWluIiwKICAgICAgImFyZ3MiOiBbCiAgICAgICAgIm1jcCIsCiAgICAgICAgIi0tcHJvZmlsZSIsCiAgICAgICAgInBlcnNvbmFsIgogICAgICBdCiAgICB9CiAgfQp9Cg=="
         },
         {
-          "path": "home/.cursor/mcp.json.bak.\u003ctimestamp\u003e",
+          "path": "home/.cursor/mcp.json.bak.<timestamp>",
           "type": "file",
           "mode": 416,
           "bytes": "eyJtY3BTZXJ2ZXJzIjp7Im9sZC1tZW1vcnkiOnsiY29tbWFuZCI6Ii9vcHQvYmluL3N5bW1lbW9yeSJ9LCJvbGQtc2tpbGxzIjp7ImNvbW1hbmQiOiJzeW1za2lsbHMifSwidmF1bHQiOnsiY29tbWFuZCI6InN5bXZhdWx0In0sIm90aGVyIjp7ImNvbW1hbmQiOiJvdGhlciJ9fX0="
@@ -704,7 +704,7 @@
         "PROJECT"
       ],
       "exit": 0,
-      "stdout": "installed symbrain into \u003croot\u003e/project/.mcp.json (harness: claude, profile: personal)\n",
+      "stdout": "installed symbrain into <root>/project/.mcp.json (harness: claude, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -793,7 +793,7 @@
         "--dry-run"
       ],
       "exit": 0,
-      "stdout": "--- \u003croot\u003e/home/.cursor/mcp.json\n+++ \u003croot\u003e/home/.cursor/mcp.json\n@@ -1,1 +1,15 @@\n-{\"mcpServers\":{\"other\":{\"command\":\"other\"}}}\n+{\n+  \"mcpServers\": {\n+    \"other\": {\n+      \"command\": \"other\"\n+    },\n+    \"symbrain\": {\n+      \"command\": \"symbrain\",\n+      \"args\": [\n+        \"mcp\",\n+        \"--profile\",\n+        \"personal\"\n+      ]\n+    }\n+  }\n+}\n",
+      "stdout": "--- <root>/home/.cursor/mcp.json\n+++ <root>/home/.cursor/mcp.json\n@@ -1,1 +1,15 @@\n-{\"mcpServers\":{\"other\":{\"command\":\"other\"}}}\n+{\n+  \"mcpServers\": {\n+    \"other\": {\n+      \"command\": \"other\"\n+    },\n+    \"symbrain\": {\n+      \"command\": \"symbrain\",\n+      \"args\": [\n+        \"mcp\",\n+        \"--profile\",\n+        \"personal\"\n+      ]\n+    }\n+  }\n+}\n",
       "stderr": "",
       "files": [
         {
@@ -842,7 +842,7 @@
         "cursor"
       ],
       "exit": 0,
-      "stdout": "\u003croot\u003e/home/.cursor/mcp.json: symbrain is not installed, nothing to do\n",
+      "stdout": "<root>/home/.cursor/mcp.json: symbrain is not installed, nothing to do\n",
       "stderr": "",
       "files": [
         {
@@ -891,7 +891,7 @@
         "cursor"
       ],
       "exit": 0,
-      "stdout": "\u003croot\u003e/home/.cursor/mcp.json: no config file found, nothing to uninstall\n",
+      "stdout": "<root>/home/.cursor/mcp.json: no config file found, nothing to uninstall\n",
       "stderr": "",
       "files": [
         {
@@ -929,7 +929,7 @@
         "cursor"
       ],
       "exit": 0,
-      "stdout": "\u003croot\u003e/home/.cursor/mcp.json: symbrain is not installed, nothing to do\n",
+      "stdout": "<root>/home/.cursor/mcp.json: symbrain is not installed, nothing to do\n",
       "stderr": "",
       "files": [
         {
@@ -978,7 +978,7 @@
         "cursor"
       ],
       "exit": 0,
-      "stdout": "backed up \u003croot\u003e/home/.cursor/mcp.json to \u003croot\u003e/home/.cursor/mcp.json.bak.\u003ctimestamp\u003e\nremoved symbrain from \u003croot\u003e/home/.cursor/mcp.json (harness: cursor)\n",
+      "stdout": "backed up <root>/home/.cursor/mcp.json to <root>/home/.cursor/mcp.json.bak.<timestamp>\nremoved symbrain from <root>/home/.cursor/mcp.json (harness: cursor)\n",
       "stderr": "",
       "files": [
         {
@@ -1013,7 +1013,7 @@
           "bytes": "ewogICJtY3BTZXJ2ZXJzIjogewogICAgIm90aGVyIjogewogICAgICAiY29tbWFuZCI6ICJvdGhlciIKICAgIH0KICB9Cn0K"
         },
         {
-          "path": "home/.cursor/mcp.json.bak.\u003ctimestamp\u003e",
+          "path": "home/.cursor/mcp.json.bak.<timestamp>",
           "type": "file",
           "mode": 416,
           "bytes": "eyJtY3BTZXJ2ZXJzIjp7Im90aGVyIjp7ImNvbW1hbmQiOiJvdGhlciJ9LCJzeW1icmFpbiI6eyJjb21tYW5kIjoic3ltYnJhaW4iLCJhcmdzIjpbIm1jcCIsIi0tcHJvZmlsZSIsInBlcnNvbmFsIl19fX0="
@@ -1035,7 +1035,7 @@
         "personal"
       ],
       "exit": 0,
-      "stdout": "backed up \u003croot\u003e/home/.cursor/mcp.json to \u003croot\u003e/home/.cursor/mcp.json.bak.\u003ctimestamp\u003e\ninstalled symbrain into \u003croot\u003e/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
+      "stdout": "backed up <root>/home/.cursor/mcp.json to <root>/home/.cursor/mcp.json.bak.<timestamp>\ninstalled symbrain into <root>/home/.cursor/mcp.json (harness: cursor, profile: personal)\n",
       "stderr": "",
       "files": [
         {
@@ -1070,13 +1070,13 @@
           "bytes": "ewogICJtY3BTZXJ2ZXJzIjogewogICAgIm90aGVyIjogewogICAgICAiY29tbWFuZCI6ICJvdGhlciIKICAgIH0sCiAgICAic3ltYnJhaW4iOiB7CiAgICAgICJjb21tYW5kIjogInN5bWJyYWluIiwKICAgICAgImFyZ3MiOiBbCiAgICAgICAgIm1jcCIsCiAgICAgICAgIi0tcHJvZmlsZSIsCiAgICAgICAgInBlcnNvbmFsIgogICAgICBdCiAgICB9CiAgfQp9Cg=="
         },
         {
-          "path": "home/.cursor/mcp.json.bak.\u003ctimestamp\u003e",
+          "path": "home/.cursor/mcp.json.bak.<timestamp>",
           "type": "file",
           "mode": 384,
           "bytes": "cmVzZXJ2ZWQgcm9sbGJhY2s="
         },
         {
-          "path": "home/.cursor/mcp.json.bak.\u003ctimestamp\u003e",
+          "path": "home/.cursor/mcp.json.bak.<timestamp>",
           "type": "file",
           "mode": 416,
           "bytes": "eyJtY3BTZXJ2ZXJzIjp7Im90aGVyIjp7ImNvbW1hbmQiOiJvdGhlciJ9fX0="

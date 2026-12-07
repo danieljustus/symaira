@@ -2,6 +2,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::json::{self, Object, Value};
+use crate::jsonc::{self, ServerEdit};
 use crate::toml_backend;
 use crate::{Entry, Format, Harness, HarnessError, ServerInfo};
 
@@ -15,6 +16,8 @@ enum Backend {
         root: Value,
         servers_key: String,
         opencode: bool,
+        raw: Option<Vec<u8>>,
+        edits: Vec<ServerEdit>,
     },
     Toml {
         document: toml_edit::DocumentMut,
@@ -35,6 +38,8 @@ pub fn empty(harness: &Harness) -> Document {
             root: Value::Object(Object::new()),
             servers_key: key,
             opencode: harness.uses_opencode_json(),
+            raw: None,
+            edits: Vec::new(),
         },
     };
     Document { backend }
@@ -65,6 +70,9 @@ pub fn parse(harness: &Harness, data: &[u8]) -> Result<Document, HarnessError> {
             root: crate::json::decode_harness_json(harness, data).map_err(HarnessError::Json)?,
             servers_key: key,
             opencode: harness.uses_opencode_json(),
+            raw: (harness.uses_opencode_json() && jsonc::has_jsonc_syntax(data))
+                .then(|| data.to_vec()),
+            edits: Vec::new(),
         },
         Format::Toml => {
             // Go's BurntSushi/toml decides validity and the error text; the
@@ -108,6 +116,7 @@ impl Document {
                 root,
                 servers_key,
                 opencode,
+                ..
             } => json::read_server_maps(root, servers_key, *opencode)
                 .into_iter()
                 .find_map(|map| map.get(name))
@@ -127,6 +136,7 @@ impl Document {
                 root,
                 servers_key,
                 opencode,
+                ..
             } => json::read_server_maps(root, servers_key, *opencode)
                 .into_iter()
                 .find_map(|map| map.get(name))
@@ -147,6 +157,7 @@ impl Document {
                 root,
                 servers_key,
                 opencode,
+                ..
             } => json::read_server_maps(root, servers_key, *opencode)
                 .into_iter()
                 .flat_map(|map| map.keys.iter().cloned())
@@ -165,11 +176,23 @@ impl Document {
     pub fn set_server(&mut self, name: &str, entry: Entry) {
         match &mut self.backend {
             Backend::Json {
-                root, servers_key, ..
+                root,
+                servers_key,
+                opencode,
+                edits,
+                ..
             } => {
-                json::ensure_server_map(root, servers_key);
-                if let Some(map) = json::server_map_mut(root, servers_key) {
-                    map.set(name, json::entry_value(entry));
+                if *opencode {
+                    json::ensure_opencode_server_map(root);
+                    if let Some(map) = json::opencode_server_map_mut(root) {
+                        map.set(name, json::opencode_entry_value(entry.clone()));
+                    }
+                    edits.push(ServerEdit::Set(name.to_owned(), entry));
+                } else {
+                    json::ensure_server_map(root, servers_key);
+                    if let Some(map) = json::server_map_mut(root, servers_key) {
+                        map.set(name, json::entry_value(entry));
+                    }
                 }
             }
             Backend::Toml {
@@ -183,12 +206,24 @@ impl Document {
     pub fn remove_server(&mut self, name: &str) -> bool {
         match &mut self.backend {
             Backend::Json {
-                root, servers_key, ..
+                root,
+                servers_key,
+                opencode,
+                edits,
+                ..
             } => {
-                let removed =
-                    json::server_map_mut(root, servers_key).is_some_and(|map| map.remove(name));
-                json::remove_empty_server_map(root, servers_key, removed);
-                removed
+                if *opencode {
+                    let removed = json::remove_opencode_server(root, name);
+                    if removed {
+                        edits.push(ServerEdit::Remove(name.to_owned()));
+                    }
+                    removed
+                } else {
+                    let removed =
+                        json::server_map_mut(root, servers_key).is_some_and(|map| map.remove(name));
+                    json::remove_empty_server_map(root, servers_key, removed);
+                    removed
+                }
             }
             Backend::Toml {
                 document,
@@ -203,6 +238,22 @@ impl Document {
     /// Returns an encoding error if the backend cannot serialize its contents.
     pub fn marshal(&self) -> Result<Vec<u8>, HarnessError> {
         match &self.backend {
+            Backend::Json {
+                root,
+                opencode,
+                raw: Some(raw),
+                edits,
+                ..
+            } if *opencode => {
+                if edits.is_empty() {
+                    return Ok(raw.clone());
+                }
+                let updated =
+                    jsonc::apply_opencode_edits(raw, edits).map_err(HarnessError::Encode)?;
+                crate::go_json::decode_object(&jsonc::strip(&updated))
+                    .map_err(HarnessError::Encode)?;
+                Ok(updated)
+            }
             Backend::Json { root, .. } => Ok(json::marshal(root)),
             Backend::Toml { document, .. } => Ok(document.to_string().into_bytes()),
         }

@@ -78,14 +78,46 @@ impl Target {
         self.relative_path
     }
 
-    /// Resolves the output path under a project directory after validation.
+    /// Returns whether this target writes to a global user config location
+    /// rather than inside the project directory.
+    #[must_use]
+    pub const fn is_global(self) -> bool {
+        matches!(self.capability, InstructionAdapter::OpenCode)
+    }
+
+    /// Resolves the trusted root directory for this target.
+    ///
+    /// Project-local targets return `project_dir`. Global targets (`OpenCode`)
+    /// resolve `$XDG_CONFIG_HOME`, falling back to `$HOME/.config`.
+    ///
+    /// # Errors
+    /// Returns [`AdapterError::Harness`] if a global target cannot resolve the
+    /// home directory.
+    pub fn base_dir(self, project_dir: &Path) -> Result<PathBuf, AdapterError> {
+        if !self.is_global() {
+            return Ok(project_dir.to_path_buf());
+        }
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            return Ok(PathBuf::from(xdg));
+        }
+        let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = std::env::var_os(home_var).filter(|v| !v.is_empty()).ok_or_else(|| {
+            AdapterError::Harness(HarnessError::Unsupported(
+                "unable to resolve home directory".to_owned(),
+            ))
+        })?;
+        Ok(PathBuf::from(home).join(".config"))
+    }
+
+    /// Resolves the output path for this target after validation.
     ///
     /// # Errors
     /// Returns [`AdapterError::InvalidTargetPath`] if the fixed path is not a
-    /// safe relative file path.
+    /// safe relative file path, or [`AdapterError::Harness`] if a global
+    /// target cannot resolve its config root.
     pub fn path(self, project_dir: &Path) -> Result<PathBuf, AdapterError> {
         validate_relative_target_path(Path::new(self.relative_path))?;
-        Ok(project_dir.join(self.relative_path))
+        Ok(self.base_dir(project_dir)?.join(self.relative_path))
     }
 
     /// Renders this target while preserving bytes outside its managed block.
@@ -157,7 +189,8 @@ impl Target {
         canonical_content: &[u8],
         project_dir: &Path,
     ) -> Result<Rendered, AdapterError> {
-        let atomic = AtomicFile::open(project_dir, Path::new(self.relative_path), true)
+        let base_dir = self.base_dir(project_dir)?;
+        let atomic = AtomicFile::open(&base_dir, Path::new(self.relative_path), true)
             .map_err(AdapterError::Io)?;
         let actual = match atomic.read_bounded() {
             Ok(bytes) => bytes,
@@ -176,7 +209,7 @@ impl Target {
 ///
 /// Harness selection is delegated to the nine-entry `symbrain-harness`
 /// registry. A successful `None` means the registered harness intentionally
-/// has no instruction adapter (five current harnesses have this result).
+/// has no instruction adapter (four current harnesses have this result).
 ///
 /// # Errors
 /// Returns the registry's unknown-harness error for an unregistered name.
@@ -196,7 +229,7 @@ pub fn adapter_for_harness(name: &str) -> Result<Option<Target>, AdapterError> {
     target_for_harness(name)
 }
 
-/// Returns all four adapter targets in canonical harness registry order.
+/// Returns all five adapter targets in canonical harness registry order.
 ///
 /// The list is derived from [`symbrain_harness::all`], not from a second
 /// harness-name table.
@@ -255,6 +288,7 @@ fn target_for_registered_harness(
         InstructionAdapter::Agents => "AGENTS.md",
         InstructionAdapter::Claude => "CLAUDE.md",
         InstructionAdapter::Cursor => ".cursor/rules/symbrain.mdc",
+        InstructionAdapter::OpenCode => "opencode/AGENTS.md",
         InstructionAdapter::Antigravity => "GEMINI.md",
         InstructionAdapter::None => return None,
     };

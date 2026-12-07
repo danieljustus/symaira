@@ -5,7 +5,7 @@
       "--help"
     ],
     "exit_code": 0,
-    "stdout": "symbrain — portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain \u003ccommand\u003e [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create \u003cpath\u003e and set \u003cpath.field\u003e read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide \u003crequest-id\u003e --approve|--deny\n\nRun 'symbrain \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stdout": "symbrain \u2014 portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain <command> [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create <path> and set <path.field> read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide <request-id> --approve|--deny\n\nRun 'symbrain <command> --help' for details on a specific command.\n",
     "stderr": "",
     "description": "top-level --help prints full usage"
   },
@@ -15,7 +15,7 @@
       "-h"
     ],
     "exit_code": 0,
-    "stdout": "symbrain — portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain \u003ccommand\u003e [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create \u003cpath\u003e and set \u003cpath.field\u003e read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide \u003crequest-id\u003e --approve|--deny\n\nRun 'symbrain \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stdout": "symbrain \u2014 portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain <command> [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create <path> and set <path.field> read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide <request-id> --approve|--deny\n\nRun 'symbrain <command> --help' for details on a specific command.\n",
     "stderr": "",
     "description": "top-level -h prints full usage"
   },
@@ -25,7 +25,7 @@
       "help"
     ],
     "exit_code": 0,
-    "stdout": "symbrain — portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain \u003ccommand\u003e [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create \u003cpath\u003e and set \u003cpath.field\u003e read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide \u003crequest-id\u003e --approve|--deny\n\nRun 'symbrain \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stdout": "symbrain \u2014 portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain <command> [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create <path> and set <path.field> read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide <request-id> --approve|--deny\n\nRun 'symbrain <command> --help' for details on a specific command.\n",
     "stderr": "",
     "description": "top-level help prints full usage"
   },
@@ -33,7 +33,7 @@
     "id": "go",
     "args": [],
     "exit_code": 2,
-    "stdout": "symbrain — portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain \u003ccommand\u003e [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create \u003cpath\u003e and set \u003cpath.field\u003e read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide \u003crequest-id\u003e --approve|--deny\n\nRun 'symbrain \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stdout": "symbrain \u2014 portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain <command> [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create <path> and set <path.field> read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide <request-id> --approve|--deny\n\nRun 'symbrain <command> --help' for details on a specific command.\n",
     "stderr": "",
     "description": "no arguments prints usage"
   },
@@ -44,7 +44,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain: unknown command \"bogus\"\n\nsymbrain — portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain \u003ccommand\u003e [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create \u003cpath\u003e and set \u003cpath.field\u003e read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide \u003crequest-id\u003e --approve|--deny\n\nRun 'symbrain \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stderr": "symbrain: unknown command \"bogus\"\n\nsymbrain \u2014 portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain <command> [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create <path> and set <path.field> read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide <request-id> --approve|--deny\n\nRun 'symbrain <command> --help' for details on a specific command.\n",
     "description": "unknown command prints usage to stderr"
   },
   {
@@ -53,7 +53,7 @@
       "version"
     ],
     "exit_code": 0,
-    "stdout": "symbrain dev\n  go      \u003cgo\u003e\n  os/arch \u003cos/arch\u003e\n",
+    "stdout": "symbrain dev\n  go      <go>\n  os/arch <os/arch>\n",
     "stderr": "",
     "description": "version bare prints human-readable"
   },
@@ -175,7 +175,7 @@
       "path"
     ],
     "exit_code": 0,
-    "stdout": "\u003croot\u003e/home/.config/symbrain/config.toml\n",
+    "stdout": "<root>/home/.config/symbrain/config.toml\n",
     "stderr": "",
     "description": "config path prints path"
   },
@@ -210,7 +210,7 @@
       "get"
     ],
     "exit_code": 0,
-    "stdout": "(no config file at \u003croot\u003e/home/.config/symbrain/config.toml)\n",
+    "stdout": "(no config file at <root>/home/.config/symbrain/config.toml)\n",
     "stderr": "",
     "description": "config get prints whole file"
   },
@@ -223,7 +223,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain config get: key \"nonexistent.key\" is not set in \u003croot\u003e/home/.config/symbrain/config.toml\n",
+    "stderr": "symbrain config get: key \"nonexistent.key\" is not set in <root>/home/.config/symbrain/config.toml\n",
     "description": "config get missing key"
   },
   {
@@ -234,7 +234,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain config set: want exactly \u003ckey\u003e \u003cvalue\u003e\n",
+    "stderr": "symbrain config set: want exactly <key> <value>\n",
     "description": "config set missing args"
   },
   {
@@ -256,7 +256,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "usage: symbrain profile show \u003cname\u003e [--json]\n",
+    "stderr": "usage: symbrain profile show <name> [--json]\n",
     "description": "profile show missing name"
   },
   {
@@ -267,7 +267,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "usage: symbrain profile add \u003cname\u003e [--from personal|restricted]\n",
+    "stderr": "usage: symbrain profile add <name> [--from personal|restricted]\n",
     "description": "profile add missing name"
   },
   {
@@ -278,7 +278,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "usage: symbrain profile remove \u003cname\u003e [--force] [--project \u003cdir\u003e]\n",
+    "stderr": "usage: symbrain profile remove <name> [--force] [--project <dir>]\n",
     "description": "profile remove missing name"
   },
   {
@@ -309,7 +309,7 @@
       "init"
     ],
     "exit_code": 0,
-    "stdout": "created \u003croot\u003e/home/.config/symbrain/config.toml\ncreated \u003croot\u003e/home/.config/symbrain/profiles/personal.toml\ncreated \u003croot\u003e/home/.config/symbrain/profiles/restricted.toml\ncreated \u003croot\u003e/home/.config/symbrain/profiles/foreign-read-only.toml\n",
+    "stdout": "created <root>/home/.config/symbrain/config.toml\ncreated <root>/home/.config/symbrain/profiles/personal.toml\ncreated <root>/home/.config/symbrain/profiles/restricted.toml\ncreated <root>/home/.config/symbrain/profiles/foreign-read-only.toml\n",
     "stderr": "",
     "description": "init"
   },
@@ -394,7 +394,7 @@
       "sync"
     ],
     "exit_code": 0,
-    "stdout": "Instruction targets:\n  claude:      created\n  claude-desktop: skipped (harness \"claude-desktop\" has no instruction adapter)\n  cursor:      created\n  opencode:    skipped (harness \"opencode\" has no instruction adapter)\n  codex:       skipped (harness \"codex\" has no instruction adapter)\n  antigravity: created\n  agents:      created\n  hermes:      skipped (harness \"hermes\" has no instruction adapter)\n  openclaw:    skipped (harness \"openclaw\" has no instruction adapter)\n\nSkills:\n  claude:      ok (no skills rendered)\n  claude-desktop: skipped (no skill target for harness \"claude-desktop\")\n  cursor:      skipped (no skill target for harness \"cursor\")\n  opencode:    ok (no skills rendered)\n  codex:       ok (no skills rendered)\n  antigravity: ok (no skills rendered)\n  agents:      skipped (no skill target for harness \"agents\")\n  hermes:      ok (no skills rendered)\n  openclaw:    ok (no skills rendered)\n",
+    "stdout": "Instruction targets:\n  claude:      created\n  claude-desktop: skipped (harness \"claude-desktop\" has no instruction adapter)\n  cursor:      created\n  opencode:    created\n  codex:       skipped (harness \"codex\" has no instruction adapter)\n  antigravity: created\n  agents:      created\n  hermes:      skipped (harness \"hermes\" has no instruction adapter)\n  openclaw:    skipped (harness \"openclaw\" has no instruction adapter)\n\nSkills:\n  claude:      ok (no skills rendered)\n  claude-desktop: skipped (no skill target for harness \"claude-desktop\")\n  cursor:      skipped (no skill target for harness \"cursor\")\n  opencode:    ok (no skills rendered)\n  codex:       ok (no skills rendered)\n  antigravity: ok (no skills rendered)\n  agents:      skipped (no skill target for harness \"agents\")\n  hermes:      ok (no skills rendered)\n  openclaw:    ok (no skills rendered)\n",
     "stderr": "",
     "description": "sync"
   },
@@ -416,7 +416,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain harness — inspect configured AI harnesses\n\nUsage:\n  symbrain harness list [--project DIR]\n  symbrain harness health [--harness NAME] [--project DIR]\n\nThe global --output table|json flag (or --json) selects the output format.\n",
+    "stderr": "symbrain harness \u2014 inspect configured AI harnesses\n\nUsage:\n  symbrain harness list [--project DIR]\n  symbrain harness health [--harness NAME] [--project DIR]\n\nThe global --output table|json flag (or --json) selects the output format.\n",
     "description": "harness missing subcommand"
   },
   {
@@ -426,7 +426,7 @@
       "list"
     ],
     "exit_code": 0,
-    "stdout": "claude\tClaude Code\n  global\t\u003croot\u003e/home/.claude.json\tmissing\tservers=(none)\n\nclaude-desktop\tClaude Desktop\n  global\t\u003croot\u003e/home/\u003cclaude-desktop-dir\u003e/claude_desktop_config.json\tmissing\tservers=(none)\n\ncursor\tCursor\n  global\t\u003croot\u003e/home/.cursor/mcp.json\tmissing\tservers=(none)\n\nopencode\tOpenCode\n  global\t\u003croot\u003e/home/.config/opencode/opencode.jsonc\tmissing\tservers=(none)\n\ncodex\tCodex CLI\n  global\t\u003croot\u003e/home/.codex/config.toml\tmissing\tservers=(none)\n\nantigravity\tAntigravity\n  global\t\u003croot\u003e/home/.gemini/config/mcp_config.json\tmissing\tservers=(none)\n\n",
+    "stdout": "claude\tClaude Code\n  global\t<root>/home/.claude.json\tmissing\tservers=(none)\n\nclaude-desktop\tClaude Desktop\n  global\t<root>/home/<claude-desktop-dir>/claude_desktop_config.json\tmissing\tservers=(none)\n\ncursor\tCursor\n  global\t<root>/home/.cursor/mcp.json\tmissing\tservers=(none)\n\nopencode\tOpenCode\n  global\t<root>/home/.config/opencode/opencode.jsonc\tmissing\tservers=(none)\n\ncodex\tCodex CLI\n  global\t<root>/home/.codex/config.toml\tmissing\tservers=(none)\n\nantigravity\tAntigravity\n  global\t<root>/home/.gemini/config/mcp_config.json\tmissing\tservers=(none)\n\n",
     "stderr": "",
     "description": "harness list"
   },
@@ -437,7 +437,7 @@
       "list"
     ],
     "exit_code": 0,
-    "stdout": "claude\tClaude Code\n  global\t\u003croot\u003e/home/.claude.json\tinvalid\tservers=(none)\n    error: harness: claude config is not valid json; refusing to edit a config symbrain cannot parse: parse json: invalid character 'n'\n\nclaude-desktop\tClaude Desktop\n  global\t\u003croot\u003e/home/\u003cclaude-desktop-dir\u003e/claude_desktop_config.json\tmissing\tservers=(none)\n\ncursor\tCursor\n  global\t\u003croot\u003e/home/.cursor/mcp.json\tmissing\tservers=(none)\n\nopencode\tOpenCode\n  global\t\u003croot\u003e/home/.config/opencode/opencode.jsonc\tmissing\tservers=(none)\n\ncodex\tCodex CLI\n  global\t\u003croot\u003e/home/.codex/config.toml\tmissing\tservers=(none)\n\nantigravity\tAntigravity\n  global\t\u003croot\u003e/home/.gemini/config/mcp_config.json\tmissing\tservers=(none)\n\n",
+    "stdout": "claude\tClaude Code\n  global\t<root>/home/.claude.json\tinvalid\tservers=(none)\n    error: harness: claude config is not valid json; refusing to edit a config symbrain cannot parse: parse json: invalid character 'n'\n\nclaude-desktop\tClaude Desktop\n  global\t<root>/home/<claude-desktop-dir>/claude_desktop_config.json\tmissing\tservers=(none)\n\ncursor\tCursor\n  global\t<root>/home/.cursor/mcp.json\tmissing\tservers=(none)\n\nopencode\tOpenCode\n  global\t<root>/home/.config/opencode/opencode.jsonc\tmissing\tservers=(none)\n\ncodex\tCodex CLI\n  global\t<root>/home/.codex/config.toml\tmissing\tservers=(none)\n\nantigravity\tAntigravity\n  global\t<root>/home/.gemini/config/mcp_config.json\tmissing\tservers=(none)\n\n",
     "stderr": "",
     "description": "harness list malformed JSON table"
   },
@@ -449,7 +449,7 @@
       "--json"
     ],
     "exit_code": 0,
-    "stdout": "{\"schema_version\":2,\"harnesses\":[{\"name\":\"claude\",\"display_name\":\"Claude Code\",\"global\":{\"path\":\"\u003croot\u003e/home/.claude.json\",\"exists\":true,\"parsed\":false,\"error\":\"harness: claude config is not valid json; refusing to edit a config symbrain cannot parse: parse json: invalid character 'n'\",\"servers\":[]}},{\"name\":\"claude-desktop\",\"display_name\":\"Claude Desktop\",\"global\":{\"path\":\"\u003croot\u003e/home/\u003cclaude-desktop-dir\u003e/claude_desktop_config.json\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"cursor\",\"display_name\":\"Cursor\",\"global\":{\"path\":\"\u003croot\u003e/home/.cursor/mcp.json\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"opencode\",\"display_name\":\"OpenCode\",\"global\":{\"path\":\"\u003croot\u003e/home/.config/opencode/opencode.jsonc\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"codex\",\"display_name\":\"Codex CLI\",\"global\":{\"path\":\"\u003croot\u003e/home/.codex/config.toml\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"antigravity\",\"display_name\":\"Antigravity\",\"global\":{\"path\":\"\u003croot\u003e/home/.gemini/config/mcp_config.json\",\"exists\":false,\"parsed\":false,\"servers\":[]}}]}\n",
+    "stdout": "{\"schema_version\":2,\"harnesses\":[{\"name\":\"claude\",\"display_name\":\"Claude Code\",\"global\":{\"path\":\"<root>/home/.claude.json\",\"exists\":true,\"parsed\":false,\"error\":\"harness: claude config is not valid json; refusing to edit a config symbrain cannot parse: parse json: invalid character 'n'\",\"servers\":[]}},{\"name\":\"claude-desktop\",\"display_name\":\"Claude Desktop\",\"global\":{\"path\":\"<root>/home/<claude-desktop-dir>/claude_desktop_config.json\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"cursor\",\"display_name\":\"Cursor\",\"global\":{\"path\":\"<root>/home/.cursor/mcp.json\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"opencode\",\"display_name\":\"OpenCode\",\"global\":{\"path\":\"<root>/home/.config/opencode/opencode.jsonc\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"codex\",\"display_name\":\"Codex CLI\",\"global\":{\"path\":\"<root>/home/.codex/config.toml\",\"exists\":false,\"parsed\":false,\"servers\":[]}},{\"name\":\"antigravity\",\"display_name\":\"Antigravity\",\"global\":{\"path\":\"<root>/home/.gemini/config/mcp_config.json\",\"exists\":false,\"parsed\":false,\"servers\":[]}}]}\n",
     "stderr": "",
     "description": "harness list malformed JSON response"
   },
@@ -531,7 +531,7 @@
       "usage"
     ],
     "exit_code": 0,
-    "stdout": "claude\tClaude\tnot configured\tNo Claude credentials found — add an admin key or sign in with the Claude CLI\ncodex\tCodex\tnot configured\tNo Codex credentials found — sign in with the Codex CLI\ncopilot\tGitHub Copilot\tnot configured\tNo Copilot token found — sign in with the Copilot CLI\ncursor\tCursor\tnot configured\tNo Cursor credentials found — set CURSOR_COOKIE or sign in to Cursor.app\nkimi\tKimi Code\tnot configured\tNo Kimi Code CLI credentials found\nmoonshot\tMoonshot\tnot configured\tno API key configured (MOONSHOT_API_KEY)\nnous\tNous Portal\tnot configured\tNo Nous Portal credentials found — sign in with the Hermes CLI\nopencode\tOpenCode Go\tnot configured\tNo OpenCode Go credentials found — set OPENCODE_COOKIE or run OpenCode Go\nopenrouter\tOpenRouter\tnot configured\tno API key configured (OPENROUTER_API_KEY)\nantigravity\tAntigravity\terror\tall AI usage fallbacks failed: Antigravity is not running — no local quota server found.\n",
+    "stdout": "claude\tClaude\tnot configured\tNo Claude credentials found \u2014 add an admin key or sign in with the Claude CLI\ncodex\tCodex\tnot configured\tNo Codex credentials found \u2014 sign in with the Codex CLI\ncopilot\tGitHub Copilot\tnot configured\tNo Copilot token found \u2014 sign in with the Copilot CLI\ncursor\tCursor\tnot configured\tNo Cursor credentials found \u2014 set CURSOR_COOKIE or sign in to Cursor.app\nkimi\tKimi Code\tnot configured\tNo Kimi Code CLI credentials found\nmoonshot\tMoonshot\tnot configured\tno API key configured (MOONSHOT_API_KEY)\nnous\tNous Portal\tnot configured\tNo Nous Portal credentials found \u2014 sign in with the Hermes CLI\nopencode\tOpenCode Go\tnot configured\tNo OpenCode Go credentials found \u2014 set OPENCODE_COOKIE or run OpenCode Go\nopenrouter\tOpenRouter\tnot configured\tno API key configured (OPENROUTER_API_KEY)\nantigravity\tAntigravity\terror\tall AI usage fallbacks failed: Antigravity is not running \u2014 no local quota server found.\n",
     "stderr": "",
     "description": "usage"
   },
@@ -542,7 +542,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain mcp: --profile is required (or --profile-file \u003cpath\u003e)\n",
+    "stderr": "symbrain mcp: --profile is required (or --profile-file <path>)\n",
     "description": "mcp missing flags"
   },
   {
@@ -584,7 +584,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain skills — embedded skill library operations\n\nUsage:\n  symbrain skills \u003csubcommand\u003e [flags]\n\nSubcommands:\n  list        List the skills in the library with their install state\n  status      Classify installed skills against the library (drift report)\n  targets     Show the harness targets skills can be installed into\n  log         Read the local skill operation log\n  sync        Repair drifted installs (use --dry-run to see the plan first)\n  doctor      Report the configured skill paths and target roots\n\nUse --output table|json (or --json) for the result format. status, sync and\ntargets accept --scope user|project; status, sync and log accept --target.\nRun 'symbrain skills \u003csubcommand\u003e --help' for details.\n",
+    "stderr": "symbrain skills \u2014 embedded skill library operations\n\nUsage:\n  symbrain skills <subcommand> [flags]\n\nSubcommands:\n  list        List the skills in the library with their install state\n  status      Classify installed skills against the library (drift report)\n  targets     Show the harness targets skills can be installed into\n  log         Read the local skill operation log\n  sync        Repair drifted installs (use --dry-run to see the plan first)\n  doctor      Report the configured skill paths and target roots\n\nUse --output table|json (or --json) for the result format. status, sync and\ntargets accept --scope user|project; status, sync and log accept --target.\nRun 'symbrain skills <subcommand> --help' for details.\n",
     "description": "skills"
   },
   {
@@ -616,7 +616,7 @@
       "targets"
     ],
     "exit_code": 0,
-    "stdout": "TARGET\tINSTALLED\tMANAGED\tUNMANAGED\tSKILL ROOT\nclaude\tfalse\t0\t0\t\u003croot\u003e/home/.claude/skills\nopencode\tfalse\t0\t0\t\u003croot\u003e/home/.config/opencode/skills\ncodex\tfalse\t0\t0\t\u003croot\u003e/home/.agents/skills\nantigravity\tfalse\t0\t0\t\u003croot\u003e/home/.gemini/config/skills\nhermes\tfalse\t0\t0\t\u003croot\u003e/home/.hermes/skills/symaira\nopenclaw\tfalse\t0\t0\t\u003croot\u003e/home/.openclaw/skills\n",
+    "stdout": "TARGET\tINSTALLED\tMANAGED\tUNMANAGED\tSKILL ROOT\nclaude\tfalse\t0\t0\t<root>/home/.claude/skills\nopencode\ttrue\t0\t0\t<root>/home/.config/opencode/skills\ncodex\tfalse\t0\t0\t<root>/home/.agents/skills\nantigravity\tfalse\t0\t0\t<root>/home/.gemini/config/skills\nhermes\tfalse\t0\t0\t<root>/home/.hermes/skills/symaira\nopenclaw\tfalse\t0\t0\t<root>/home/.openclaw/skills\n",
     "stderr": "",
     "description": "skills targets"
   },
@@ -649,7 +649,7 @@
       "doctor"
     ],
     "exit_code": 0,
-    "stdout": "config      \u003croot\u003e/home/.config/symskills/config.toml\nlibrary     \u003croot\u003e/data/symbrain/skills/library\nrendered    \u003croot\u003e/data/symbrain/skills/rendered\ncache       \u003croot\u003e/cache/symbrain/skills\nbase        \u003croot\u003e/data/symbrain/skills/base\nprofiles    \u003croot\u003e/home/.config/symskills/profiles\nlog         \u003croot\u003e/home/.local/share/symskills/events.jsonl\nproject     \u003croot\u003e/cwd\nversioning  true\n",
+    "stdout": "config      <root>/home/.config/symskills/config.toml\nlibrary     <root>/data/symbrain/skills/library\nrendered    <root>/data/symbrain/skills/rendered\ncache       <root>/cache/symbrain/skills\nbase        <root>/data/symbrain/skills/base\nprofiles    <root>/home/.config/symskills/profiles\nlog         <root>/home/.local/share/symskills/events.jsonl\nproject     <root>/cwd\nversioning  true\n",
     "stderr": "",
     "description": "skills doctor"
   },
@@ -661,7 +661,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain skills: unknown subcommand \"unknown\"\n\nsymbrain skills — embedded skill library operations\n\nUsage:\n  symbrain skills \u003csubcommand\u003e [flags]\n\nSubcommands:\n  list        List the skills in the library with their install state\n  status      Classify installed skills against the library (drift report)\n  targets     Show the harness targets skills can be installed into\n  log         Read the local skill operation log\n  sync        Repair drifted installs (use --dry-run to see the plan first)\n  doctor      Report the configured skill paths and target roots\n\nUse --output table|json (or --json) for the result format. status, sync and\ntargets accept --scope user|project; status, sync and log accept --target.\nRun 'symbrain skills \u003csubcommand\u003e --help' for details.\n",
+    "stderr": "symbrain skills: unknown subcommand \"unknown\"\n\nsymbrain skills \u2014 embedded skill library operations\n\nUsage:\n  symbrain skills <subcommand> [flags]\n\nSubcommands:\n  list        List the skills in the library with their install state\n  status      Classify installed skills against the library (drift report)\n  targets     Show the harness targets skills can be installed into\n  log         Read the local skill operation log\n  sync        Repair drifted installs (use --dry-run to see the plan first)\n  doctor      Report the configured skill paths and target roots\n\nUse --output table|json (or --json) for the result format. status, sync and\ntargets accept --scope user|project; status, sync and log accept --target.\nRun 'symbrain skills <subcommand> --help' for details.\n",
     "description": "skills unknown subcommand"
   },
   {
@@ -682,7 +682,7 @@
       "activity"
     ],
     "exit_code": 2,
-    "stdout": "symbrain activity — bounded, profile-gated activity reads\n\nUsage:\n  symbrain activity \u003csearch|get|status\u003e [flags]\n\nEvery command requires --profile, an explicit bounded response budget, and (for search) an explicit RFC3339 window and result limit.\n",
+    "stdout": "symbrain activity \u2014 bounded, profile-gated activity reads\n\nUsage:\n  symbrain activity <search|get|status> [flags]\n\nEvery command requires --profile, an explicit bounded response budget, and (for search) an explicit RFC3339 window and result limit.\n",
     "stderr": "",
     "description": "activity"
   },
@@ -715,7 +715,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain memory — embedded memory store operations\n\nUsage:\n  symbrain memory \u003csubcommand\u003e [flags]\n\nSubcommands:\n  list        List stored memories (optionally filtered by scope)\n  search      Search memories by semantic relevance\n  set         Store a memory (requires --kind)\n  delete      Remove a memory by id\n  rules       List procedural rules\n  query-log   Inspect the memory retrieval log\n  sync        Synchronize memories with a remote memory server\n  serve       Run the memory HTTP API as a sync peer for 'memory sync --remote'\n\nUse --output table|json (or --json) for the result format. Read commands\naccept --scope/-s, --limit/-l, and --db; search takes one query argument.\nRun 'symbrain memory \u003csubcommand\u003e --help' for details.\nFor remote synchronization, run 'symbrain memory sync --help'.\nTo act as the remote peer for another machine's sync, run 'symbrain memory serve --help'.\n",
+    "stderr": "symbrain memory \u2014 embedded memory store operations\n\nUsage:\n  symbrain memory <subcommand> [flags]\n\nSubcommands:\n  list        List stored memories (optionally filtered by scope)\n  search      Search memories by semantic relevance\n  set         Store a memory (requires --kind)\n  delete      Remove a memory by id\n  rules       List procedural rules\n  query-log   Inspect the memory retrieval log\n  sync        Synchronize memories with a remote memory server\n  serve       Run the memory HTTP API as a sync peer for 'memory sync --remote'\n\nUse --output table|json (or --json) for the result format. Read commands\naccept --scope/-s, --limit/-l, and --db; search takes one query argument.\nRun 'symbrain memory <subcommand> --help' for details.\nFor remote synchronization, run 'symbrain memory sync --help'.\nTo act as the remote peer for another machine's sync, run 'symbrain memory serve --help'.\n",
     "description": "memory"
   },
   {
@@ -737,7 +737,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "usage: symbrain memory search \u003cquery\u003e [--scope \u003cscope\u003e] [--limit \u003cN\u003e] [--db \u003cpath\u003e]\n",
+    "stderr": "usage: symbrain memory search <query> [--scope <scope>] [--limit <N>] [--db <path>]\n",
     "description": "memory search missing query"
   },
   {
@@ -748,7 +748,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "usage: symbrain memory set \u003ccontent\u003e --kind \u003ckind\u003e [--scope \u003cscope\u003e] [flags]\n",
+    "stderr": "usage: symbrain memory set <content> --kind <kind> [--scope <scope>] [flags]\n",
     "description": "memory set missing content"
   },
   {
@@ -759,7 +759,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "usage: symbrain memory delete \u003cid\u003e [--db \u003cpath\u003e]\n",
+    "stderr": "usage: symbrain memory delete <id> [--db <path>]\n",
     "description": "memory delete missing id"
   },
   {
@@ -792,7 +792,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain memory sync: --remote is required\nsymbrain memory sync — synchronize the embedded memory store with a remote\n\nUsage:\n  symbrain memory sync --remote \u003curl\u003e [flags]\n\nFlags:\n  --remote \u003curl\u003e          Base URL of the remote memory server (required).\n                          Must use https, except http://localhost or\n                          127.0.0.1 for local development.\n  --pull                  Only pull remote changes into the local database.\n  --push                  Only push local changes to the remote server.\n                          (With neither flag, both directions run.)\n  --token \u003ctoken\u003e         Bearer token for the remote API. May come from\n                          $SYMBRAIN_MEMORY_SYNC_TOKEN instead; never pass it on the command line in\n                          shared shells.\n  --encrypted-relay       Exchange client-side AES-256-GCM encrypted blobs\n                          through the remote /api/sync/relay endpoint, so the\n                          relay never sees plaintext memory content.\n  --relay-passphrase \u003cp\u003e  Passphrase for --encrypted-relay. May come from\n                          $SYMBRAIN_MEMORY_SYNC_RELAY_PASSPHRASE instead. Both peers must share it.\n  --allow-insecure-http   Override the https requirement for non-loopback\n                          remotes. Bearer tokens will be sent in the clear;\n                          a WARNING is printed. Use only for testing.\n  --db \u003cpath\u003e             Database path override (default: the standard\n                          memory database under the XDG data directory).\n  --timeout \u003cduration\u003e    Per-run HTTP timeout (default 60s).\n\nThe local database and its per-remote sync cursors are reused in place;\nno export or import step is needed.\n",
+    "stderr": "symbrain memory sync: --remote is required\nsymbrain memory sync \u2014 synchronize the embedded memory store with a remote\n\nUsage:\n  symbrain memory sync --remote <url> [flags]\n\nFlags:\n  --remote <url>          Base URL of the remote memory server (required).\n                          Must use https, except http://localhost or\n                          127.0.0.1 for local development.\n  --pull                  Only pull remote changes into the local database.\n  --push                  Only push local changes to the remote server.\n                          (With neither flag, both directions run.)\n  --token <token>         Bearer token for the remote API. May come from\n                          $SYMBRAIN_MEMORY_SYNC_TOKEN instead; never pass it on the command line in\n                          shared shells.\n  --encrypted-relay       Exchange client-side AES-256-GCM encrypted blobs\n                          through the remote /api/sync/relay endpoint, so the\n                          relay never sees plaintext memory content.\n  --relay-passphrase <p>  Passphrase for --encrypted-relay. May come from\n                          $SYMBRAIN_MEMORY_SYNC_RELAY_PASSPHRASE instead. Both peers must share it.\n  --allow-insecure-http   Override the https requirement for non-loopback\n                          remotes. Bearer tokens will be sent in the clear;\n                          a WARNING is printed. Use only for testing.\n  --db <path>             Database path override (default: the standard\n                          memory database under the XDG data directory).\n  --timeout <duration>    Per-run HTTP timeout (default 60s).\n\nThe local database and its per-remote sync cursors are reused in place;\nno export or import step is needed.\n",
     "description": "memory sync missing --remote"
   },
   {
@@ -812,7 +812,7 @@
       "guard"
     ],
     "exit_code": 2,
-    "stdout": "symguard — local-first security gateway (absorbed into symbrain)\n\nUsage:\n  symbrain guard \u003ccommand\u003e [flags]\n\nCommands:\n  version   Print version and build info\n  doctor    Check system health and configuration\n  decide    Read a JSON decision request from stdin, write the decision to stdout\n  grants    List and revoke standing grants\n  scan      Discover MCP servers across supported AI clients\n  help      Show this help message\n\nRun 'symbrain guard \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stdout": "symguard \u2014 local-first security gateway (absorbed into symbrain)\n\nUsage:\n  symbrain guard <command> [flags]\n\nCommands:\n  version   Print version and build info\n  doctor    Check system health and configuration\n  decide    Read a JSON decision request from stdin, write the decision to stdout\n  grants    List and revoke standing grants\n  scan      Discover MCP servers across supported AI clients\n  help      Show this help message\n\nRun 'symbrain guard <command> --help' for details on a specific command.\n",
     "stderr": "",
     "description": "guard missing subcommand"
   },
@@ -823,7 +823,7 @@
       "version"
     ],
     "exit_code": 0,
-    "stdout": "symguard dev\n  go      \u003cgo\u003e\n  os/arch \u003cos/arch\u003e\n  built   2026-01-01 (compile-time placeholder)\n",
+    "stdout": "symguard dev\n  go      <go>\n  os/arch <os/arch>\n  built   2026-01-01 (compile-time placeholder)\n",
     "stderr": "",
     "description": "guard version"
   },
@@ -834,7 +834,7 @@
       "doctor"
     ],
     "exit_code": 0,
-    "stdout": "symguard doctor\n\n  Version:   dev\n  Go:        \u003cgo\u003e\n  OS/Arch:   \u003cos/arch\u003e\n\n  binary           ok\n  go runtime       ok\n  config           not configured (no config file found)\n  policy           defaults only (no rules — deny by default)\n  audit log        not initialized (created on first 'symguard decide')\n  spawn allowlist  not configured (empty — deny by default)\n  mcp servers      none discovered\n\nAll basic checks passed. Run 'symguard scan' after setup for full diagnostics.\n",
+    "stdout": "symguard doctor\n\n  Version:   dev\n  Go:        <go>\n  OS/Arch:   <os/arch>\n\n  binary           ok\n  go runtime       ok\n  config           not configured (no config file found)\n  policy           defaults only (no rules \u2014 deny by default)\n  audit log        not initialized (created on first 'symguard decide')\n  spawn allowlist  not configured (empty \u2014 deny by default)\n  mcp servers      none discovered\n\nAll basic checks passed. Run 'symguard scan' after setup for full diagnostics.\n",
     "stderr": "",
     "description": "guard doctor, exit 1 (issues found)"
   },
@@ -856,7 +856,7 @@
       "grants"
     ],
     "exit_code": 0,
-    "stdout": "Usage:\n  symguard grants list\n  symguard grants revoke \u003cid\u003e | --all\n\nCommands:\n  list      List active grants\n  revoke    Revoke a grant by ID, or revoke every grant with --all\n\nRun 'symguard grants \u003ccommand\u003e --help' for details.\n",
+    "stdout": "Usage:\n  symguard grants list\n  symguard grants revoke <id> | --all\n\nCommands:\n  list      List active grants\n  revoke    Revoke a grant by ID, or revoke every grant with --all\n\nRun 'symguard grants <command> --help' for details.\n",
     "stderr": "",
     "description": "guard grants"
   },
@@ -868,7 +868,7 @@
     ],
     "exit_code": 0,
     "stdout": "{\n  \"servers\": []\n}\n",
-    "stderr": "symguard scan: 5 finding(s)\n  unsupported [hermes] \u003croot\u003e/home/.config/hermes/config.json: config file not found\n  unsupported [cursor] \u003croot\u003e/home/.cursor/mcp.json: config file not found\n  unsupported [vscode] \u003croot\u003e/home/.vscode/mcp.json: config file not found\n  unsupported [opencode] \u003croot\u003e/home/.config/opencode/config.json: config file not found\n  unsupported [claude-desktop] \u003croot\u003e/home/\u003cclaude-desktop-dir\u003e/claude_desktop_config.json: config file not found\n",
+    "stderr": "symguard scan: 5 finding(s)\n  unsupported [hermes] <root>/home/.config/hermes/config.json: config file not found\n  unsupported [cursor] <root>/home/.cursor/mcp.json: config file not found\n  unsupported [vscode] <root>/home/.vscode/mcp.json: config file not found\n  unsupported [opencode] <root>/home/.config/opencode/opencode.jsonc: config file not found\n  unsupported [claude-desktop] <root>/home/<claude-desktop-dir>/claude_desktop_config.json: config file not found\n",
     "description": "guard scan"
   },
   {
@@ -879,7 +879,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain guard: unknown command \"unknown\"\n\nsymguard — local-first security gateway (absorbed into symbrain)\n\nUsage:\n  symbrain guard \u003ccommand\u003e [flags]\n\nCommands:\n  version   Print version and build info\n  doctor    Check system health and configuration\n  decide    Read a JSON decision request from stdin, write the decision to stdout\n  grants    List and revoke standing grants\n  scan      Discover MCP servers across supported AI clients\n  help      Show this help message\n\nRun 'symbrain guard \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stderr": "symbrain guard: unknown command \"unknown\"\n\nsymguard \u2014 local-first security gateway (absorbed into symbrain)\n\nUsage:\n  symbrain guard <command> [flags]\n\nCommands:\n  version   Print version and build info\n  doctor    Check system health and configuration\n  decide    Read a JSON decision request from stdin, write the decision to stdout\n  grants    List and revoke standing grants\n  scan      Discover MCP servers across supported AI clients\n  help      Show this help message\n\nRun 'symbrain guard <command> --help' for details on a specific command.\n",
     "description": "guard unknown subcommand"
   },
   {
@@ -912,7 +912,7 @@
       "--help"
     ],
     "exit_code": 0,
-    "stdout": "symbrain memory list — list stored memories\n\nUsage:\n  symbrain memory list [flags]\n\nFlags:\n  --scope, -s \u003cscope\u003e  Filter by scope: global, project, agent, user, or session.\n  --limit, -l \u003cN\u003e      Maximum memories to return (default 100, max 1000).\n  --db \u003cpath\u003e          Database path override.\n  --output table|json   Output format (default table; global flag).\n",
+    "stdout": "symbrain memory list \u2014 list stored memories\n\nUsage:\n  symbrain memory list [flags]\n\nFlags:\n  --scope, -s <scope>  Filter by scope: global, project, agent, user, or session.\n  --limit, -l <N>      Maximum memories to return (default 100, max 1000).\n  --db <path>          Database path override.\n  --output table|json   Output format (default table; global flag).\n",
     "stderr": "",
     "description": "memory list --help"
   },
@@ -924,7 +924,7 @@
       "--help"
     ],
     "exit_code": 0,
-    "stdout": "Usage:\n  symguard decide \u003c request.json\n\nReads one JSON decision request from stdin and writes the JSON decision\nto stdout:\n\n  request:  {\"command\": \"...\", \"risk_class\": \"low|medium|high|critical\",\n             \"domain\": \"...\", \"warnings\": [\"...\"]}\n  response: {\"decision\": \"allow|confirm|deny\", \"reason\": \"...\"}\n\nAny error produces decision \"deny\" with an explanatory reason.\n",
+    "stdout": "Usage:\n  symguard decide < request.json\n\nReads one JSON decision request from stdin and writes the JSON decision\nto stdout:\n\n  request:  {\"command\": \"...\", \"risk_class\": \"low|medium|high|critical\",\n             \"domain\": \"...\", \"warnings\": [\"...\"]}\n  response: {\"decision\": \"allow|confirm|deny\", \"reason\": \"...\"}\n\nAny error produces decision \"deny\" with an explanatory reason.\n",
     "stderr": "",
     "description": "guard decide --help"
   },
@@ -935,7 +935,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain: 'serve' is deprecated; use 'symbrain mcp' instead (serve will be removed in a future release)\nsymbrain mcp: --profile is required (or --profile-file \u003cpath\u003e)\n",
+    "stderr": "symbrain: 'serve' is deprecated; use 'symbrain mcp' instead (serve will be removed in a future release)\nsymbrain mcp: --profile is required (or --profile-file <path>)\n",
     "description": "serve prints deprecation warning to stderr"
   },
   {
@@ -956,7 +956,7 @@
     ],
     "exit_code": 2,
     "stdout": "",
-    "stderr": "symbrain: unknown command \"--unknown\"\n\nsymbrain — portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain \u003ccommand\u003e [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create \u003cpath\u003e and set \u003cpath.field\u003e read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide \u003crequest-id\u003e --approve|--deny\n\nRun 'symbrain \u003ccommand\u003e --help' for details on a specific command.\n",
+    "stderr": "symbrain: unknown command \"--unknown\"\n\nsymbrain \u2014 portable agent-context layer for AI harnesses\n\nUsage:\n  symbrain <command> [flags]\n\nGlobal output flags (version, sync, memory, skills, activity, profile, harness, audit, usage, and doctor):\n  --output table|json  Output format (default: table)\n  --json               Shorthand for --output json\n\nCommands:\n  init        Create XDG directories, default config, and example profiles\n  doctor      Check environment, config, profiles, and child binaries\n  setup       Download and install pinned core binaries to ~/.symaira/bin\n  profile     Manage profiles (list, show, add, remove)\n  config      Inspect and edit the global config (path, get, set)\n  harness     Inspect registered AI harnesses and their MCP servers\n  usage       AI subscription/token usage per provider\n  mcp         Run the MCP gateway over stdio for a profile (serve is a deprecated alias)\n  install     Register symbrain with a harness\n  uninstall   Remove symbrain from a harness\n  sync        Sync instructions and skills to harnesses\n  memory      Operate the embedded memory store (list, search, set, delete, rules, query-log, sync, serve)\n  skills      Operate the embedded skill library (list, status, targets, log, sync, doctor)\n  activity    Read bounded activity summaries with explicit profile access\n  audit       Inspect the audit log\n  vault       Human credential management (create <path> and set <path.field> read single-line secrets from stdin; delete requires --yes)\n  guard       Absorbed symguard commands (decide, scan, doctor, grants, version)\n\n  version     Print version information\n  help        Show this help message\n\nVault approval passthrough:\n  symbrain vault approval list [--output json]\n  symbrain vault approval decide <request-id> --approve|--deny\n\nRun 'symbrain <command> --help' for details on a specific command.\n",
     "description": "top-level unknown flag treated as unknown command"
   }
 ]

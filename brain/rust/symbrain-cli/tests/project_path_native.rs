@@ -89,6 +89,23 @@ fn normalize_backup_names(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+fn normalize_output(bytes: &[u8], root: &Path) -> Vec<u8> {
+    let normalized = normalize_backup_names(bytes);
+    let token = root.as_os_str().as_bytes();
+    if token.is_empty() {
+        return normalized;
+    }
+    let mut out = Vec::with_capacity(normalized.len());
+    let mut rest = normalized.as_slice();
+    while let Some(pos) = rest.windows(token.len()).position(|w| w == token) {
+        out.extend_from_slice(&rest[..pos]);
+        out.extend_from_slice(b"<root>");
+        rest = &rest[pos + token.len()..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
 fn build_layout(project: &Path, case: &Value) {
     let layout = case["layout"].as_array().unwrap();
     for op in layout {
@@ -305,12 +322,12 @@ fn replay_cases(cases: &[Value]) {
             "{name}: exit"
         );
         assert_eq!(
-            normalize_backup_names(&output.stdout),
+            normalize_output(&output.stdout, &root_path),
             normalize_backup_names(&from_hex(case["stdout_hex"].as_str().unwrap())),
             "{name}: stdout"
         );
         assert_eq!(
-            normalize_backup_names(&output.stderr),
+            normalize_output(&output.stderr, &root_path),
             normalize_backup_names(&from_hex(case["stderr_hex"].as_str().unwrap())),
             "{name}: stderr"
         );

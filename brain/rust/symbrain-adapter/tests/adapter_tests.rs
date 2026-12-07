@@ -111,31 +111,31 @@ fn oracle_is_pinned_to_current_go_sources_and_generator() {
 }
 
 #[test]
-fn registry_derives_exactly_four_targets_and_five_skips() {
+fn registry_derives_five_targets_and_four_skips() {
     let suite = oracle();
     let targets = all_targets();
-    assert_eq!(targets.len(), 4);
+    assert_eq!(targets.len(), 5);
     assert_eq!(
         targets
             .iter()
             .map(|target| target.harness().as_str())
             .collect::<Vec<_>>(),
-        ["claude", "cursor", "antigravity", "agents"]
+        ["claude", "cursor", "opencode", "antigravity", "agents"]
     );
 
     let skipped = suite
         .cases
         .iter()
-        .filter(|case| case.operation == "skip")
+        .filter(|case| case.operation == "skip" && case.harness != "opencode")
         .collect::<Vec<_>>();
-    assert_eq!(skipped.len(), 5);
+    assert_eq!(skipped.len(), 4);
     assert!(skipped.iter().all(|case| case.skipped));
     assert_eq!(
         skipped
             .iter()
             .map(|case| case.harness.as_str())
             .collect::<Vec<_>>(),
-        ["claude-desktop", "opencode", "codex", "hermes", "openclaw"]
+        ["claude-desktop", "codex", "hermes", "openclaw"]
     );
     for case in skipped {
         assert!(
@@ -144,6 +144,11 @@ fn registry_derives_exactly_four_targets_and_five_skips() {
                 .is_none()
         );
     }
+    let opencode = target_for_harness("opencode")
+        .expect("registered harness")
+        .expect("opencode adapter exists");
+    assert!(opencode.is_global());
+    assert_eq!(opencode.relative_path(), "opencode/AGENTS.md");
 }
 
 #[test]

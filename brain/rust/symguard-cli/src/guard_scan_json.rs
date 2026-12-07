@@ -438,7 +438,16 @@ pub(crate) fn entries(text: &str, key: &str) -> Outcome {
     let Some((found, value)) = found else {
         return Outcome::KeyNotFound;
     };
-    match decode_entries(value) {
+    let target = if found == "mcp"
+        && let Json::Object(mcp_items) = value
+        && let Some((_, servers @ Json::Object(_))) =
+            mcp_items.iter().rev().find(|(name, _)| name == "servers")
+    {
+        servers
+    } else {
+        value
+    };
+    match decode_entries(target) {
         Ok(map) => Outcome::Entries(map),
         Err(error) => Outcome::Error(format!("parse {found:?}: {error}")),
     }
@@ -531,14 +540,33 @@ fn decode_entry(value: &Json, entry: &mut Entry, first_error: &mut Option<String
         other => return fail(type_error(other, ENTRY_TYPE)),
     };
     let mut args = ArgsSlice::default();
+    let mut command_args: Vec<String> = Vec::new();
     for (key, value) in items {
         let Some((name, field)) = match_field(key) else {
             continue;
         };
         match field {
-            Field::Command | Field::Url | Field::Type | Field::Transport => {
+            Field::Command => match value {
+                Json::Null => {}
+                Json::String(text) => entry.command.clone_from(text),
+                Json::Array(items) => {
+                    let mut parts = Vec::new();
+                    for item in items {
+                        match item {
+                            Json::Null => parts.push(String::new()),
+                            Json::String(text) => parts.push(text.clone()),
+                            other => fail(field_error(other, name, "string")),
+                        }
+                    }
+                    if let Some((head, tail)) = parts.split_first() {
+                        entry.command.clone_from(head);
+                        command_args = tail.to_vec();
+                    }
+                }
+                other => fail(field_error(other, name, "string")),
+            },
+            Field::Url | Field::Type | Field::Transport => {
                 let slot = match field {
-                    Field::Command => &mut entry.command,
                     Field::Url => &mut entry.url,
                     Field::Type => &mut entry.kind,
                     _ => &mut entry.transport_name,
@@ -590,7 +618,8 @@ fn decode_entry(value: &Json, entry: &mut Entry, first_error: &mut Option<String
             }
         }
     }
-    entry.args = args.into_vec();
+    command_args.extend(args.into_vec());
+    entry.args = command_args;
 }
 
 /// A Go `[]string` as `encoding/json`'s `array()` sees it across duplicate

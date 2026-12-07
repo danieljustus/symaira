@@ -1,12 +1,15 @@
 {
-  "mcpServers": {
-    "symbrain": {
-      "command": "symbrain",
-      "args": [
-        "mcp",
-        "--profile",
-        "default"
-      ]
+  "mcp": {
+    "servers": {
+      "symbrain": {
+        "type": "local",
+        "command": [
+          "symbrain",
+          "mcp",
+          "--profile",
+          "default"
+        ]
+      }
     }
   }
 }

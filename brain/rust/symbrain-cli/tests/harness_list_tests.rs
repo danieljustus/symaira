@@ -437,3 +437,61 @@ fn toml_and_io_inventory_errors_are_native_without_go_fallback() {
     );
     assert_eq!(claude["project"]["exists"], false);
 }
+
+#[test]
+fn opencode_install_uninstall_and_guard_scan_end_to_end() {
+    let root = TempDir::new().unwrap();
+    write_opencode_config(
+        &root,
+        "opencode.jsonc",
+        br#"{
+  // Keep user comment
+  "mcp": {
+    "servers": {
+      "existing": {
+        "type": "remote",
+        "url": "https://example.test/mcp",
+      },
+    },
+  },
+}
+"#,
+    );
+
+    let install = run(
+        &root,
+        &["install", "--harness", "opencode", "--profile", "personal"],
+    );
+    assert!(
+        install.status.success(),
+        "install stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+    let config_path = root.path().join("config/opencode/opencode.jsonc");
+    let after_install = std::fs::read_to_string(&config_path).unwrap();
+    assert!(after_install.contains("// Keep user comment"));
+    assert!(after_install.contains("\"url\": \"https://example.test/mcp\","));
+
+    let global = opencode_global(&root);
+    assert_eq!(server_names(&global), ["existing", "symbrain"]);
+
+    let scan = run(&root, &["guard", "scan", "--format", "json"]);
+    assert!(scan.status.success(), "scan stderr: {:?}", scan.stderr);
+    let scan_json: serde_json::Value = serde_json::from_slice(&scan.stdout).unwrap();
+    let servers = scan_json["servers"].as_array().unwrap();
+    assert!(servers.iter().any(|s| s["client"] == "opencode"
+        && s["name"] == "symbrain"
+        && s["command"] == "symbrain"
+        && s["args"] == serde_json::json!(["mcp", "--profile", "personal"])));
+
+    let uninstall = run(&root, &["uninstall", "--harness", "opencode"]);
+    assert!(
+        uninstall.status.success(),
+        "uninstall stderr: {}",
+        String::from_utf8_lossy(&uninstall.stderr)
+    );
+    let after_uninstall = std::fs::read_to_string(&config_path).unwrap();
+    assert!(after_uninstall.contains("// Keep user comment"));
+    assert!(after_uninstall.contains("\"existing\""));
+    assert!(!after_uninstall.contains("\"symbrain\""));
+}

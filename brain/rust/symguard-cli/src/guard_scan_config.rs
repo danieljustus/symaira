@@ -168,5 +168,41 @@ fn strip_jsonc(input: &str) -> String {
             i += 1;
         }
     }
+    strip_trailing_commas(&out)
+}
+
+fn strip_trailing_commas(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for (i, &c) in chars.iter().enumerate() {
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if c == ',' {
+            let mut next = i + 1;
+            while chars
+                .get(next)
+                .is_some_and(|ch| matches!(ch, ' ' | '\t' | '\r' | '\n'))
+            {
+                next += 1;
+            }
+            if !matches!(chars.get(next), Some('}' | ']')) {
+                out.push(c);
+            }
+        } else {
+            out.push(c);
+        }
+    }
     out
 }

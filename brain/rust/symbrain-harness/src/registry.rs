@@ -93,6 +93,8 @@ pub enum InstructionAdapter {
     Claude,
     /// Cursor instruction adapter.
     Cursor,
+    /// `OpenCode` global instruction adapter (`~/.config/opencode/AGENTS.md`).
+    OpenCode,
     /// Antigravity instruction adapter.
     Antigravity,
 }
@@ -325,10 +327,10 @@ static REGISTRY: [Harness; 9] = [
         name: HarnessName::Opencode,
         display_name: "OpenCode",
         format: Format::Json,
-        servers_key: Some("mcpServers"),
+        servers_key: Some("mcp.servers"),
         path_kind: PathKind::OpenCode,
         supports_mcp_install: true,
-        instruction_adapter: InstructionAdapter::None,
+        instruction_adapter: InstructionAdapter::OpenCode,
         skill_target: SkillTarget::OpenCode,
         supports_project: false,
     },

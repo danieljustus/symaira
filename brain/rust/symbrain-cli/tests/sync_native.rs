@@ -142,3 +142,34 @@ fn instruction_target_error_fails_sync_after_reporting_all_statuses() {
     assert!(text.starts_with("Instruction targets:\n  agents:      error ("));
     assert!(text.contains("\nSkills:\n  agents:"));
 }
+
+#[test]
+fn opencode_sync_writes_global_agents_md_without_touching_project_agents() {
+    let root = TempDir::new().unwrap();
+    let source_dir = root.path().join("config/symbrain");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("instructions.md"), b"global rule\n").unwrap();
+    let project_source = root.path().join("project/.symbrain");
+    std::fs::create_dir_all(&project_source).unwrap();
+    std::fs::write(project_source.join("instructions.md"), b"project-only rule\n").unwrap();
+
+    let dry = run(&root, &["sync", "--dry-run", "opencode", "--json"]);
+    assert!(dry.status.success(), "stderr: {:?}", dry.stderr);
+    let dry_json: serde_json::Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(dry_json["targets"][0]["name"], "opencode");
+    assert_eq!(dry_json["targets"][0]["status"], "dry-run");
+    assert!(
+        !root.path().join("config/opencode/AGENTS.md").exists(),
+        "dry-run must not write global opencode AGENTS.md"
+    );
+
+    let output = run(&root, &["sync", "opencode", "--json"]);
+    assert!(output.status.success(), "stderr: {:?}", output.stderr);
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["targets"][0]["name"], "opencode");
+    assert_eq!(value["targets"][0]["status"], "created");
+    let global_agents = std::fs::read_to_string(root.path().join("config/opencode/AGENTS.md")).unwrap();
+    assert!(global_agents.contains("global rule"));
+    assert!(!global_agents.contains("project-only rule"));
+    assert!(!root.path().join("project/AGENTS.md").exists());
+}

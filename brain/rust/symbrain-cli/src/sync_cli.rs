@@ -261,6 +261,7 @@ pub fn run(
             return exit::GENERIC;
         }
     };
+    let mut global_content: Option<Vec<u8>> = None;
 
     let mut target_statuses = Vec::new();
     for name in &requested_harnesses {
@@ -291,6 +292,18 @@ pub fn run(
             }
         };
 
+        let base_dir = match target.base_dir(&project_dir) {
+            Ok(dir) => dir,
+            Err(err) => {
+                target_statuses.push(TargetStatus {
+                    name: name.clone(),
+                    path: GoBytes::default(),
+                    status: "error".to_string(),
+                    message: Some(err.to_string().into()),
+                });
+                continue;
+            }
+        };
         let target_path = match target.path(&project_dir) {
             Ok(p) => p,
             Err(err) => {
@@ -310,7 +323,7 @@ pub fn run(
 
         // Retain the no-follow capability from the read through the write.
         // Only absent targets/parents count as empty, even during a dry run.
-        let file = match AtomicFile::open(&project_dir, Path::new(target.relative_path()), false) {
+        let file = match AtomicFile::open(&base_dir, Path::new(target.relative_path()), false) {
             Ok(file) => Some(file),
             Err(err) if err.kind() == io::ErrorKind::NotFound => None,
             Err(err) => {
@@ -341,7 +354,30 @@ pub fn run(
         };
         let existed = existing_bytes.is_some();
         let existing_bytes = existing_bytes.unwrap_or_default();
-        let rendered = match target.render(&existing_bytes, &instruction_content, &project_dir) {
+        let content_for_target = if target.is_global() {
+            if global_content.is_none() {
+                match Source::new(None).content() {
+                    Ok(content) => global_content = Some(content),
+                    Err(err) => {
+                        let mut message = b"symbrain sync: sync: load instructions: ".to_vec();
+                        match err
+                            .get_ref()
+                            .and_then(|inner| inner.downcast_ref::<RawMessage>())
+                        {
+                            Some(raw) => message.extend_from_slice(raw.bytes()),
+                            None => message.extend_from_slice(err.to_string().as_bytes()),
+                        }
+                        message.push(b'\n');
+                        let _ = stderr.write_all(&message);
+                        return exit::GENERIC;
+                    }
+                }
+            }
+            global_content.as_deref().unwrap_or(&[])
+        } else {
+            &instruction_content
+        };
+        let rendered = match target.render(&existing_bytes, content_for_target, &project_dir) {
             Ok(r) => r,
             Err(err) => {
                 target_statuses.push(TargetStatus {
@@ -372,7 +408,7 @@ pub fn run(
             // Missing parents are created only once a write is necessary.
             let written = file
                 .map_or_else(
-                    || AtomicFile::open(&project_dir, Path::new(target.relative_path()), true),
+                    || AtomicFile::open(&base_dir, Path::new(target.relative_path()), true),
                     Ok,
                 )
                 .map_err(|err| (&b" for write"[..], err))
