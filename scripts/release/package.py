@@ -310,6 +310,17 @@ def render_formula(version: str, checksums: Path) -> str:
             # The retired symbrain/symdesk formulae leave bin links behind.
             '  link_overwrite "bin/symbrain"\n'
             '  link_overwrite "bin/symdesk"\n\n'
+            # post_install runs sandboxed without access to ~/.config, so the
+            # one-time state layout copy cannot run here; tell the user to run
+            # it before MCP clients start (#1498).
+            "  def caveats\n"
+            "    <<~EOS\n"
+            "      Upgrading from symdesk or symbrain 0.16.x or earlier? Run once, before\n"
+            "      starting MCP clients, to copy the existing state into the symaira layout:\n"
+            "        symaira migrate-layout\n"
+            "      A large data directory takes minutes, longer than MCP clients wait.\n"
+            "    EOS\n"
+            "  end\n\n"
             "  test do\n"
             '    assert_equal "symaira #{version}", shell_output("#{bin}/symaira version").lines.first.strip\n'
             '    assert_equal "symdesk #{version}", shell_output("#{bin}/symdesk version").lines.first.strip\n'
