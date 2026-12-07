@@ -974,7 +974,7 @@
     },
     "cargo test -p symroom-cli --locked --test mcp": {
       "ignored": 0,
-      "passed": 25
+      "passed": 26
     },
     "cargo test -p symroom-cli --locked --test member_commands": {
       "ignored": 0,
