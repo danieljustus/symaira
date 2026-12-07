@@ -155,3 +155,18 @@ its dispatch). The three missing names:
   (`symdesk events` does not start the ingest watcher), so an MCP watch would need new
   product logic with a session-length lifetime. Both are tested absent and refused in
   both modes.
+
+## Issue #1408 (PDF compression)
+
+- `pdf_compress`: **added**, inline definition, write mode. The pipeline of
+  `symdesk pdf compress` (`symdesk_render::compress`): three presets, image
+  downsampling, stream recompression, structure compaction, a dry run that writes
+  nothing. The output is always a new file (`<input>-compressed.pdf` when `output`
+  is absent), an existing output is refused unless `force`, and paths are used as
+  given, like the recorded `desk_*` PDF tools. Listed only with `--allow-write`.
+  Handler: `src/mcp/pdf_compress_tool.rs`; the catalog size records were
+  regenerated (`make update-mcp-catalog`).
+- Added tool text must not contain `<`, `>` or `&`: the protocol writer escapes
+  them as `\u003c`, `\u003e` and `\u0026` for Go byte compatibility, while the
+  replay harness splices the declared text in unchanged, so an angle bracket in a
+  description fails `tests/mcp_surface.rs` on the raw bytes.

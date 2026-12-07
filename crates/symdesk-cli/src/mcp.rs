@@ -7,6 +7,7 @@ mod catalog_size_tests;
 mod ingest_tools;
 mod paperless_tool;
 mod pdf;
+mod pdf_compress_tool;
 #[cfg(test)]
 mod pdf_tests;
 pub(crate) mod read;
@@ -609,6 +610,7 @@ fn call_inline_addition(
 ) -> Option<Result<Value, String>> {
     match name {
         paperless_tool::NAME => Some(paperless_tool::call(raw_arguments, config)),
+        pdf_compress_tool::NAME => Some(pdf_compress_tool::call(raw_arguments, config)),
         _ => None,
     }
 }

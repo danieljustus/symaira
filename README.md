@@ -173,6 +173,7 @@ symdesk views ...              # saved database views
 symdesk ingest <file>          # copy a document into inbox/ + create a stub note
 symdesk ingest reocr <archive-path>  # re-run OCR/extraction for an already-ingested document (or --document-id)
 symdesk rules list|add|update|delete|test|dry-run  # manage document classification rules
+symdesk pdf compress <file> [-o out.pdf] [--preset light|standard|strong] [--dry-run]  # smaller PDF with the same content (new file; see "PDF compression")
 symdesk mail rules list|create|update|delete       # manage configured IMAP mail accounts (create/update read JSON from stdin)
 symdesk ask "question?"        # AI answer grounded in vault search results
 symdesk meeting available      # list Meet recordings ($XDG_DATA_HOME/symmeet) not yet imported into the vault
@@ -214,6 +215,31 @@ from the tool call). `start_watch` and `stop_watch` are **not** offered: the Rus
 no ingest worker to delegate to, and a watch tied to one MCP session is the wrong
 contract. Name mapping, argument differences and the reasoning:
 [docs/mcp-ingest-migration.md](docs/mcp-ingest-migration.md).
+
+## PDF compression
+
+`symdesk pdf compress <input>` writes a smaller copy of a PDF without changing its
+content: text, vector graphics, links, outlines and form fields stay as they are.
+The input is only read, the output is always a new file (`--force` is needed to
+replace an existing one, and writing over the input is refused).
+
+```sh
+symdesk pdf compress scan.pdf --dry-run                 # expected size and the changes, writes nothing
+symdesk pdf compress scan.pdf -o scan-small.pdf         # default preset: standard
+symdesk pdf compress scan.pdf -o scan-small.pdf --preset strong --json
+```
+
+| Preset | Images | Structure |
+| --- | --- | --- |
+| `light` | photos above 2400 px downsampled to JPEG q88; lossless images untouched | streams recompressed; XMP metadata and the classic xref table kept |
+| `standard` (default) | above 1600 px at q75, large JPEGs recompressed; lossless images untouched | streams, unused objects/resources and XMP metadata compacted; object and xref streams |
+| `strong` | above 1200 px at q60, large lossless images converted to JPEG | as `standard` |
+
+Images carrying a soft mask, an explicit mask or `/ImageMask`, and the masks
+themselves, are never touched; an image is re-encoded only when the result is
+smaller. `--dry-run` reports the measured output size and the per-category change
+without writing. The same pipeline is the MCP tool `pdf_compress` (write mode,
+`--allow-write`).
 
 ## CLI sample
 

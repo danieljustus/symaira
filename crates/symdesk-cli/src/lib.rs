@@ -41,6 +41,7 @@ mod memory_cli;
 mod mutate_cli;
 mod notebook_cli;
 mod paperless_cli;
+mod pdf_cli;
 mod perm_cli;
 mod props_tags_cli;
 mod recipe;
@@ -171,6 +172,11 @@ pub fn run(
     // `memory status` is newer than the Go oracle too (plan P4): it reports the
     // memory backend without touching the vault, so it needs no backup gate.
     if let Some(code) = memory_cli::intercept(&args) {
+        return code;
+    }
+    // `pdf compress` is newer than the Go oracle too (desktop#1408) and needs no
+    // vault: it is routed before the Cobra front half as well.
+    if let Some(code) = pdf_cli::intercept(&args) {
         return code;
     }
     // Cobra/pflag front half: command resolution, flag grammar, help,

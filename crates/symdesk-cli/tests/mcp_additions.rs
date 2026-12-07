@@ -31,6 +31,8 @@ const DECLARED: &[(&str, Mode)] = &[
     ("room_checkpoint_request", Mode::Write),
     // desktop#1400: the one tool of the retired `symingest mcp` that was missing.
     ("import_paperless", Mode::Write),
+    // desktop#1408: PDF compression writes a new file.
+    ("pdf_compress", Mode::Write),
 ];
 
 /// The journal's tools: `DECLARED` before the inline ones.
@@ -342,7 +344,9 @@ const ROOM_CHECKPOINT_REQUEST: &str = r#"{"annotations":{},"description":"Reques
 /// part of the schema (docs/mcp-ingest-migration.md).
 const IMPORT_PAPERLESS: &str = r#"{"annotations":{},"description":"Import documents from a Paperless-ngx instance into the vault: downloads the original files and ingests them with the Paperless metadata (tags, correspondent, document type). Resumable: documents that are already imported are skipped. The instance URL (SYMINGEST_PAPERLESS_BASE_URL or PAPERLESS_URL), the API token (a secret reference: SYMDESK_PAPERLESS_TOKEN_REF, default env://PAPERLESS_TOKEN) and the vault, archive and document store come from the server configuration, never from the call. A call is checked between the pages of a listing and between documents: when deadline_seconds is reached, or the server is cancelled, it stops at the next check and reports what was imported with interrupted and reason. A document already under way is finished first: its download is bounded at 600 seconds and its OCR at the time left to the deadline, between 60 and 600 seconds.","inputSchema":{"properties":{"deadline_seconds":{"description":"Time budget of the call in seconds (default 3600, at most 21600): the call stops at its next check after it (see the description). A rerun imports the rest","type":"integer"},"dry_run":{"description":"List what would be imported without writing","type":"boolean"},"ids":{"description":"Import only these Paperless document IDs (array, or a comma-separated string); takes precedence over since and limit","oneOf":[{"items":{"type":"integer"},"type":"array"},{"type":"string"}]},"limit":{"description":"Import at most N documents (newest first); 0 means no limit","type":"integer"},"preserve_storage_paths":{"description":"Place notes under vault subdirectories derived from each document's Paperless storage path","type":"boolean"},"since":{"description":"Only import documents whose Paperless created date is on or after this date (YYYY-MM-DD)","type":"string"}},"type":"object"},"name":"import_paperless"}"#;
 
-const PINNED: [(&str, &str, Mode); 9] = [
+const PDF_COMPRESS: &str = r#"{"annotations":{},"description":"Compress a PDF into a smaller file without changing its content: downsamples and re-encodes embedded photos above the preset resolution, recompresses streams, and drops unreachable objects, unused resources and XMP metadata. Text, vector content, links, outlines and form fields are kept. The result is always a new file: the input is never modified, an existing output is refused unless force is true, and without output the file is written next to the input with a -compressed suffix. Paths are used as given, like the other PDF tools. dry_run reports the measured output size and what would change per category without writing anything.","inputSchema":{"properties":{"dry_run":{"description":"report the expected size and the changes without writing","type":"boolean"},"force":{"description":"overwrite an existing output file","type":"boolean"},"input":{"description":"input PDF path","type":"string"},"output":{"description":"output PDF path (default: the input with a -compressed suffix)","type":"string"},"preset":{"description":"compression preset: light keeps lossless images, strong shrinks most; standard when omitted","enum":["light","standard","strong"],"type":"string"}},"required":["input"],"type":"object"},"name":"pdf_compress"}"#;
+
+const PINNED: [(&str, &str, Mode); 10] = [
     ("room_status", ROOM_STATUS, Mode::ReadOnly),
     ("room_journal_tail", ROOM_JOURNAL_TAIL, Mode::ReadOnly),
     ("room_note_post", ROOM_NOTE_POST, Mode::Write),
@@ -356,6 +360,7 @@ const PINNED: [(&str, &str, Mode); 9] = [
         Mode::Write,
     ),
     ("import_paperless", IMPORT_PAPERLESS, Mode::Write),
+    ("pdf_compress", PDF_COMPRESS, Mode::Write),
 ];
 
 /// The recorded catalog's bytes before its closing `]}`, then the pinned tools

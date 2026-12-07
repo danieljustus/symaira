@@ -129,7 +129,27 @@
         "source": "text",
         "text": "Show the selected memory backend, database and schema state\n\nPredicts the backend the next memory command will use under the current\nSYMDESK_MEMORY selection (embedded, process or none), the Brain memory database\nit would open and whether that file exists, the schema state (absent, current,\nolder, newer, unreadable, unchecked, not_compiled), what the command will do to\nthe schema (schema_action: none, migrate_on_first_use or refuse), whether\n'symmemory' is on PATH, and why no backend is available when none is. 'auto'\nuses the embedded store only when the database already exists and its open would\nsucceed, else 'symmemory' when installed, else memory is unavailable: not an\nerror, and the commands that do not need memory are unaffected.\n\nThe command performs no write: it migrates nothing, changes no file mode and\ncreates, removes, locks or changes no file (database, -wal, -shm or directory),\nand it never opens your database with SQLite. It reads the database and its -wal\nwith plain reads into a private snapshot (a directory only you can read, under\nTMPDIR, as large as the files and at most 512 MiB, removed afterwards), opens\nonly that copy and reads the schema there. Where no consistent snapshot can be\nhad (too large, a writer keeps changing the files, no room or permission for the\ncopy) it reports schema_state unchecked, says why in schema_check and predicts a\nrefusal, although the next command may still open that database. It runs the\nselection a memory command runs, stopped before the open: the same existence\ncheck, Brain's own directory rule (no symlinked folder) and schema refusals,\nplus a prediction from permissions of the write access Brain's open needs (a\nread-only folder without existing -wal and -shm files, a read-only file that\nneeds a migration). The prediction can differ if the database changes before the next\ncommand. The process backend may be probed once with 'symmemory version\n--json'.\n\nWith --json the document has the fields mode, backend, available,\nembedded_compiled, database_path, database_exists, schema_state, schema_check\n(read, too_large, changed_during_check, not_readable, copy_unreadable or null),\nschema_action, embedded_error, process_tool and reason.\n\nUsage:\n  symdesk memory status [flags]\n\nFlags:\n  -h, --help   help for status\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
       }
+    },
+  {
+    "parent": "",
+    "name": "pdf",
+    "group": "Document Commands",
+    "short": "Compress PDFs without changing their content",
+    "help": {
+      "source": "text",
+      "text": "Compress PDFs without changing their content\n\nReduces the size of a PDF file: embedded images above the preset resolution are\ndownsampled and re-encoded, streams are recompressed, and unreachable objects and\nunused resources are dropped. Text, vector content, links, outlines and form\nfields stay as they are. The output is always a new file.\n\nUsage:\n  symdesk pdf <command> [flags]\n\nAvailable Commands:\n  compress    Compress a PDF into a new file\n\nFlags:\n  -h, --help   help for pdf\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n\nUse \"symdesk pdf <command> --help\" for more information about a command.\n"
     }
+  },
+  {
+    "parent": "pdf",
+    "name": "compress",
+    "group": "Available Commands",
+    "short": "Compress a PDF into a new file",
+    "help": {
+      "source": "text",
+      "text": "Compress a PDF into a new file\n\nWrites a smaller copy of the input. The input is never modified, and an existing\noutput is refused unless --force is given. --preset picks the strength: light\nkeeps lossless images and metadata, standard (the default) downsamples photos\nabove 1600 px and compacts the structure, strong does the same at 1200 px and may\nconvert large lossless images to JPEG. --dry-run reports the expected size and\nwhat would change without writing anything.\n\nUsage:\n  symdesk pdf compress <input> [flags]\n\nFlags:\n      --dry-run         report the expected size and the changes without writing\n      --force           overwrite an existing output file\n  -h, --help            help for compress\n  -o, --out string      output PDF path (default \"<input>-compressed.pdf\")\n      --preset string   compression preset: light|standard|strong (default \"standard\")\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
+    }
+  }
   ],
   "symaira": [
     {

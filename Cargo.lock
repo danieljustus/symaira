@@ -3682,6 +3682,7 @@ dependencies = [
  "fax 0.3.0",
  "flate2",
  "hex",
+ "image",
  "image-webp",
  "libc",
  "lopdf",

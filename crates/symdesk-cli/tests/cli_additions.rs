@@ -100,6 +100,18 @@ const DECLARED: &[(&str, &str, &str, &str)] = &[
         "Available Commands",
         "Show the selected memory backend, database and schema state",
     ),
+    (
+        "",
+        "pdf",
+        "Document Commands",
+        "Compress PDFs without changing their content",
+    ),
+    (
+        "pdf",
+        "compress",
+        "Available Commands",
+        "Compress a PDF into a new file",
+    ),
 ];
 
 /// Every flag the product adds to a recorded command (parent help key, long name,
@@ -399,8 +411,9 @@ fn untouched_documents_are_byte_identical_and_touched_ones_differ_by_declared_li
         .filter(|l| !lines.iter().any(|x| x == l))
         .collect();
     assert_eq!(kept.join("\n"), frozen.root_usage);
-    // The root document gets `memory` between `meeting` and `recipe` and `room`
-    // between `retention` and `sidecar`, nowhere else.
+    // The root document gets `memory` between `meeting` and `recipe`, `room`
+    // between `retention` and `sidecar`, and `pdf` after `paperless`, nowhere
+    // else.
     let meeting_anchor = "  meeting     Import and review SymMeet meeting artifacts\n";
     let memory = format!(
         "{}\n",
@@ -414,12 +427,18 @@ fn untouched_documents_are_byte_identical_and_touched_ones_differ_by_declared_li
             "Project journal: signed rooms, notes, decisions and runs"
         )
     );
+    let paperless_anchor = "  paperless   Paperless-ngx migration tools\n";
+    let pdf = format!(
+        "{}\n",
+        line("pdf", "Compress PDFs without changing their content")
+    );
     for (frozen_doc, product) in [(&frozen.help[""], &help[""]), (&frozen.root_usage, &usage)] {
         assert_eq!(
             *product,
             frozen_doc
                 .replace(meeting_anchor, &format!("{meeting_anchor}{memory}"))
                 .replace(anchor, &format!("{anchor}{room}"))
+                .replace(paperless_anchor, &format!("{paperless_anchor}{pdf}"))
         );
         assert_ne!(product, frozen_doc);
     }

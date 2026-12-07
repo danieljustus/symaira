@@ -71,6 +71,15 @@ changes recorded behaviour and needs its own decision; the current behaviour is
 pinned by `unknown_meeting_subcommand_keeps_the_frozen_help_with_exit_zero` in
 `tests/meeting_import.rs`.
 
+Also declared: `pdf` (root, `Document Commands`, after `paperless`) with
+`pdf compress` (parent `pdf`; issue #1408). `pdf_cli::intercept` runs before
+`cobra::front`, answers `pdf`, `pdf --help`, `help pdf`, `pdf compress --help` and
+`help pdf compress` from the declared texts, and runs `pdf compress <input>
+[-o|--out <path>] [--preset light|standard|strong] [--dry-run] [--force] [--json]`.
+The input is only read, the output is a new file, and an existing output is refused
+without `--force`; `--output` stays the global format flag, `-o`/`--out` name the
+file. The pipeline itself is `symdesk_render::compress`.
+
 ## Flag additions on a recorded command (`serve --memory`)
 
 `assets/cli-additions.json` also has a `flags` list: `{"parent":"serve","name":"memory","usage":"..."}` adds a plain

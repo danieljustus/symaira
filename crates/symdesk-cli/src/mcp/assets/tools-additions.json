@@ -27,6 +27,47 @@
           }
         }
       }
+    },
+  {
+    "name": "pdf_compress",
+    "mode": "write",
+    "definition": {
+      "source": "inline",
+      "description": "Compress a PDF into a smaller file without changing its content: downsamples and re-encodes embedded photos above the preset resolution, recompresses streams, and drops unreachable objects, unused resources and XMP metadata. Text, vector content, links, outlines and form fields are kept. The result is always a new file: the input is never modified, an existing output is refused unless force is true, and without output the file is written next to the input with a -compressed suffix. Paths are used as given, like the other PDF tools. dry_run reports the measured output size and what would change per category without writing anything.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "input PDF path"
+          },
+          "output": {
+            "type": "string",
+            "description": "output PDF path (default: the input with a -compressed suffix)"
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "light",
+              "standard",
+              "strong"
+            ],
+            "description": "compression preset: light keeps lossless images, strong shrinks most; standard when omitted"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "report the expected size and the changes without writing"
+          },
+          "force": {
+            "type": "boolean",
+            "description": "overwrite an existing output file"
+          }
+        },
+        "required": [
+          "input"
+        ]
+      }
     }
+  }
   ]
 }
