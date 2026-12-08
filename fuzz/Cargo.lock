@@ -314,7 +314,6 @@ checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
  "num-traits",
- "serde",
  "windows-link",
 ]
 
@@ -2156,9 +2155,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "aws-lc-rs",
  "log",
@@ -2671,21 +2670,21 @@ dependencies = [
 name = "symbrain-activity"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "serde",
  "sha2",
  "symbrain-core",
  "symbrain-policy",
+ "time",
 ]
 
 [[package]]
 name = "symbrain-core"
 version = "0.17.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "tempfile",
+ "time",
  "toml_edit",
 ]
 
@@ -2695,7 +2694,6 @@ version = "0.17.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
- "chrono",
  "getrandom 0.4.4",
  "hmac",
  "http-body-util",
@@ -2711,6 +2709,7 @@ dependencies = [
  "symaira-core-llm",
  "symbrain-activity",
  "symbrain-core",
+ "time",
  "tokio",
  "unicode-normalization",
  "zeroize",
@@ -2844,6 +2843,7 @@ dependencies = [
  "fax 0.3.0",
  "flate2",
  "hex",
+ "image",
  "image-webp",
  "libc",
  "lopdf",
