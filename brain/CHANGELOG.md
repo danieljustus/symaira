@@ -10,6 +10,20 @@ the [Unreleased] section is moved into a dated version section.
 ## [Unreleased]
 
 ### Added
+- `symbrain doctor` reports managed cores that exist more than once (`duplicate_cores` in
+  `--json`, `duplicate core copies` in the human report): every copy with path, version and
+  owner (`homebrew`/`managed`/`other`), plus the copy the broker resolution actually starts. It
+  is a warning — the exit status is unchanged and Homebrew-owned files are never modified or
+  deleted (#1450).
+- `symbrain setup`, `symbrain setup --fix` and `symbrain doctor --fix` skip a core when a
+  Homebrew-owned copy of an equal or newer version exists, naming that copy on stdout and in the
+  `--json` result (`"status": "skipped"`, `"homebrew": {"path": …, "version": …}`).
+  `--force-release` restores the old download for both `setup` and `setup --fix` (#1450).
+- `symbrain-managed`: `homebrew_prefixes`, `prefixes_from`, `homebrew_copy`, `homebrew_copies`,
+  `newest_satisfying`, `newer_or_equal_homebrew(_in)` and `version_at_least` detect Homebrew
+  copies from `HOMEBREW_PREFIX`, macOS default prefixes on `PATH` and `Cellar/` symlink targets
+  without spawning `brew`; versions come from the Cellar path or the binary's bounded
+  `version --json` probe (#1450).
 - `symbrain-memory`: `http::Server::require_status_authentication` lets an embedding server make `GET /api/status`
   an authenticated route (the owner's own 401 without a valid bearer). Off by default: `symbrain memory serve`
   keeps its public status route, as recorded.

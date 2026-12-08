@@ -3,7 +3,8 @@ use std::io::Write;
 
 use symbrain_core::exit;
 use symbrain_managed::{
-    Installer, Manifest, Platform, installed_version, read_provenance_bytes, versions_match,
+    Core, Installer, Manifest, Platform, installed_version, newer_or_equal_homebrew,
+    read_provenance_bytes, versions_match,
 };
 
 #[path = "doctor_fix_log.rs"]
@@ -93,6 +94,25 @@ fn repair(
             skipped += 1;
             continue;
         }
+        // A Homebrew copy of the same or a newer version is what the user runs;
+        // repairing the managed duplicate would only shadow it (#1450).
+        if !force_release
+            && let Some(copy) = newer_or_equal_homebrew(&core.binary_name, &core.version)
+        {
+            let path = copy.path.display().to_string();
+            log::event(
+                stderr,
+                "INFO",
+                "skipping (Homebrew is equal or newer)",
+                &[
+                    ("binary", &name),
+                    ("path", &path),
+                    ("version", &copy.version),
+                ],
+            );
+            skipped += 1;
+            continue;
+        }
         if existing.is_empty() {
             log::event(
                 stderr,
@@ -112,26 +132,10 @@ fn repair(
                 ],
             );
         }
-        match installer.install(&core, platform, stderr) {
-            Ok(_) => {
-                log::event(
-                    stderr,
-                    "INFO",
-                    "repaired",
-                    &[("binary", &name), ("version", &core.version)],
-                );
-                repaired += 1;
-            }
-            Err(error) => {
-                let error = error.into_go_text();
-                log::event_bytes(
-                    stderr,
-                    "ERROR",
-                    "repair failed",
-                    &[("binary", name.as_bytes()), ("error", error.as_ref())],
-                );
-                failed += 1;
-            }
+        if install_one(&installer, &core, platform, &name, stderr) {
+            repaired += 1;
+        } else {
+            failed += 1;
         }
     }
     log::event(
@@ -150,6 +154,37 @@ fn repair(
         ))
     } else {
         Ok(())
+    }
+}
+
+/// Installs one managed core and logs either outcome.
+fn install_one(
+    installer: &Installer,
+    core: &Core,
+    platform: Platform,
+    name: &str,
+    stderr: &mut dyn Write,
+) -> bool {
+    match installer.install(core, platform, stderr) {
+        Ok(_) => {
+            log::event(
+                stderr,
+                "INFO",
+                "repaired",
+                &[("binary", name), ("version", &core.version)],
+            );
+            true
+        }
+        Err(error) => {
+            let error = error.into_go_text();
+            log::event_bytes(
+                stderr,
+                "ERROR",
+                "repair failed",
+                &[("binary", name.as_bytes()), ("error", error.as_ref())],
+            );
+            false
+        }
     }
 }
 

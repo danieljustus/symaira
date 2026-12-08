@@ -12,6 +12,7 @@ fn setup_json_preserves_raw_bytes_and_escapes_ordinary_fields_once() {
             version: marker.into(),
             status: "error",
             error: Some(raw.clone()),
+            homebrew: None,
         }],
         errors: vec![raw],
     };

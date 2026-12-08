@@ -367,6 +367,33 @@ showing this pattern, and `symbrain doctor` flags a profile that declares
 `access = "read"` with no `tools_read` override, since that combination
 typically exposes nothing.
 
+### Homebrew and managed cores
+
+`symbrain setup` installs `symvault` and `symcockpit` into `~/.symaira/bin`. When
+Homebrew already owns the same binary — `<prefix>/bin/<binary>` is a symlink
+into `<prefix>/Cellar/<formula>/<version>/` — an equal or newer Homebrew copy
+makes the managed install unnecessary: `symbrain setup`, `symbrain setup --fix`
+and `symbrain doctor --fix` skip that core, name the Homebrew path and version
+on stdout, and record it in `--json` (`"status": "skipped"`, `"homebrew":
+{"path": …, "version": …}`). `--force-release` restores the old behaviour and
+installs the managed copy anyway; an older Homebrew copy never suppresses the
+install.
+
+Detection never runs `brew`. Prefixes come from `HOMEBREW_PREFIX` and, on macOS,
+from `/opt/homebrew` and `/usr/local` while their `bin` is on `PATH` (other
+platforms use `HOMEBREW_PREFIX` only); the version is read from the Cellar path,
+or from the binary's bounded `version --json` probe when that path is not
+parsable. Cask installs link into `/Applications`, so they are reported as a
+foreign copy, not a Homebrew one.
+
+`symbrain doctor` lists every core that exists more than once under
+`duplicate core copies` (JSON: `duplicate_cores`): path, version and owner
+(`homebrew`, `managed` or `other`) per copy, plus the copy the broker resolution
+actually starts. It is a warning — the exit status is unchanged, and
+Homebrew-owned files are never modified or deleted. Cores that are no longer
+managed downloads (`symdesk`, `symbrowse`) stay in the `superseded managed
+copies` section instead of being reported twice.
+
 ### Browse (optional module)
 
 [PB-2026-09-09](docs/adr/0002-product-boundaries.md) makes Browse an optional Brain
@@ -557,8 +584,8 @@ Implemented today:
 | Command | Purpose |
 |---|---|
 | `symbrain init` | Create XDG directories, default `config.toml`, and example profiles |
-| `symbrain doctor [--json]` | Check environment, config, state-core binaries, managed runtime cores (symvault, symcockpit), leftover managed copies of `symdesk`/`symbrowse` that are superseded by the shipped ones (`superseded_cores`, with the removal command; nothing is deleted), profiles, harness registrations, cross-core link health (vault reachability/lock state, secret reference resolution, profile-to-harness registration), foreign-server `access = "read"` risk (missing `tools_read`), and recent gateway degradations (state-core crashes/restarts, empty foreign-server exposure; `degradations` in `--json` output) |
-| `symbrain setup` | Download and install the pinned separate-product cores (`symvault`, `symcockpit`) to `~/.symaira/bin`; never downloads `symdesk` or `symbrowse` (they ship in the release) and notes leftover managed copies of them |
+| `symbrain doctor [--json]` | Check environment, config, state-core binaries, managed runtime cores (symvault, symcockpit), leftover managed copies of `symdesk`/`symbrowse` that are superseded by the shipped ones (`superseded_cores`, with the removal command; nothing is deleted), managed cores that also exist as a Homebrew copy (`duplicate_cores`: path, version, owner and the copy the broker starts; a warning, Homebrew-owned files are never touched), profiles, harness registrations, cross-core link health (vault reachability/lock state, secret reference resolution, profile-to-harness registration), foreign-server `access = "read"` risk (missing `tools_read`), and recent gateway degradations (state-core crashes/restarts, empty foreign-server exposure; `degradations` in `--json` output) |
+| `symbrain setup` | Download and install the pinned separate-product cores (`symvault`, `symcockpit`) to `~/.symaira/bin`; never downloads `symdesk` or `symbrowse` (they ship in the release) and notes leftover managed copies of them. Skips a core when a Homebrew-owned copy of an equal or newer version exists (`--force-release` installs the managed copy anyway) |
 | `symbrain setup --from-source DIR [--modules browse,operate,scope]` | Build optional module binaries from the in-repo Brain sources at `DIR` and install them into the managed directory with a provenance sidecar (see "Building module binaries from Brain sources" above) |
 | `symbrain browse \| operate \| scope <args>` | Run the bundled `symbrowse`, `symoperate` or `symscope` worker with the remaining arguments, inherited stdio and the worker's exit code (`operate` and `scope` are macOS only; exit 1 with a one-line message when the worker is missing) |
 | `symbrain profile list \| show \| add \| remove` | Manage profiles under `~/.config/symbrain/profiles/` (`--output table\|json` applies to list/show) |

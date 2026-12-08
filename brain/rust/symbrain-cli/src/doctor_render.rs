@@ -1,8 +1,9 @@
 use std::io::{self, Write};
 
 use super::doctor_types::{
-    ConfigCheck, DirCheck, DoctorReport, HarnessCheck, LinkCheck, MemoryDbCheck, PendingBackup,
-    ProfileHandshake, ServerCheck, SkillsLibraryCheck, SupersededCoreCheck,
+    ConfigCheck, DirCheck, DoctorReport, DuplicateCoreCheck, HarnessCheck, LinkCheck,
+    MemoryDbCheck, PendingBackup, ProfileHandshake, ServerCheck, SkillsLibraryCheck,
+    SupersededCoreCheck,
 };
 
 pub(super) fn human(w: &mut dyn Write, report: &DoctorReport) -> io::Result<()> {
@@ -54,6 +55,7 @@ pub(super) fn human(w: &mut dyn Write, report: &DoctorReport) -> io::Result<()> 
         }
     }
     superseded_cores(w, &report.superseded_cores)?;
+    duplicate_cores(w, &report.duplicate_cores)?;
     writeln!(w)?;
     if report.profiles.is_empty() {
         writeln!(
@@ -131,6 +133,46 @@ fn superseded_cores(w: &mut dyn Write, cores: &[SupersededCoreCheck]) -> io::Res
                 w,
                 "    →  {:<10} {} is the only copy and is no longer updated — install the shipped one with `{}`, then remove this copy",
                 core.name, core.path, core.install_hint
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn duplicate_cores(w: &mut dyn Write, cores: &[DuplicateCoreCheck]) -> io::Result<()> {
+    if cores.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        w,
+        "  duplicate core copies (warning; setup keeps the Homebrew copy, nothing is removed):"
+    )?;
+    for core in cores {
+        let copies = core
+            .copies
+            .iter()
+            .map(|copy| {
+                let version = if copy.version.is_empty() {
+                    "version unknown".to_string()
+                } else {
+                    copy.version.clone()
+                };
+                format!("{} {} ({})", copy.path, version, copy.owner)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(
+            w,
+            "    !  {:<10} {} copies: {}",
+            core.name,
+            core.copies.len(),
+            copies
+        )?;
+        if !core.used.is_empty() {
+            writeln!(
+                w,
+                "       resolved copy: {} ({})",
+                core.used, core.used_owner
             )?;
         }
     }

@@ -21,6 +21,8 @@ mod doctor_backup;
 mod doctor_checks;
 #[path = "doctor_core.rs"]
 mod doctor_core;
+#[path = "doctor_duplicates.rs"]
+mod doctor_duplicates;
 #[path = "doctor_fix.rs"]
 mod doctor_fix;
 #[path = "doctor_links.rs"]

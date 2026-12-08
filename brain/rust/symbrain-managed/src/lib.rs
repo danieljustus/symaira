@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod archive;
+mod homebrew;
 mod install;
 mod json_record;
 mod local_install;
@@ -15,6 +16,10 @@ mod version_probe;
 
 pub use archive::{
     atomic_install, extract_binary, find_checksum, safe_archive_path, sha256_file, verify_checksum,
+};
+pub use homebrew::{
+    HomebrewCopy, homebrew_copies, homebrew_copy, homebrew_prefixes, newer_or_equal_homebrew,
+    newer_or_equal_homebrew_in, newest_satisfying, prefixes_from, version_at_least,
 };
 pub use install::{InstallOutcome, Installer, versions_match};
 pub use local_install::{SourceOrigin, install_source};

@@ -98,6 +98,28 @@ pub(crate) struct SupersededCoreCheck {
     pub(crate) provenance_stale: bool,
 }
 
+/// One copy of a core that exists more than once (#1450).
+#[derive(Debug, Serialize)]
+pub(crate) struct CopyCheck {
+    pub(crate) path: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) version: String,
+    /// `homebrew`, `managed` or `other`.
+    pub(crate) owner: String,
+}
+
+/// A managed core that also exists as a Homebrew-owned copy.
+#[derive(Debug, Serialize)]
+pub(crate) struct DuplicateCoreCheck {
+    pub(crate) name: String,
+    pub(crate) copies: Vec<CopyCheck>,
+    /// The copy the broker resolution starts (same lookup the gateway uses).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) used: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) used_owner: String,
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct ManagedModuleCheck {
     pub(crate) module: String,
@@ -213,6 +235,8 @@ pub(crate) struct DoctorReport {
     pub(crate) managed_modules: Vec<ManagedModuleCheck>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) superseded_cores: Vec<SupersededCoreCheck>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) duplicate_cores: Vec<DuplicateCoreCheck>,
     pub(crate) memory_db: MemoryDbCheck,
     pub(crate) skills_library: SkillsLibraryCheck,
     pub(crate) profiles: Vec<String>,

@@ -49,6 +49,7 @@ pub(super) fn run_checks(vault_agent: &str) -> DoctorReport {
             })
             .collect(),
         superseded_cores,
+        duplicate_cores: super::doctor_duplicates::check_duplicate_cores(&managed_dir),
         memory_db: check_memory_db(),
         skills_library: check_skills_library(),
         profiles,

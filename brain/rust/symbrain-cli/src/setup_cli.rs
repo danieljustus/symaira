@@ -5,7 +5,8 @@ use std::io::Write;
 use serde::Serialize;
 use symbrain_core::exit;
 use symbrain_managed::{
-    GoText, InstallOutcome, Installer, Manifest, Platform, installed_version, versions_match,
+    Core, GoText, HomebrewCopy, InstallOutcome, Installer, Manifest, Platform, installed_version,
+    newer_or_equal_homebrew_in, versions_match,
 };
 
 #[path = "setup_config.rs"]
@@ -79,6 +80,17 @@ struct CoreResult {
     status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<GoText>,
+    /// Set when Homebrew already provides this core in an equal or newer
+    /// version, so no managed copy was installed (#1450).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    homebrew: Option<HomebrewSkip>,
+}
+
+#[derive(Serialize)]
+struct HomebrewSkip {
+    path: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    version: String,
 }
 
 impl CoreResult {
@@ -88,8 +100,100 @@ impl CoreResult {
             version: version.to_owned(),
             status: "skipped",
             error: None,
+            homebrew: None,
         }
     }
+
+    fn skipped_homebrew(name: String, version: &str, copy: &HomebrewCopy) -> Self {
+        Self {
+            name,
+            version: version.to_owned(),
+            status: "skipped",
+            error: None,
+            homebrew: Some(HomebrewSkip {
+                path: copy.path.display().to_string(),
+                version: copy.version.clone(),
+            }),
+        }
+    }
+}
+
+/// The Homebrew copy that makes this core's managed install unnecessary.
+/// `--force-release` restores the old behaviour and installs anyway.
+fn homebrew_satisfies(
+    core: &Core,
+    prefixes: &[std::path::PathBuf],
+    force_release: bool,
+) -> Option<HomebrewCopy> {
+    if force_release {
+        return None;
+    }
+    newer_or_equal_homebrew_in(prefixes, &core.binary_name, &core.version)
+}
+
+/// A core `symbrain setup` leaves alone, with the human line that says why.
+fn skip_before_install(
+    core: &Core,
+    name: &str,
+    platform: Platform,
+    prefixes: &[std::path::PathBuf],
+    force_release: bool,
+) -> Option<(CoreResult, String)> {
+    if !core.supports_platform(platform.os) {
+        return Some((
+            CoreResult::skipped(name.to_string(), &core.version),
+            format!("  -  {name} {} (unsupported platform)", core.version),
+        ));
+    }
+    // A Homebrew-owned copy of the same or a newer version is the copy the user
+    // runs; installing a managed duplicate would only shadow it.
+    let copy = homebrew_satisfies(core, prefixes, force_release)?;
+    Some((
+        CoreResult::skipped_homebrew(name.to_string(), &core.version, &copy),
+        homebrew_note(name, &core.version, &copy),
+    ))
+}
+
+/// A core `symbrain setup --fix` leaves alone, with the human line that says why.
+fn skip_before_repair(
+    bin_dir: &std::path::Path,
+    core: &Core,
+    name: &str,
+    existing: &str,
+    prefixes: &[std::path::PathBuf],
+    force_release: bool,
+) -> Option<(CoreResult, String)> {
+    if versions_match(existing, &core.version) {
+        return Some((
+            CoreResult::skipped(name.to_string(), &core.version),
+            format!("  ✓  {name} {existing} (already installed)"),
+        ));
+    }
+    if !force_release && symbrain_managed::is_brain_source_install(bin_dir, &core.binary_name) {
+        return Some((
+            CoreResult::skipped(name.to_string(), &core.version),
+            format!("  -  {name} {existing} (brain-source build; use --force-release to replace)"),
+        ));
+    }
+    // Repairing a mismatched managed copy is pointless while Homebrew already
+    // provides an equal or newer one (#1450).
+    let copy = homebrew_satisfies(core, prefixes, force_release)?;
+    Some((
+        CoreResult::skipped_homebrew(name.to_string(), &core.version, &copy),
+        homebrew_note(name, &core.version, &copy),
+    ))
+}
+
+fn homebrew_note(name: &str, version: &str, copy: &HomebrewCopy) -> String {
+    let found = if copy.version.is_empty() {
+        "an unknown version".to_string()
+    } else {
+        format!("version {}", copy.version)
+    };
+    format!(
+        "  -  {name} {version} (Homebrew {found} at {} is equal or newer; --force-release installs the managed copy)",
+        copy.path.display()
+    )
 }
 
 pub fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
@@ -177,27 +281,21 @@ fn run_setup(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) 
     if parsed.fix {
         run_fix(&manifest, &bin_dir, &parsed, &enabled, stdout, stderr)
     } else {
-        run_install(
-            &manifest,
-            &bin_dir,
-            parsed.json,
-            parsed.allow_unsigned,
-            &enabled,
-            stdout,
-            stderr,
-        )
+        run_install(&manifest, &bin_dir, &parsed, &enabled, stdout, stderr)
     }
 }
 
 fn run_install(
     manifest: &Manifest,
     bin_dir: &std::path::Path,
-    json: bool,
-    allow_unsigned: bool,
+    parsed: &SetupArgs,
     enabled: &BTreeMap<String, bool>,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
+    let (json, allow_unsigned, force_release) =
+        (parsed.json, parsed.allow_unsigned, parsed.force_release);
+    let prefixes = symbrain_managed::homebrew_prefixes();
     let platform = match Platform::current() {
         Ok(platform) => platform,
         Err(error) => {
@@ -215,16 +313,12 @@ fn run_install(
     let mut report = SetupReport::new(bin_dir);
 
     for (name, core) in manifest.active_cores(enabled) {
-        if !core.supports_platform(platform.os) {
-            report
-                .results
-                .push(CoreResult::skipped(name.clone(), &core.version));
+        if let Some((result, line)) =
+            skip_before_install(&core, &name, platform, &prefixes, force_release)
+        {
+            report.results.push(result);
             if !json {
-                let _ = writeln!(
-                    stdout,
-                    "  -  {name} {} (unsupported platform)",
-                    core.version
-                );
+                let _ = writeln!(stdout, "{line}");
             }
             continue;
         }
@@ -235,6 +329,7 @@ fn run_install(
                     version: core.version.clone(),
                     status: "installed",
                     error: None,
+                    homebrew: None,
                 });
                 if !json {
                     let _ = writeln!(stdout, "  ✓  {name} {}", core.version);
@@ -251,6 +346,7 @@ fn run_install(
                     version: core.version.clone(),
                     status: "error",
                     error: Some(detail.clone()),
+                    homebrew: None,
                 });
                 if !json {
                     print_core_error(stderr, &name, &detail);
@@ -277,6 +373,7 @@ fn run_fix(
 ) -> u8 {
     let (json, allow_unsigned, force_release) =
         (parsed.json, parsed.allow_unsigned, parsed.force_release);
+    let prefixes = symbrain_managed::homebrew_prefixes();
     let platform = match Platform::current() {
         Ok(platform) => platform,
         Err(error) => {
@@ -312,27 +409,13 @@ fn run_fix(
         }
 
         let existing = installed_version(bin_dir, &core.binary_name).unwrap_or_default();
-        if versions_match(&existing, &core.version) {
+        if let Some((result, line)) =
+            skip_before_repair(bin_dir, &core, &name, &existing, &prefixes, force_release)
+        {
             skipped += 1;
-            report
-                .results
-                .push(CoreResult::skipped(name.clone(), &core.version));
+            report.results.push(result);
             if !json {
-                let _ = writeln!(stdout, "  ✓  {name} {existing} (already installed)");
-            }
-            continue;
-        }
-
-        if !force_release && symbrain_managed::is_brain_source_install(bin_dir, &core.binary_name) {
-            skipped += 1;
-            report
-                .results
-                .push(CoreResult::skipped(name.clone(), &core.version));
-            if !json {
-                let _ = writeln!(
-                    stdout,
-                    "  -  {name} {existing} (brain-source build; use --force-release to replace)"
-                );
+                let _ = writeln!(stdout, "{line}");
             }
             continue;
         }
@@ -345,6 +428,7 @@ fn run_fix(
                     version: core.version.clone(),
                     status: "installed",
                     error: None,
+                    homebrew: None,
                 });
                 if !json {
                     let _ = writeln!(stdout, "  ✓  {name} {} (repaired)", core.version);
@@ -361,6 +445,7 @@ fn run_fix(
                     version: core.version.clone(),
                     status: "error",
                     error: Some(detail.clone()),
+                    homebrew: None,
                 });
                 if !json {
                     print_core_error(stderr, &name, &detail);
@@ -409,3 +494,7 @@ fn finish(
 #[cfg(test)]
 #[path = "setup_json_tests.rs"]
 mod json_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_homebrew_tests.rs"]
+mod homebrew_tests;
