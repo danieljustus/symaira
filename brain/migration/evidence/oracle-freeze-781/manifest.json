@@ -2986,13 +2986,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-cli/tests/fixtures/rust_differential_go.darwin.json",
-     "sha256": "0b73d2f3924b27efef428920e0cb4333fbf4d7b30d379b7f87ea41b7e713ef24",
-     "bytes": 750455,
-     "last_modified_commit": "dbdd92aef9507d13e92ea791e501cbc2599ab7cc"
+     "sha256": "13d26c5e491a9d010a561230b7a5a89b327c8e06dc7a70e7abc2c6ec6ee9c881",
+     "bytes": 750503,
+     "last_modified_commit": "8288d29ea5082ade5c4ee6fb98d255fb19df7c81"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
+    "sealed_at_commit": "f566bd944577e0709ecf2315c430f839292a6378",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "darwin",
@@ -5273,13 +5273,13 @@
    "fixtures": [
     {
      "path": "rust/symbrain-cli/tests/fixtures/rust_differential_go.linux.json",
-     "sha256": "59470c912bf0e42b3d25333cdee726cee6b6bf146b99552164aeab0bd7cf5714",
-     "bytes": 745570,
-     "last_modified_commit": "dbdd92aef9507d13e92ea791e501cbc2599ab7cc"
+     "sha256": "4b1d529345afeca9b2072bd11f8fc031e5d94dd2d6550237f9f05d4c774669a9",
+     "bytes": 745618,
+     "last_modified_commit": "8288d29ea5082ade5c4ee6fb98d255fb19df7c81"
     }
    ],
    "provenance": {
-    "sealed_at_commit": "36dd4dbf8b701015edcd1cfc6b24ecec6fd3d694",
+    "sealed_at_commit": "f566bd944577e0709ecf2315c430f839292a6378",
     "origin": "pinned-go-recorded",
     "go_toolchain": "per producer script (pinned Go revision named by the producer/fixture)",
     "platform": "linux",
