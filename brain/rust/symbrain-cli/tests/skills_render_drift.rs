@@ -80,42 +80,48 @@ fn explicit_target_reports_render_drift_without_a_go_fallback() {
             fs::read(source.join("references/lesson.md")).unwrap(),
             b"Original lesson\n"
         );
-        // Rebuild the arguments so the same native report is visible in a table.
-        let mut table = Command::new(env!("CARGO_BIN_EXE_symbrain"));
-        table.env_clear().envs(
-            command
-                .get_envs()
-                .filter_map(|(key, value)| value.map(|value| (key, value))),
-        );
-        table
-            .current_dir(temp.path())
-            .args(["skills", "status", "--target", &target]);
-        let table = table.output().unwrap();
-        assert!(table.status.success());
-        let table = String::from_utf8(table.stdout).unwrap();
-        assert!(
-            table.starts_with("TARGET\tSKILL\tSTATUS\tMODE\tPATH\tRENDER\n"),
-            "{target}: {table}"
-        );
-        // A drifted render is named per target after the rows, with the repair
-        // step; the row itself keeps its own status.
-        let mut lines = table.lines();
-        let row = lines.next().unwrap();
-        assert_eq!(row.matches('\t').count(), 5, "{target}: {row}");
-        assert!(
-            lines.next().unwrap().ends_with("\tdrift"),
-            "{target}: {table}"
-        );
-        assert_eq!(
-            lines.next().unwrap(),
-            format!(
-                "rendered-drift\t{target}\t1 skill(s) differ from the library render: example\t\
-                 symbrain skills pull <skill> --target {target}"
-            ),
-            "{target}: {table}"
-        );
+        assert_drift_table(&command, temp.path(), &target);
     }
     write_observations(&observations);
+}
+
+/// The same native report as a table: the drifted render is named per target
+/// after the rows, with the repair step.
+fn assert_drift_table(command: &Command, root: &std::path::Path, target: &str) {
+    // Rebuild the arguments so the same native report is visible in a table.
+    let mut table = Command::new(env!("CARGO_BIN_EXE_symbrain"));
+    table.env_clear().envs(
+        command
+            .get_envs()
+            .filter_map(|(key, value)| value.map(|value| (key, value))),
+    );
+    table
+        .current_dir(root)
+        .args(["skills", "status", "--target", target]);
+    let table = table.output().unwrap();
+    assert!(table.status.success());
+    let table = String::from_utf8(table.stdout).unwrap();
+    assert!(
+        table.starts_with("TARGET\tSKILL\tSTATUS\tMODE\tPATH\tRENDER\n"),
+        "{target}: {table}"
+    );
+    // A drifted render is named per target after the rows, with the repair
+    // step; the row itself keeps its own status.
+    let mut lines = table.lines();
+    let row = lines.next().unwrap();
+    assert_eq!(row.matches('\t').count(), 5, "{target}: {row}");
+    assert!(
+        lines.next().unwrap().ends_with("\tdrift"),
+        "{target}: {table}"
+    );
+    assert_eq!(
+        lines.next().unwrap(),
+        format!(
+            "rendered-drift\t{target}\t1 skill(s) differ from the library render: example\t\
+             symbrain skills pull <skill> --target {target}"
+        ),
+        "{target}: {table}"
+    );
 }
 
 struct Fixture {
