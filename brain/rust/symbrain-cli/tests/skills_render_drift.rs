@@ -102,7 +102,10 @@ fn explicit_target_reports_render_drift_without_a_go_fallback() {
         let mut lines = table.lines();
         let row = lines.next().unwrap();
         assert_eq!(row.matches('\t').count(), 5, "{target}: {row}");
-        assert!(lines.next().unwrap().ends_with("\tdrift"), "{target}: {table}");
+        assert!(
+            lines.next().unwrap().ends_with("\tdrift"),
+            "{target}: {table}"
+        );
         assert_eq!(
             lines.next().unwrap(),
             format!(
@@ -249,10 +252,7 @@ fn compare_go(
     // The per-target `rendered-drift` block is the same class of product
     // addition as the per-row render fields below: it exists only when a render
     // drifted, and the frozen Go report never had it.
-    baseline
-        .as_object_mut()
-        .unwrap()
-        .remove("rendered_drift");
+    baseline.as_object_mut().unwrap().remove("rendered_drift");
     for row in baseline["installs"].as_array_mut().unwrap() {
         row.as_object_mut()
             .unwrap()
