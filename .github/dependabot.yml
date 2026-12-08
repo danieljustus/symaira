@@ -1,9 +1,13 @@
 version: 2
 updates:
   # The root Cargo workspace holds Desktop's and Brain's crates (brain/rust/*,
-  # docs/one-core/plan.md P6) with one Cargo.lock.
+  # docs/one-core/plan.md P6) with one Cargo.lock. /fuzz keeps its own
+  # Cargo.lock over the same crates, so it shares the holds below; without it
+  # a root bump left fuzz/Cargo.lock behind (`cargo fuzz` refreshes it silently).
   - package-ecosystem: "cargo"
-    directory: "/"
+    directories:
+      - "/"
+      - "/fuzz"
     schedule:
       interval: "daily"
     ignore:
