@@ -65,6 +65,19 @@ Go-recorded fixtures with Windows observations remain frozen as historical contr
 
 ## Installation
 
+### Homebrew (macOS on Apple Silicon)
+
+```sh
+brew tap danieljustus/tap
+brew install danieljustus/tap/symaira          # CLI: symaira, plus the symdesk, symbrain and symroom links
+brew install --cask danieljustus/tap/symaira-app  # native macOS app
+```
+
+Symaira Desktop and Symaira Brain ship from this repository under one tag. Brain's
+sources live in [`brain/`](brain/README.md) (agent context gateway, memory, skills,
+and the optional Browse, Operate and Scope modules); everything else in this README
+describes the document workspace.
+
 ### CLI from GitHub Releases
 
 Download the archive for your platform from the [latest GitHub Release](https://github.com/danieljustus/symaira/releases/latest), extract it, and place `symdesk` on your `PATH`.
