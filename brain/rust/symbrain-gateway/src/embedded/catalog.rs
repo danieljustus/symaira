@@ -38,9 +38,11 @@ fn schema(name: &str) -> Box<serde_json::value::RawValue> {
             r#"{"type":"object","properties":{"id":{"type":"string"},"client_id":{"type":"string"},"with_evidence":{"type":"boolean"}},"required":["id"]}"#
         }
         "memory_candidates" | "query_log" => {
-            r#"{"type":"object","properties":{"scope":{"type":"string"},"limit":{"type":"integer"},"max_sensitivity":{"type":"string"},"min_sharing_level":{"type":"string"},"client_id":{"type":"string"},"as_of":{"type":"string"},"max_payload_bytes":{"type":"integer"},"cursor":{"type":"string"}}}"#
+            r#"{"type":"object","properties":{"scope":{"type":"string"},"limit":{"type":"integer"},"max_sensitivity":{"type":"string"},"min_sharing_level":{"type":"string"},"client_id":{"type":"string"},"as_of":{"type":"string"},"max_payload_bytes":{"type":"integer"},"cursor":{"type":"string"},"offset":{"type":"integer"}}}"#
         }
-        "skills_list" => r#"{"type":"object","properties":{}}"#,
+        "skills_list" => {
+            r#"{"type":"object","properties":{"cursor":{"type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"}}}"#
+        }
         "skills_inspect" | "skills_validate" => {
             r#"{"type":"object","properties":{"path":{"type":"string"},"name":{"type":"string"}}}"#
         }
@@ -54,6 +56,21 @@ fn schema(name: &str) -> Box<serde_json::value::RawValue> {
         _ => r#"{"type":"object"}"#,
     };
     serde_json::value::RawValue::from_string(text.to_string()).expect("static schema")
+}
+
+/// One-line tool descriptions for the embedded tools that are not covered by
+/// the versioned Memory catalog or the Skills catalog.
+fn description(name: &str) -> String {
+    match name {
+        "skills_list" => {
+            "List the skill library one page at a time: name, description, category and \
+                          root per skill, plus category counts and library issues. Returns count, \
+                          offset, total and truncated, and a next_cursor while more skills remain; \
+                          defaults to 50 skills (max 500)."
+                .to_owned()
+        }
+        _ => format!("Native embedded {name} tool."),
+    }
 }
 
 pub(super) fn listed(name: &str) -> ListedTool {
@@ -83,7 +100,7 @@ pub(super) fn listed(name: &str) -> ListedTool {
             idempotent_hint: read,
             open_world_hint: false,
         },
-        description: format!("Native embedded {name} tool."),
+        description: description(name),
         input_schema: Some(schema(name)),
         name: name.into(),
     }

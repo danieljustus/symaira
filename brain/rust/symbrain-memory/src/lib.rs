@@ -106,12 +106,13 @@ pub use conflicts::{
     ConflictMarker as MemoryConflictMarker, PendingConflict, Resolution as ConflictResolution,
 };
 pub use embedding::{EmbeddingGenerator, GeneratedEmbedding, HASH_FALLBACK_SOURCE};
+pub use entity::{EntityListRequest, EntityPage};
 pub use entity_api::{EnsuredEntity, RelateEndpoint, RelateError};
 pub use goduration::parse_max_age_duration;
 pub use goscan::raw_bytes;
 pub use hybrid::{
-    HybridSearchHit, HybridSearchRequest, HybridSearchResult, ListRequest, QueryLogRequest,
-    parse_bound_timestamp,
+    HybridSearchHit, HybridSearchRequest, HybridSearchResult, ListPage, ListRequest,
+    QueryLogRequest, parse_bound_timestamp,
 };
 pub use list_rows::{MemoryListRow, RuleRow};
 pub use model::{Memory, SetOptions, Store, StoreError};

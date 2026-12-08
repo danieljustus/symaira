@@ -34,6 +34,32 @@ pub(crate) fn usize_value(value: &Value, key: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
+/// Reads a page offset from `offset` (integer) or `cursor` (the numeric string
+/// an earlier page returned), so one paging vocabulary works for every list
+/// tool while a repeated `next_cursor` keeps working unchanged (#1436).
+pub(crate) fn page_offset(value: &Value) -> Result<usize, GatewayError> {
+    match value.get("offset") {
+        None | Some(Value::Null) => match value.get("cursor").and_then(Value::as_str) {
+            None => Ok(0),
+            Some(raw) if raw.trim().is_empty() => Ok(0),
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                GatewayError::InvalidArguments(format!(
+                    "invalid 'cursor' {raw:?}: expected non-negative integer"
+                ))
+            }),
+        },
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .and_then(|raw| usize::try_from(raw).ok())
+            .ok_or_else(|| {
+                GatewayError::InvalidArguments("'offset' must be a non-negative integer".into())
+            }),
+        Some(_) => Err(GatewayError::InvalidArguments(
+            "'offset' must be a non-negative integer".into(),
+        )),
+    }
+}
+
 pub(crate) fn text_response(
     id: Value,
     text: String,
@@ -42,9 +68,14 @@ pub(crate) fn text_response(
     GatewayResponse::success(id, tool_result(text, error))
 }
 
-pub(crate) fn pretty<T: serde::Serialize>(value: &T) -> Result<String, GatewayError> {
-    serde_json::to_string_pretty(value)
-        .map_err(|error| GatewayError::Serialization(error.to_string()))
+/// Serializes one MCP tool result as compact JSON.
+///
+/// MCP text results are read by a model, so indentation is pure token
+/// overhead: a default list call used to spend about a fifth of its budget on
+/// spaces (#1436). Callers that need the byte budget to bound a payload use
+/// the length of the returned text.
+pub(crate) fn compact_json<T: serde::Serialize>(value: &T) -> Result<String, GatewayError> {
+    serde_json::to_string(value).map_err(|error| GatewayError::Serialization(error.to_string()))
 }
 
 pub(crate) fn check_cancel(context: DispatchContext<'_>) -> Result<(), GatewayError> {

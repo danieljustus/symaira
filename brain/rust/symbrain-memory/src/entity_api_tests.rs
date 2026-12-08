@@ -813,3 +813,88 @@ fn ensure_entity_surfaces_constraint_failures_other_than_uniqueness() {
     assert_eq!(count(&store, "SELECT COUNT(*) FROM entities"), 0);
     assert_eq!(count(&store, "SELECT COUNT(*) FROM audit_log"), 0);
 }
+
+#[test]
+fn entities_page_filters_orders_and_reports_the_total() {
+    let store = Store::open_in_memory().expect("store");
+    for (name, entity_type) in [
+        ("Beta Project", "project"),
+        ("alpha Project", "project"),
+        ("Gamma Person", "person"),
+        ("Delta Person", "person"),
+    ] {
+        store
+            .ensure_entity(name, entity_type, "test")
+            .expect("entity");
+    }
+
+    let all = store
+        .entities_page(&crate::EntityListRequest {
+            limit: 10,
+            ..crate::EntityListRequest::default()
+        })
+        .expect("all");
+    assert_eq!(all.total, 4);
+    let names: Vec<&str> = all
+        .rows
+        .iter()
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    // Same deterministic case-insensitive order as `Store::entities`.
+    assert_eq!(
+        names,
+        [
+            "alpha Project",
+            "Beta Project",
+            "Delta Person",
+            "Gamma Person"
+        ]
+    );
+    assert_eq!(
+        all.rows,
+        store.entities().expect("entities"),
+        "a full page is the same sequence"
+    );
+
+    let page = store
+        .entities_page(&crate::EntityListRequest {
+            offset: 1,
+            limit: 2,
+            ..crate::EntityListRequest::default()
+        })
+        .expect("page");
+    assert_eq!(page.total, 4);
+    assert_eq!(page.rows.len(), 2);
+    assert_eq!(page.rows[0]["name"], "Beta Project");
+    assert_eq!(page.rows[1]["name"], "Delta Person");
+
+    let typed = store
+        .entities_page(&crate::EntityListRequest {
+            entity_type: "PERSON",
+            limit: 10,
+            ..crate::EntityListRequest::default()
+        })
+        .expect("typed");
+    assert_eq!(typed.total, 2);
+    assert!(typed.rows.iter().all(|row| row["type"] == "person"));
+
+    let prefixed = store
+        .entities_page(&crate::EntityListRequest {
+            name_prefix: "gamma",
+            limit: 10,
+            ..crate::EntityListRequest::default()
+        })
+        .expect("prefixed");
+    assert_eq!(prefixed.total, 1);
+    assert_eq!(prefixed.rows[0]["name"], "Gamma Person");
+
+    // Wildcards stay literal: `%` is a prefix character, not "match anything".
+    let literal = store
+        .entities_page(&crate::EntityListRequest {
+            name_prefix: "%",
+            limit: 10,
+            ..crate::EntityListRequest::default()
+        })
+        .expect("literal");
+    assert_eq!(literal.total, 0);
+}

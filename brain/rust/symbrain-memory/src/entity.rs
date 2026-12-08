@@ -8,29 +8,85 @@ use symbrain_core::json_order::sorted;
 
 use crate::model::{Store, StoreError};
 
+/// Validated inputs for a paged entity listing (#1436).
+#[derive(Debug, Clone, Default)]
+pub struct EntityListRequest<'a> {
+    /// Optional entity type filter (`type`), compared case-insensitively.
+    pub entity_type: &'a str,
+    /// Optional case-insensitive name prefix filter.
+    pub name_prefix: &'a str,
+    /// Offset into the filtered, name-ordered stream.
+    pub offset: usize,
+    /// Maximum number of rows to return.
+    pub limit: usize,
+}
+
+/// One page of entities plus the filtered total (#1436).
+#[derive(Debug)]
+pub struct EntityPage {
+    /// The page rows, shaped and ordered like [`Store::entities`].
+    pub rows: Vec<Value>,
+    /// Number of entities matching the filters before pagination.
+    pub total: usize,
+}
+
 impl Store {
     /// Lists entities in deterministic case-insensitive name order.
     ///
     /// # Errors
     /// Returns a `StoreError` when the SQLite query fails.
     pub fn entities(&self) -> Result<Vec<Value>, StoreError> {
+        Ok(self
+            .entities_page(&EntityListRequest {
+                limit: usize::MAX,
+                ..EntityListRequest::default()
+            })?
+            .rows)
+    }
+
+    /// Lists one page of entities with the total matching the filters (#1436).
+    ///
+    /// `entity_type` and `name_prefix` are optional and case-insensitive; the
+    /// order is the same deterministic one [`Store::entities`] uses, so a
+    /// cursor over this method walks a stable sequence.
+    ///
+    /// # Errors
+    /// Returns a [`StoreError`] when the SQLite query fails.
+    pub fn entities_page(&self, request: &EntityListRequest<'_>) -> Result<EntityPage, StoreError> {
         let conn = self.lock()?;
-        let mut statement = conn.prepare(
-            "SELECT id,name,type,aliases,description,created_by,created_at,updated_at FROM entities ORDER BY name COLLATE NOCASE,id",
+        let mut clause = String::new();
+        let mut filters: Vec<String> = Vec::new();
+        if !request.entity_type.is_empty() {
+            clause.push_str(" AND type = ? COLLATE NOCASE");
+            filters.push(request.entity_type.to_owned());
+        }
+        if !request.name_prefix.is_empty() {
+            clause.push_str(r" AND name LIKE ? ESCAPE '\'");
+            filters.push(format!("{}%", escape_like(request.name_prefix)));
+        }
+        let total = conn.query_row(
+            &format!("SELECT COUNT(*) FROM entities WHERE 1=1{clause}"),
+            rusqlite::params_from_iter(filters.iter()),
+            |row| row.get::<_, i64>(0),
         )?;
-        let rows = statement.query_map([], |row| {
-            Ok(json!({
-                "id": row.get::<_, String>(0)?, "name": row.get::<_, String>(1)?,
-                "type": row.get::<_, String>(2)?,
-                "aliases": serde_json::from_str::<Value>(&row.get::<_, String>(3)?).unwrap_or_else(|_| json!([])),
-                "description": row.get::<_, String>(4)?, "created_by": row.get::<_, String>(5)?,
-                "created_at": row.get::<_, String>(6)?, "updated_at": row.get::<_, String>(7)?
-            }))
-        })?;
+        let total = usize::try_from(total).unwrap_or(usize::MAX);
+        let limit = i64::try_from(request.limit.max(1)).unwrap_or(i64::MAX);
+        let offset = i64::try_from(request.offset).unwrap_or(i64::MAX);
+        let mut args: Vec<&dyn rusqlite::ToSql> = filters
+            .iter()
+            .map(|value| value as &dyn rusqlite::ToSql)
+            .collect();
+        args.push(&limit);
+        args.push(&offset);
+        let mut statement = conn.prepare(&format!(
+            "SELECT id,name,type,aliases,description,created_by,created_at,updated_at FROM entities WHERE 1=1{clause} ORDER BY name COLLATE NOCASE,id LIMIT ? OFFSET ?"
+        ))?;
+        let rows = statement.query_map(rusqlite::params_from_iter(args.iter()), entity_row)?;
         // Go built these as `map[string]any` (sorted keys); sort so `preserve_order` is irrelevant.
-        rows.map(|row| row.map(sorted))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(Into::into)
+        let rows = rows
+            .map(|row| row.map(sorted))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(EntityPage { rows, total })
     }
 
     /// Returns recent query-log rows in deterministic reverse insertion order.
@@ -281,4 +337,23 @@ pub(crate) fn stable_id(parts: &[&str]) -> String {
     }
     let hex = symbrain_core::hex::lower(hasher.finalize());
     format!("memory-{}", &hex[..32])
+}
+
+/// Maps one `entities` row to the JSON shape every listing surface returns.
+fn entity_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    Ok(json!({
+        "id": row.get::<_, String>(0)?, "name": row.get::<_, String>(1)?,
+        "type": row.get::<_, String>(2)?,
+        "aliases": serde_json::from_str::<Value>(&row.get::<_, String>(3)?).unwrap_or_else(|_| json!([])),
+        "description": row.get::<_, String>(4)?, "created_by": row.get::<_, String>(5)?,
+        "created_at": row.get::<_, String>(6)?, "updated_at": row.get::<_, String>(7)?
+    }))
+}
+
+/// Escapes the `LIKE` wildcards so a name prefix matches literally.
+fn escape_like(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }

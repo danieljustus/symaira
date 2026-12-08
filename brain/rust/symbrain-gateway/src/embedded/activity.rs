@@ -1,5 +1,5 @@
 use crate::GatewayError;
-use crate::embedded::common::{pretty, string_arg, usize_value};
+use crate::embedded::common::{compact_json, string_arg, usize_value};
 use serde_json::Value;
 use symbrain_activity::{fence_summary, token_count, validate_search_options};
 use symbrain_core::go_time;
@@ -67,7 +67,7 @@ fn search(store: &Store, value: &Value) -> Result<String, GatewayError> {
         fence(item, options.max_tokens);
     }
     page.used_tokens = page.results.iter().map(|item| item.tokens).sum();
-    pretty(&page)
+    compact_json(&page)
 }
 
 fn status(store: &Store, value: &Value) -> Result<String, GatewayError> {
@@ -77,7 +77,7 @@ fn status(store: &Store, value: &Value) -> Result<String, GatewayError> {
             "max_tokens must be between 1 and 4000".into(),
         ));
     }
-    pretty(&store.activity_status()?)
+    compact_json(&store.activity_status()?)
 }
 
 fn required_usize(value: &Value, key: &str) -> Result<usize, GatewayError> {
@@ -115,7 +115,7 @@ fn get(store: &Store, value: &Value) -> Result<String, GatewayError> {
     match store.activity_get(&id)? {
         Some(mut item) => {
             fence(&mut item, max_tokens);
-            pretty(&item)
+            compact_json(&item)
         }
         None => Ok(format!("activity not found: {id}")),
     }

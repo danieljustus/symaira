@@ -1,7 +1,7 @@
 //! Native embedded skills MCP tools implementation.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ use symbrain_skills::install::{self, InstallOptions};
 use symbrain_skills::{BundleLoader, RenderMetadata, load_bundle, render_target, validate};
 
 use crate::GatewayError;
-use crate::embedded::common::pretty;
+use crate::embedded::common::{compact_json, limit, page_offset};
 
 #[path = "skills_status.rs"]
 mod skills_status;
@@ -50,20 +50,39 @@ struct SkillItem {
     root: String,
 }
 
+/// A default page used to return the whole library inline: 200 skills were
+/// about 72K characters of descriptions and absolute roots on this machine,
+/// and the reported library was ~98K (#1436).
+const SKILLS_LIST_DEFAULT_LIMIT: usize = 50;
+const SKILLS_LIST_MAX_LIMIT: usize = 500;
+
 #[derive(Debug, Serialize)]
 struct ListResult {
     skills: Vec<SkillItem>,
     category_counts: BTreeMap<String, usize>,
     issues: Vec<String>,
+    count: usize,
+    offset: usize,
+    total: usize,
+    truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<String>,
 }
 
-fn list(_value: &Value) -> Result<String, GatewayError> {
+fn list(value: &Value) -> Result<String, GatewayError> {
     let (library_dir, _, _, _) = resolve_skills_dirs();
+    list_in(&library_dir, value)
+}
+
+/// [`list`] against an explicit library root, so tests need no environment.
+fn list_in(library_dir: &Path, value: &Value) -> Result<String, GatewayError> {
+    let offset = page_offset(value)?;
+    let limit = limit(value, SKILLS_LIST_DEFAULT_LIMIT, SKILLS_LIST_MAX_LIMIT);
     let mut skills = Vec::new();
     let mut category_counts = BTreeMap::new();
     let mut issues = Vec::new();
 
-    let paths = symbrain_skills::library::library_paths(&library_dir)
+    let paths = symbrain_skills::library::library_paths(library_dir)
         .map_err(|error| GatewayError::InvalidArguments(format!("read skills library: {error}")))?;
     let loader = BundleLoader::default();
     for path in paths {
@@ -101,10 +120,19 @@ fn list(_value: &Value) -> Result<String, GatewayError> {
         }
     }
 
-    pretty(&ListResult {
-        skills,
+    let total = skills.len();
+    let page: Vec<SkillItem> = skills.into_iter().skip(offset).take(limit).collect();
+    let count = page.len();
+    let next_cursor = (offset + count < total).then(|| (offset + count).to_string());
+    compact_json(&ListResult {
+        skills: page,
         category_counts,
         issues,
+        count,
+        offset,
+        total,
+        truncated: next_cursor.is_some(),
+        next_cursor,
     })
 }
 
@@ -149,7 +177,7 @@ fn inspect(value: &Value) -> Result<String, GatewayError> {
         "resources_count": bundle.resources.len(),
     });
     // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
-    pretty(&SortedValue(&res))
+    compact_json(&SortedValue(&res))
 }
 
 fn validate_tool(value: &Value) -> Result<String, GatewayError> {
@@ -167,7 +195,7 @@ fn validate_tool(value: &Value) -> Result<String, GatewayError> {
         "issues": issue_messages,
     });
     // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
-    pretty(&SortedValue(&res))
+    compact_json(&SortedValue(&res))
 }
 
 fn render_plan(value: &Value) -> Result<String, GatewayError> {
@@ -190,7 +218,7 @@ fn render_plan(value: &Value) -> Result<String, GatewayError> {
         "files_count": rendered.files.len(),
     });
     // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
-    pretty(&SortedValue(&res))
+    compact_json(&SortedValue(&res))
 }
 
 fn install_tool(value: &Value) -> Result<String, GatewayError> {
@@ -264,5 +292,9 @@ fn install_tool(value: &Value) -> Result<String, GatewayError> {
         "path": result.path.to_string_lossy(),
     });
     // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
-    pretty(&SortedValue(&res))
+    compact_json(&SortedValue(&res))
 }
+
+#[cfg(test)]
+#[path = "skills_list_tests.rs"]
+mod list_tests;

@@ -35,6 +35,17 @@ pub struct ListRequest<'a> {
     pub limit: usize,
 }
 
+/// One page of filtered list results plus the caller's paging metadata (#1436).
+#[derive(Debug)]
+pub struct ListPage {
+    /// The page itself.
+    pub items: Vec<Memory>,
+    /// Cursor for the next page; `None` on the last page.
+    pub next_cursor: Option<String>,
+    /// Number of records matching the filters before pagination.
+    pub total: usize,
+}
+
 /// Validated filter inputs for filtered `query_log` queries.
 #[derive(Debug, Clone, Default)]
 pub struct QueryLogRequest<'a> {
@@ -915,10 +926,7 @@ impl Store {
     ///
     /// # Errors
     /// Returns [`StoreError`] when SQLite access fails.
-    pub fn list_filtered(
-        &self,
-        request: &ListRequest<'_>,
-    ) -> Result<(Vec<Memory>, Option<String>), StoreError> {
+    pub fn list_filtered(&self, request: &ListRequest<'_>) -> Result<ListPage, StoreError> {
         let conn = self.lock()?;
         let now = crate::gotime::format(go_time::now());
         let (sql, args): (String, Vec<String>) = if request.scope.is_empty() {
@@ -953,17 +961,18 @@ impl Store {
             .collect();
         let next_cursor = (request.offset + page.len() < total)
             .then(|| (request.offset + page.len()).to_string());
-        Ok((page, next_cursor))
+        Ok(ListPage {
+            items: page,
+            next_cursor,
+            total,
+        })
     }
 
     /// Reads staged candidate memories with scope, policy, `as_of`, and cursor pagination.
     ///
     /// # Errors
     /// Returns [`StoreError`] when SQLite access fails.
-    pub fn candidates_filtered(
-        &self,
-        request: &ListRequest<'_>,
-    ) -> Result<(Vec<Memory>, Option<String>), StoreError> {
+    pub fn candidates_filtered(&self, request: &ListRequest<'_>) -> Result<ListPage, StoreError> {
         let conn = self.lock()?;
         let now = crate::gotime::format(go_time::now());
         let (sql, args): (String, Vec<String>) = if request.scope.is_empty() {
@@ -998,7 +1007,11 @@ impl Store {
             .collect();
         let next_cursor = (request.offset + page.len() < total)
             .then(|| (request.offset + page.len()).to_string());
-        Ok((page, next_cursor))
+        Ok(ListPage {
+            items: page,
+            next_cursor,
+            total,
+        })
     }
 
     /// Reads `query_log` rows with optional `scope`, `client_id` (`actor`), `as_of`, and cursor.

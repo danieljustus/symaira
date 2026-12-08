@@ -10,7 +10,7 @@ use symbrain_core::json_order::SortedValue;
 use symbrain_skills::install;
 
 use crate::GatewayError;
-use crate::embedded::common::pretty;
+use crate::embedded::common::compact_json;
 
 pub(super) fn targets_status(value: &Value) -> Result<String, GatewayError> {
     let scope = if value.get("scope").and_then(Value::as_str) == Some("project") {
@@ -40,7 +40,7 @@ pub(super) fn targets_status(value: &Value) -> Result<String, GatewayError> {
         )?);
     }
 
-    pretty(&SortedValue(&json!({ "targets": targets })))
+    compact_json(&SortedValue(&json!({ "targets": targets })))
 }
 
 fn target_status(

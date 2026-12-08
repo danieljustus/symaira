@@ -28,6 +28,17 @@ the [Unreleased] section is moved into a dated version section.
   (`symdesk serve`) and in-process tests.
 
 ### Changed
+- Gateway MCP list results are compact JSON instead of indented JSON, and the three unbounded
+  list tools page by default (#1436): `entity_list` returns 100 entities of its `total` per page
+  (`limit`, `offset`/`cursor`, optional `type` and `name_prefix` filters, max 500), `memory_list`
+  returns 20 memories per page within a ~48 KB budget (`max_payload_bytes` defaults to 48000;
+  `offset` is now accepted alongside `cursor`), and `skills_list` returns 50 skills per page
+  (`limit`, `offset`/`cursor`, max 500). Each result carries `total` and `truncated`, and
+  `next_cursor` while more pages remain. A default call of `entity_list`, `memory_list` or
+  `skills_list` measured 197,047 / 123,498 / 72,116 characters before and 27,094 / 22,378 /
+  16,049 characters after on a generated store. Existing argument shapes and the
+  `memories`/`skills`/category/issue fields are unchanged; `entity_list` now returns an object
+  (`entities`, `count`, `offset`, `total`, `truncated`) instead of a bare array.
 - `SymBrainClient` (the Swift client of the app) now searches `~/.symaira/bin` as the
   absolute folder it means (it was probed as a folder named `~` under the working
   directory) and ignores empty and relative `PATH` entries and relative install

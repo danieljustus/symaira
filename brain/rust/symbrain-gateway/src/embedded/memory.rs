@@ -7,17 +7,34 @@ use symbrain_core::memory_config::{self, Setting};
 use time::OffsetDateTime;
 
 use symbrain_memory::{
-    EmbeddingGenerator, HybridSearchRequest, ListRequest, PolicyFilter, QueryLogRequest,
-    SearchFilters, Store, TrustFilter, parse_bound_timestamp, parse_max_age_duration,
+    EmbeddingGenerator, EntityListRequest, HybridSearchRequest, ListRequest, PolicyFilter,
+    QueryLogRequest, SearchFilters, Store, TrustFilter, parse_bound_timestamp,
+    parse_max_age_duration,
 };
 
 use crate::GatewayError;
-use crate::embedded::common::{limit, pretty, string_arg, usize_value};
+use crate::embedded::common::{compact_json, limit, page_offset, string_arg, usize_value};
 
 const SENSITIVITY_LEVELS: &[&str] = &["public", "internal", "confidential", "secret"];
 const SHARING_LEVELS: &[&str] = &["private", "team", "org", "public"];
 const CONFIDENCE_LEVELS: &[&str] = &["low", "medium", "high"];
 const VERIFICATION_STATES: &[&str] = &["verified", "unverified", "stale"];
+
+/// Default page size of `memory_list` (#1436): the old default of 100
+/// pretty-printed records was about 127K characters, more than a harness can
+/// show a model in one result.
+const MEMORY_LIST_DEFAULT_LIMIT: usize = 20;
+/// Default byte budget of one `memory_list` page. A page size alone cannot
+/// bound the result because `memory_set` accepts 65,536 characters of content,
+/// so a single record can already exceed the context.
+const MEMORY_LIST_DEFAULT_MAX_PAYLOAD_BYTES: usize = 48_000;
+/// Default page size of `entity_list` (#1436): all 608 entities were about
+/// 179K characters as one pretty-printed array.
+const ENTITY_LIST_DEFAULT_LIMIT: usize = 100;
+const ENTITY_LIST_MAX_LIMIT: usize = 500;
+const MEMORY_LIST_MAX_LIMIT: usize = 1_000;
+
+pub(crate) const ENTITY_LIST_PROPS: &[&str] = &["cursor", "limit", "name_prefix", "offset", "type"];
 
 pub(crate) const MEMORY_GET_PROPS: &[&str] = &["client_id", "id", "with_evidence"];
 pub(crate) const MEMORY_SET_PROPS: &[&str] = &[
@@ -59,6 +76,7 @@ pub(crate) const MEMORY_LIST_PROPS: &[&str] = &[
     "max_payload_bytes",
     "max_sensitivity",
     "min_sharing_level",
+    "offset",
     "scope",
 ];
 pub(crate) const MEMORY_CANDIDATES_PROPS: &[&str] = MEMORY_LIST_PROPS;
@@ -144,9 +162,9 @@ fn parse_cursor(value: &Value) -> Result<usize, GatewayError> {
     })
 }
 
-fn parse_max_payload_bytes(value: &Value) -> Result<usize, GatewayError> {
+fn parse_max_payload_bytes(value: &Value, default: usize) -> Result<usize, GatewayError> {
     match value.get("max_payload_bytes") {
-        None | Some(Value::Null) => Ok(0),
+        None | Some(Value::Null) => Ok(default),
         Some(Value::Number(num)) => {
             let Some(bytes) = num.as_u64().and_then(|v| usize::try_from(v).ok()) else {
                 return Err(GatewayError::InvalidArguments(
@@ -212,23 +230,32 @@ fn render_array_bounded<T: Serialize>(
 ) -> Result<String, GatewayError> {
     let mut end = items.len();
     loop {
-        let rendered = pretty(&SortedValue(
+        let rendered = compact_json(&SortedValue(
             &serde_json::to_value(&items[..end])
                 .map_err(|err| GatewayError::Serialization(err.to_string()))?,
         ))?;
-        if max_payload_bytes == 0 || rendered.len() <= max_payload_bytes || end == 0 {
+        if max_payload_bytes == 0 || rendered.len() <= max_payload_bytes || end <= 1 {
             return Ok(rendered);
         }
-        end -= 1;
+        end = shrink_to_fit(end, rendered.len(), max_payload_bytes);
     }
+}
+
+/// Next candidate end for a page that is over budget: proportional to the
+/// observed bytes per item, and always smaller than `end`, so the loop
+/// converges in a few renders instead of one per dropped record (#1436).
+fn shrink_to_fit(end: usize, rendered: usize, max_payload_bytes: usize) -> usize {
+    let per_item = (rendered / end.max(1)).max(1);
+    (max_payload_bytes / per_item).clamp(1, end - 1)
 }
 
 fn render_wrapped_list_bounded(
     key: &str,
     items: &[symbrain_memory::Memory],
     include_count: bool,
-    mut next_cursor: Option<String>,
+    next_cursor: Option<&str>,
     offset: usize,
+    total: usize,
     max_payload_bytes: usize,
 ) -> Result<String, GatewayError> {
     let mut end = items.len();
@@ -245,17 +272,18 @@ fn render_wrapped_list_bounded(
         let cursor = if end < items.len() {
             Some((offset + end).to_string())
         } else {
-            next_cursor.take()
+            next_cursor.map(str::to_owned)
         };
         if let Some(c) = &cursor {
             obj.insert("next_cursor".into(), json!(c));
         }
-        let rendered = pretty(&SortedValue(&Value::Object(obj)))?;
-        if max_payload_bytes == 0 || rendered.len() <= max_payload_bytes || end == 0 {
+        obj.insert("total".into(), json!(total));
+        obj.insert("truncated".into(), json!(cursor.is_some()));
+        let rendered = compact_json(&SortedValue(&Value::Object(obj)))?;
+        if max_payload_bytes == 0 || rendered.len() <= max_payload_bytes || end <= 1 {
             return Ok(rendered);
         }
-        next_cursor = cursor;
-        end -= 1;
+        end = shrink_to_fit(end, rendered.len(), max_payload_bytes);
     }
 }
 
@@ -268,7 +296,7 @@ pub(crate) fn dispatch(store: &Store, name: &str, value: &Value) -> Result<Strin
         "memory_candidates" => memory_candidates(store, value),
         "memory_promote" => memory_promote(store, value),
         "memory_reject" => memory_reject(store, value),
-        "entity_list" => entity_list(store),
+        "entity_list" => entity_list(store, value),
         "entity_resolve" => entity_resolve(store, value),
         "query_log" => query_log(store, value),
         "entity_relate" => entity_relate(store, value),
@@ -300,7 +328,7 @@ fn memory_get(store: &Store, value: &Value) -> Result<String, GatewayError> {
     };
     let conflict = store.pending_conflict(&id)?;
     if !with_evidence && conflict.is_none() {
-        return pretty(&memory);
+        return compact_json(&memory);
     }
     let mut obj = match serde_json::to_value(&memory)
         .map_err(|err| GatewayError::Serialization(err.to_string()))?
@@ -319,7 +347,7 @@ fn memory_get(store: &Store, value: &Value) -> Result<String, GatewayError> {
                 .map_err(|err| GatewayError::Serialization(err.to_string()))?,
         );
     }
-    pretty(&SortedValue(&Value::Object(obj)))
+    compact_json(&SortedValue(&Value::Object(obj)))
 }
 
 fn memory_set(store: &Store, value: &Value) -> Result<String, GatewayError> {
@@ -492,7 +520,7 @@ fn memory_search_with(
     let min_score = parse_min_score(value)?;
     let with_evidence = optional_bool(value, "with_evidence", false)?;
     let offset = parse_cursor(value)?;
-    let max_payload_bytes = parse_max_payload_bytes(value)?;
+    let max_payload_bytes = parse_max_payload_bytes(value, 0)?;
     let session_id = optional_str(value, "session_id")?;
     let limit = limit(value, 5, 100);
 
@@ -591,10 +619,10 @@ fn memory_list(store: &Store, value: &Value) -> Result<String, GatewayError> {
     let scope = optional_str(value, "scope")?;
     let policy = parse_policy_filter(value)?;
     let as_of = parse_as_of(value, &policy)?;
-    let offset = parse_cursor(value)?;
-    let max_payload_bytes = parse_max_payload_bytes(value)?;
-    let limit = limit(value, 100, 1_000);
-    let (rows, next_cursor) = store.list_filtered(&ListRequest {
+    let offset = page_offset(value)?;
+    let max_payload_bytes = parse_max_payload_bytes(value, MEMORY_LIST_DEFAULT_MAX_PAYLOAD_BYTES)?;
+    let limit = limit(value, MEMORY_LIST_DEFAULT_LIMIT, MEMORY_LIST_MAX_LIMIT);
+    let page = store.list_filtered(&ListRequest {
         scope: &scope,
         as_of,
         filters: SearchFilters {
@@ -604,15 +632,16 @@ fn memory_list(store: &Store, value: &Value) -> Result<String, GatewayError> {
         offset,
         limit,
     })?;
-    if rows.is_empty() {
+    if page.total == 0 {
         Ok("Memory store is empty.".into())
     } else {
         render_wrapped_list_bounded(
             "memories",
-            &rows,
+            &page.items,
             false,
-            next_cursor,
+            page.next_cursor.as_deref(),
             offset,
+            page.total,
             max_payload_bytes,
         )
     }
@@ -622,10 +651,10 @@ fn memory_candidates(store: &Store, value: &Value) -> Result<String, GatewayErro
     let scope = optional_str(value, "scope")?;
     let policy = parse_policy_filter(value)?;
     let as_of = parse_as_of(value, &policy)?;
-    let offset = parse_cursor(value)?;
-    let max_payload_bytes = parse_max_payload_bytes(value)?;
-    let limit = limit(value, 100, 1_000);
-    let (rows, next_cursor) = store.candidates_filtered(&ListRequest {
+    let offset = page_offset(value)?;
+    let max_payload_bytes = parse_max_payload_bytes(value, 0)?;
+    let limit = limit(value, 100, MEMORY_LIST_MAX_LIMIT);
+    let page = store.candidates_filtered(&ListRequest {
         scope: &scope,
         as_of,
         filters: SearchFilters {
@@ -635,15 +664,16 @@ fn memory_candidates(store: &Store, value: &Value) -> Result<String, GatewayErro
         offset,
         limit,
     })?;
-    if rows.is_empty() {
+    if page.total == 0 {
         Ok("No staged candidates awaiting review.".into())
     } else {
         render_wrapped_list_bounded(
             "results",
-            &rows,
+            &page.items,
             true,
-            next_cursor,
+            page.next_cursor.as_deref(),
             offset,
+            page.total,
             max_payload_bytes,
         )
     }
@@ -653,8 +683,8 @@ fn query_log(store: &Store, value: &Value) -> Result<String, GatewayError> {
     let scope = optional_str(value, "scope")?;
     let policy = parse_policy_filter(value)?;
     let as_of = parse_as_of(value, &policy)?;
-    let offset = parse_cursor(value)?;
-    let max_payload_bytes = parse_max_payload_bytes(value)?;
+    let offset = page_offset(value)?;
+    let max_payload_bytes = parse_max_payload_bytes(value, 0)?;
     let limit = limit(value, 20, 100);
     let (rows, _) = store.query_log_filtered(&QueryLogRequest {
         scope: &scope,
@@ -676,7 +706,7 @@ fn memory_promote(store: &Store, value: &Value) -> Result<String, GatewayError> 
     if store.promote(&id)? {
         if with_evidence {
             let evidence = store.get_memory_evidence(&id)?;
-            return pretty(&SortedValue(&json!({
+            return compact_json(&SortedValue(&json!({
                 "promoted": true,
                 "id": id,
                 "evidence": evidence,
@@ -702,7 +732,7 @@ fn memory_reject(store: &Store, value: &Value) -> Result<String, GatewayError> {
     };
     if store.reject(&id)? {
         if with_evidence {
-            return pretty(&SortedValue(&json!({
+            return compact_json(&SortedValue(&json!({
                 "rejected": true,
                 "id": id,
                 "evidence": evidence,
@@ -714,13 +744,39 @@ fn memory_reject(store: &Store, value: &Value) -> Result<String, GatewayError> {
     }
 }
 
-fn entity_list(store: &Store) -> Result<String, GatewayError> {
-    let rows = store.entities()?;
-    if rows.is_empty() {
-        Ok("No entities found.".into())
-    } else {
-        pretty(&rows)
+/// Lists entities one page at a time. A default call used to return every
+/// entity as a bare array (608 entities, ~179K characters), which a harness
+/// spills to a file instead of showing the model (#1436).
+fn entity_list(store: &Store, value: &Value) -> Result<String, GatewayError> {
+    let offset = page_offset(value)?;
+    let limit = limit(value, ENTITY_LIST_DEFAULT_LIMIT, ENTITY_LIST_MAX_LIMIT);
+    let entity_type = optional_str(value, "type")?;
+    let name_prefix = optional_str(value, "name_prefix")?;
+    let page = store.entities_page(&EntityListRequest {
+        entity_type: &entity_type,
+        name_prefix: &name_prefix,
+        offset,
+        limit,
+    })?;
+    if page.total == 0 {
+        return Ok("No entities found.".into());
     }
+    let returned = page.rows.len();
+    let next = (offset + returned < page.total).then(|| (offset + returned).to_string());
+    let mut obj = serde_json::Map::new();
+    obj.insert("count".into(), json!(returned));
+    obj.insert(
+        "entities".into(),
+        serde_json::to_value(&page.rows)
+            .map_err(|err| GatewayError::Serialization(err.to_string()))?,
+    );
+    if let Some(cursor) = &next {
+        obj.insert("next_cursor".into(), json!(cursor));
+    }
+    obj.insert("offset".into(), json!(offset));
+    obj.insert("total".into(), json!(page.total));
+    obj.insert("truncated".into(), json!(next.is_some()));
+    compact_json(&SortedValue(&Value::Object(obj)))
 }
 
 fn entity_resolve(store: &Store, value: &Value) -> Result<String, GatewayError> {
@@ -739,7 +795,7 @@ fn entity_resolve(store: &Store, value: &Value) -> Result<String, GatewayError> 
     if rows.is_empty() {
         Ok("No matching entities found.".into())
     } else {
-        pretty(&rows)
+        compact_json(&rows)
     }
 }
 
@@ -747,7 +803,7 @@ fn entity_relate(store: &Store, value: &Value) -> Result<String, GatewayError> {
     let from = string_arg(value, "from")?;
     let to = string_arg(value, "to")?;
     let relation = string_arg(value, "relation")?;
-    pretty(
+    compact_json(
         &store.relate(
             &from,
             &to,
@@ -762,7 +818,7 @@ fn entity_relate(store: &Store, value: &Value) -> Result<String, GatewayError> {
 
 fn graph_neighbors(store: &Store, value: &Value) -> Result<String, GatewayError> {
     let entity = string_arg(value, "entity")?;
-    pretty(&store.graph_neighbors(&entity, usize_value(value, "depth", 1))?)
+    compact_json(&store.graph_neighbors(&entity, usize_value(value, "depth", 1))?)
 }
 
 #[allow(dead_code)]
@@ -772,6 +828,7 @@ pub(crate) fn handled_properties(tool_name: &str) -> Option<&'static [&'static s
         "memory_set" => Some(MEMORY_SET_PROPS),
         "memory_search" => Some(MEMORY_SEARCH_PROPS),
         "memory_list" => Some(MEMORY_LIST_PROPS),
+        "entity_list" => Some(ENTITY_LIST_PROPS),
         "memory_candidates" => Some(MEMORY_CANDIDATES_PROPS),
         "memory_promote" | "memory_reject" => Some(MEMORY_PROMOTE_REJECT_PROPS),
         "query_log" => Some(QUERY_LOG_PROPS),
@@ -938,6 +995,7 @@ mod tests {
             "memory_promote",
             "memory_reject",
             "query_log",
+            "entity_list",
         ] {
             let tool = super::super::catalog::listed(name);
             let raw_schema = tool
@@ -1123,6 +1181,185 @@ mod tests {
         .unwrap_err();
         assert!(bad.to_string().contains("max_sensitivity"));
         let _ = old_mem;
+    }
+
+    fn seed_entities(store: &Store, count: usize) {
+        for index in 0..count {
+            store
+                .ensure_entity(
+                    &format!("Entity {index:03} of the workspace"),
+                    if index % 2 == 0 { "project" } else { "person" },
+                    "test",
+                )
+                .expect("entity");
+        }
+    }
+
+    fn seed_memories(store: &Store, count: usize) {
+        for index in 0..count {
+            store
+                .set_with_options(
+                    &format!("Memory {index:03} {}", "context words ".repeat(60)),
+                    "global",
+                    "reference",
+                    serde_json::Map::new(),
+                    &symbrain_memory::SetOptions {
+                        actor: "test".into(),
+                        ..symbrain_memory::SetOptions::default()
+                    },
+                )
+                .expect("memory");
+        }
+    }
+
+    fn parsed(text: &str) -> Value {
+        serde_json::from_str(text).expect("json result")
+    }
+
+    #[test]
+    fn entity_list_default_call_is_compact_and_paged() {
+        let store = Store::open_in_memory().expect("store");
+        seed_entities(&store, 608);
+        let first_text = dispatch(&store, "entity_list", &json!({})).expect("entity_list");
+        assert!(
+            !first_text.contains('\n'),
+            "MCP results are compact JSON: {first_text}"
+        );
+        let first = parsed(&first_text);
+        assert_eq!(first["count"], ENTITY_LIST_DEFAULT_LIMIT);
+        assert_eq!(first["total"], 608);
+        assert_eq!(first["offset"], 0);
+        assert_eq!(first["truncated"], true);
+        assert_eq!(first["next_cursor"], ENTITY_LIST_DEFAULT_LIMIT.to_string());
+        // Default page stays well under the 50K characters a harness spills.
+        assert!(
+            first_text.len() < 50_000,
+            "default page is {} chars",
+            first_text.len()
+        );
+
+        let next = dispatch(
+            &store,
+            "entity_list",
+            &json!({ "cursor": first["next_cursor"] }),
+        )
+        .expect("second page");
+        let next = parsed(&next);
+        assert_eq!(next["offset"], ENTITY_LIST_DEFAULT_LIMIT);
+        assert_eq!(next["count"], ENTITY_LIST_DEFAULT_LIMIT);
+        assert_eq!(next["total"], 608);
+    }
+
+    #[test]
+    fn entity_list_last_page_has_no_cursor() {
+        let store = Store::open_in_memory().expect("store");
+        seed_entities(&store, 12);
+        let out = parsed(&dispatch(&store, "entity_list", &json!({ "limit": 10 })).unwrap());
+        assert_eq!(out["count"], 10);
+        assert_eq!(out["truncated"], true);
+        let last = parsed(
+            &dispatch(&store, "entity_list", &json!({ "offset": 10, "limit": 10 })).unwrap(),
+        );
+        assert_eq!(last["count"], 2);
+        assert_eq!(last["truncated"], false);
+        assert!(last.get("next_cursor").is_none(), "{last}");
+    }
+
+    #[test]
+    fn entity_list_filters_by_type_and_name_prefix() {
+        let store = Store::open_in_memory().expect("store");
+        seed_entities(&store, 6);
+        let typed = parsed(
+            &dispatch(&store, "entity_list", &json!({ "type": "PROJECT" })).expect("type filter"),
+        );
+        assert_eq!(typed["total"], 3, "{typed}");
+        assert!(
+            typed["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["type"] == "project")
+        );
+
+        let prefixed = parsed(
+            &dispatch(
+                &store,
+                "entity_list",
+                &json!({ "name_prefix": "entity 00" }),
+            )
+            .expect("prefix filter"),
+        );
+        assert_eq!(prefixed["total"], 6, "{prefixed}");
+        let narrow = parsed(
+            &dispatch(
+                &store,
+                "entity_list",
+                &json!({ "name_prefix": "entity 004" }),
+            )
+            .expect("narrow prefix"),
+        );
+        assert_eq!(narrow["total"], 1, "{narrow}");
+        // A LIKE wildcard in the prefix is literal, never a pattern.
+        let wildcard =
+            dispatch(&store, "entity_list", &json!({ "name_prefix": "ent_%" })).expect("wildcard");
+        assert_eq!(wildcard, "No entities found.", "{wildcard}");
+    }
+
+    #[test]
+    fn memory_list_default_call_is_compact_paged_and_bounded() {
+        let store = Store::open_in_memory().expect("store");
+        seed_memories(&store, 60);
+        let first = dispatch(&store, "memory_list", &json!({})).expect("memory_list");
+        assert!(
+            !first.contains('\n'),
+            "MCP results are compact JSON: {first}"
+        );
+        let parsed_first = parsed(&first);
+        assert_eq!(
+            parsed_first["memories"].as_array().unwrap().len(),
+            MEMORY_LIST_DEFAULT_LIMIT
+        );
+        assert_eq!(parsed_first["total"], 60);
+        assert_eq!(parsed_first["truncated"], true);
+        assert_eq!(
+            parsed_first["next_cursor"],
+            MEMORY_LIST_DEFAULT_LIMIT.to_string()
+        );
+        assert!(
+            first.len() < 50_000,
+            "default memory_list page is {} chars",
+            first.len()
+        );
+
+        let second = parsed(
+            &dispatch(
+                &store,
+                "memory_list",
+                &json!({ "cursor": parsed_first["next_cursor"] }),
+            )
+            .expect("second page"),
+        );
+        assert_eq!(
+            second["memories"].as_array().unwrap().len(),
+            MEMORY_LIST_DEFAULT_LIMIT
+        );
+        assert_eq!(second["total"], 60);
+    }
+
+    #[test]
+    fn memory_list_keeps_the_old_argument_shapes_working() {
+        let store = Store::open_in_memory().expect("store");
+        seed_memories(&store, 3);
+        // Pre-#1436 callers pass `limit` (and `cursor`); both keep working.
+        let out = parsed(&dispatch(&store, "memory_list", &json!({ "limit": 2 })).unwrap());
+        assert_eq!(out["memories"].as_array().unwrap().len(), 2);
+        assert_eq!(out["total"], 3);
+        assert_eq!(out["next_cursor"], "2");
+
+        // `offset` is accepted as an alias of `cursor` (#1436).
+        let skipped = parsed(&dispatch(&store, "memory_list", &json!({ "offset": 1 })).unwrap());
+        assert_eq!(skipped["memories"].as_array().unwrap().len(), 2);
+        assert_ne!(skipped["memories"][0]["id"], out["memories"][0]["id"]);
     }
 }
 
