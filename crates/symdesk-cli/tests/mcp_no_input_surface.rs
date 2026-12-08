@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 /// a tool name, its description and every input-schema property name.
 ///
 /// Checked against the recorded catalogs (57 tools), the 8 journal tools and the
-/// inline `import_paperless` (desktop#1400) when this list was written: none of the patterns occurs, so there is no exception.
+/// inline `import_paperless` (desktop#1400) and `pdf_compress` (#1408) when this list was written: none of the patterns occurs, so there is no exception.
 /// Deliberately NOT listed: the bare words `record`/`recording` (the description
 /// of `room_artifact_link` says "recording a signed event": a journal event, not
 /// media), `capture` and `transcript` (`meeting_get` returns a reviewed
@@ -65,7 +65,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[];
 /// signed event" in descriptions) would let it pass.
 ///
 /// Checked against the 57 names of the recorded catalogs plus the 8 journal tools
-/// and `import_paperless` (66 in all)
+/// and `import_paperless` and `pdf_compress` (67 in all)
 /// in read-only and read-write mode (`symdesk mcp`) and `symdesk room mcp`: no name
 /// contains any of these, so `NAME_EXCEPTIONS` is empty. (`desk_clip` clips a web
 /// page into the vault and `meeting_get` returns an already imported note; neither
@@ -216,7 +216,7 @@ fn symdesk_mcp_lists_no_capture_or_input_tool_in_either_mode() {
         let sandbox = Sandbox::new("no-input-mcp");
         let mut session = Session::start(sandbox.command(&args));
         let tools = session.tools();
-        assert_eq!(tools.len(), if label == "read-only" { 33 } else { 66 });
+        assert_eq!(tools.len(), if label == "read-only" { 33 } else { 67 });
         assert_no_input_surface(label, &tools);
         assert_invented_tools_are_unknown(label, &mut session);
         let (rest, stderr, code) = session.finish();
