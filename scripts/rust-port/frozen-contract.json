@@ -778,7 +778,7 @@
     },
     "cargo test -p symdesk-protocol --locked --test retrieval_embedding": {
       "ignored": 0,
-      "passed": 2
+      "passed": 6
     },
     "cargo test -p symdesk-render --locked": {
       "ignored": 0,
