@@ -178,7 +178,7 @@ fn every_live_tool_lands_in_exactly_one_bucket() {
 
 #[test]
 fn write_class_classification_comes_from_the_universe() {
-    assert_eq!(DESK_TOOLS.len(), 66, "33 read + 33 write");
+    assert_eq!(DESK_TOOLS.len(), 67, "33 read + 34 write");
     assert_eq!(DESK_TOOLS_READ.len(), 33);
     for name in [
         "desk_status",
@@ -253,7 +253,7 @@ fn exposed_name_maps_only_the_vault_health_collision() {
 #[test]
 fn known_tools_reports_the_desk_universe_as_exposed_names() {
     let names = known_tools(SERVER_DESK);
-    assert_eq!(names.len(), 66);
+    assert_eq!(names.len(), 67);
     assert!(names.iter().any(|n| n == "desk_vault_health"));
     assert!(!names.iter().any(|n| n == "vault_health"));
 }

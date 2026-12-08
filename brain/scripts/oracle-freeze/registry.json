@@ -2174,6 +2174,19 @@
     "kind": "none"
    },
    "go_inputs": []
+  },
+  {
+   "id": "desk-universe-oracle-v3",
+   "origin": "hand-authored",
+   "description": "Desktop desk alias universe from the recorded catalogs and declared additions, including the write-only Paperless import and PDF compression",
+   "platform": "any",
+   "fixtures": [
+    "rust/symbrain-policy/tests/fixtures/desk_universe_v3.json"
+   ],
+   "record": {
+    "kind": "none"
+   },
+   "go_inputs": []
   }
  ]
 }

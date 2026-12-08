@@ -24,9 +24,9 @@ use serde_json::Value;
 use symbrain_policy::{DESK_TOOLS, DESK_TOOLS_READ};
 
 /// Oracle-freeze group that seals the desk universe fixture read below.
-const DESK_UNIVERSE_GROUP: &str = "desk-universe-oracle-v2";
+const DESK_UNIVERSE_GROUP: &str = "desk-universe-oracle-v3";
 /// The sealed fixture of `DESK_UNIVERSE_GROUP`, relative to `brain/`.
-const DESK_UNIVERSE_FIXTURE: &str = "rust/symbrain-policy/tests/fixtures/desk_universe_v2.json";
+const DESK_UNIVERSE_FIXTURE: &str = "rust/symbrain-policy/tests/fixtures/desk_universe_v3.json";
 
 /// `brain/rust/symbrain-policy` -> repository root (the Desktop checkout).
 fn repo_root() -> PathBuf {

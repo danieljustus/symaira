@@ -66,7 +66,7 @@ pub const ACTIVITY_TOOLS: &[&str] = &["activity_get", "activity_search", "activi
 
 /// Desk tools as exposed by the gateway (`desk` alias), read class: the recorded
 /// read-only catalog of `symdesk mcp` plus its read-only declared additions, with
-/// `vault_health` exposed as `desk_vault_health`. Pinned by `desk_universe_v2.json`.
+/// `vault_health` exposed as `desk_vault_health`. Pinned by `desk_universe_v3.json`.
 pub const DESK_TOOLS_READ: &[&str] = &[
     "desk_ask",
     "desk_backlinks",
@@ -164,6 +164,7 @@ pub const DESK_TOOLS: &[&str] = &[
     "notebook_get",
     "notebook_list",
     "notebook_remove_source",
+    "pdf_compress",
     "reocr",
     "retry_job",
     "room_artifact_link",
