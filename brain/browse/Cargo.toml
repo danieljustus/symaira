@@ -22,7 +22,7 @@ h2 = "=0.4.21"
 httparse = "=1.10.1"
 httpdate = "=1.0.3"
 http = "=1.6.0"
-hyper = { version = "=1.13.0", features = ["client", "http1"] }
+hyper = { version = "=1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
 native-tls = "=0.2.18"
 tokio-native-tls = "=0.3.1"
