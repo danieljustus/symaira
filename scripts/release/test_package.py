@@ -121,6 +121,8 @@ class PackageTests(unittest.TestCase):
             self.assertIn(f'sha256 "{digest}"', formula)
             self.assertIn(f"/releases/download/v1.2.3/{name}", formula)
         self.assertNotIn("darwin_amd64", formula)
+        self.assertIn("symaira migrate-layout", formula)
+        self.assertIn("  def caveats\n", formula)
         self.assertIn("class Symaira < Formula", formula)
         self.assertIn('bin.install "symaira"', formula)
         self.assertIn('bin.install_symlink "symaira" => "symdesk"', formula)
