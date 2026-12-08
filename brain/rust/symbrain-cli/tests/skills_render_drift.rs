@@ -97,7 +97,20 @@ fn explicit_target_reports_render_drift_without_a_go_fallback() {
             table.starts_with("TARGET\tSKILL\tSTATUS\tMODE\tPATH\tRENDER\n"),
             "{target}: {table}"
         );
-        assert!(table.ends_with("\tdrift\n"));
+        // A drifted render is named per target after the rows, with the repair
+        // step; the row itself keeps its own status.
+        let mut lines = table.lines();
+        let row = lines.next().unwrap();
+        assert_eq!(row.matches('\t').count(), 5, "{target}: {row}");
+        assert!(lines.next().unwrap().ends_with("\tdrift"), "{target}: {table}");
+        assert_eq!(
+            lines.next().unwrap(),
+            format!(
+                "rendered-drift\t{target}\t1 skill(s) differ from the library render: example\t\
+                 symbrain skills pull <skill> --target {target}"
+            ),
+            "{target}: {table}"
+        );
     }
     write_observations(&observations);
 }
@@ -233,6 +246,13 @@ fn compare_go(
         row["installed_at"] = serde_json::json!("<TS>");
     }
     let mut baseline = rust.clone();
+    // The per-target `rendered-drift` block is the same class of product
+    // addition as the per-row render fields below: it exists only when a render
+    // drifted, and the frozen Go report never had it.
+    baseline
+        .as_object_mut()
+        .unwrap()
+        .remove("rendered_drift");
     for row in baseline["installs"].as_array_mut().unwrap() {
         row.as_object_mut()
             .unwrap()

@@ -28,6 +28,9 @@ class RenderContractControls(unittest.TestCase):
         self.after = copy.deepcopy(self.before)
         self.after["installs"][0].update(render_status="drift", render_drift=[{
             "path": "SKILL.md", "library_hash": self.library_hash, "render_hash": self.render_hash}])
+        # The per-target block an in-sync scan never carries.
+        self.after["rendered_drift"] = [{
+            "target": "opencode", "state": "rendered-drift", "skills": ["demo"]}]
 
     def encoded(self, value):
         return json.dumps(value, separators=(",", ":")).encode() + b"\n"
@@ -61,6 +64,21 @@ class RenderContractControls(unittest.TestCase):
         with self.assertRaises(AssertionError): self.check(self.before)
         with self.assertRaises(AssertionError):
             legacy_render_view("another-case", self.encoded(self.before), self.encoded(self.after), self.root)
+
+    def test_rejects_a_missing_or_mismatched_rendered_drift_block(self):
+        missing = copy.deepcopy(self.after)
+        missing.pop("rendered_drift")
+        with self.assertRaises(AssertionError): self.check(missing)
+        for field, value in (
+            ("target", "claude"),
+            ("state", "drift"),
+            ("skills", ["other"]),
+            ("skills", ["demo", "demo"]),
+        ):
+            changed = copy.deepcopy(self.after)
+            changed["rendered_drift"][0][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(AssertionError):
+                self.check(changed)
 
 
 if __name__ == "__main__":

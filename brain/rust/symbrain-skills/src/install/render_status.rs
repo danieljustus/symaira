@@ -1,6 +1,6 @@
 //! Read-only library-versus-render reports; never promote cache edits to SSOT.
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -44,6 +44,15 @@ pub struct RenderDrift {
     pub render_hash: String,
 }
 
+/// The retained render of one installed skill: `<root>/<target>/<name>`.
+///
+/// The same derivation is shared by the status report and by a pull through a
+/// link-mode install, so both name the identical cache tree.
+#[must_use]
+pub fn render_path(root: &Path, target: &str, name: &str) -> PathBuf {
+    root.join(target).join(name)
+}
+
 pub(super) fn inspect(
     row: &mut InstallStatus,
     options: &StatusOptions,
@@ -53,7 +62,7 @@ pub(super) fn inspect(
     let Some(root) = &options.render_dir else {
         return;
     };
-    let cached = root.join(&row.target).join(&row.name);
+    let cached = render_path(root, &row.target, &row.name);
     let result = (|| -> Result<(), SkillError> {
         if entry_metadata(&cached)?.is_none() {
             return Ok(());

@@ -144,5 +144,127 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(provider.prefetch("anything"), "")
 
 
+class MirrorTests(unittest.TestCase):
+    """Built-in memory writes mirrored into the store, including the review path."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.log = Path(self.dir.name) / "calls.jsonl"
+        fake = Path(self.dir.name) / "fake_cli.py"
+        fake.write_text(
+            "import json, sys\n"
+            f"open({str(self.log)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "if sys.argv[1] == 'search':\n"
+            "    print(json.dumps(["
+            "{'memory': {'id': 'm1', 'content': 'Prefers German replies'}},"
+            " {'memory': {'id': 'm2', 'content': 'Prefers German replies now and then'}},"
+            " {'memory': {'id': 'm3', 'content': 'Uses the Rust store'}}]))\n"
+        )
+        self.provider = plugin.SymmemoryMemoryProvider([sys.executable, str(fake)])
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def initialize(self, context="background_review"):
+        self.provider.initialize("sess-review", agent_context=context)
+
+    def test_a_review_add_is_mirrored_with_its_provenance(self):
+        self.initialize()
+        self.provider.on_memory_write(
+            "add", "memory", "Nightly harvest runs at 03:00 CET",
+            {"write_origin": "background_review", "execution_context": "background_review"},
+        )
+        calls = self.calls()
+        self.assertEqual(len(calls), 1)
+        written = calls[0]
+        self.assertEqual(written[0], "set")
+        self.assertEqual(written[1], "Nightly harvest runs at 03:00 CET")
+        self.assertEqual(written[2:6], ["--kind", "reference", "--scope", "global"])
+        self.assertEqual(written[written.index("--author") + 1], "hermes:background_review")
+        self.assertEqual(
+            json.loads(written[written.index("--metadata") + 1]),
+            {"write_origin": "background_review"},
+        )
+
+    def test_a_review_replace_deletes_the_named_entry_then_stores_the_edit(self):
+        self.initialize()
+        self.provider.on_memory_write(
+            "replace", "memory", "Prefers German replies always",
+            {"previous_content": "Prefers German replies", "write_origin": "background_review"},
+        )
+        calls = self.calls()
+        self.assertEqual(calls[0][0], "search", "the entry is located by content")
+        self.assertEqual(
+            [call[:2] for call in calls[1:]],
+            [["delete", "m1"], ["set", "Prefers German replies always"]],
+            "only the exactly matching entry is deleted, then the edit is stored",
+        )
+
+    def test_a_review_remove_deletes_only_the_named_entry(self):
+        self.initialize()
+        self.provider.on_memory_write(
+            "remove", "memory", "",
+            {"previous_content": "Uses  the Rust store", "write_origin": "background_review"},
+        )
+        self.assertEqual(
+            [call[:2] for call in self.calls()],
+            [["search", "Uses the Rust store"], ["delete", "m3"]],
+            "whitespace-normalized identity matches, and nothing is written back",
+        )
+
+    def test_a_replace_without_the_previous_entry_is_skipped(self):
+        self.initialize()
+        self.provider.on_memory_write(
+            "replace", "memory", "Prefers German replies always",
+            {"write_origin": "background_review"},
+        )
+        self.assertEqual(self.calls(), [], "no identity means no safe write")
+        self.provider.on_memory_write("remove", "memory", "", {"write_origin": "background_review"})
+        self.assertEqual(self.calls(), [])
+
+    def test_a_secondary_context_stays_read_only_without_review_provenance(self):
+        self.initialize("subagent")
+        self.provider.on_memory_write(
+            "add", "memory", "Harmless but out of context fact",
+            {"write_origin": "assistant_tool", "execution_context": "foreground"},
+        )
+        self.assertEqual(self.calls(), [])
+
+    def test_a_secondary_context_accepts_a_harness_marked_review_write(self):
+        self.initialize("subagent")
+        self.provider.on_memory_write(
+            "add", "memory", "Fact written by the post-turn review",
+            {"write_origin": "background_review"},
+        )
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_secrets_are_never_mirrored_from_the_review(self):
+        self.initialize()
+        self.provider.on_memory_write(
+            "add", "memory", "password: hunter2hunter2", {"write_origin": "background_review"}
+        )
+        self.assertNotIn("set", [call[0] for call in self.calls()])
+
+    def test_the_review_tool_path_also_carries_provenance(self):
+        self.initialize()
+        out = json.loads(self.provider.handle_tool_call(
+            "symmemory_remember", {"content": "Vault paths use symvault://", "kind": "reference"}))
+        self.assertTrue(out["stored"], out)
+        written = self.calls()[0]
+        self.assertEqual(written[written.index("--author") + 1], "hermes:background_review")
+
+    def test_raw_turns_and_recall_never_write(self):
+        self.initialize()
+        self.provider.sync_turn("the review harness prompt", "a review answer")
+        self.provider.prefetch("anything")
+        self.assertNotIn("set", [call[0] for call in self.calls()])
+        self.assertNotIn("delete", [call[0] for call in self.calls()])
+
+
 if __name__ == "__main__":
     unittest.main()

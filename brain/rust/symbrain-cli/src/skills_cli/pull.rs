@@ -92,6 +92,7 @@ pub(super) fn run(
             target: target.clone(),
             name: name.clone(),
             dry_run: parsed.flag("dry-run"),
+            render_dir: Some(cleaned(&env.cfg.render_dir)),
         };
         if parsed.flag("apply") {
             if !explicit && !pull::has_pending(&options) {
@@ -99,7 +100,10 @@ pub(super) fn run(
             }
             attempted += 1;
             match pull::apply_pending(&options) {
-                Ok(()) => lines.push_str(&format!("applied {target} {name}\n")),
+                Ok(applied) => lines.push_str(&format!(
+                    "applied {target} {name} (backup: {})\n",
+                    applied.backup_path
+                )),
                 Err(error) => {
                     failed = true;
                     let _ = writeln!(stderr, "symbrain skills pull: {target}/{name}: {error}");

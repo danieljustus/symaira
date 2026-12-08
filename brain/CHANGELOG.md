@@ -24,6 +24,24 @@ the [Unreleased] section is moved into a dated version section.
   copies from `HOMEBREW_PREFIX`, macOS default prefixes on `PATH` and `Cellar/` symlink targets
   without spawning `brew`; versions come from the Cellar path or the binary's bounded
   `version --json` probe (#1450).
+- `symbrain skills status` names a drifted render per target: a `rendered_drift`
+  entry (`{"target", "state": "rendered-drift", "skills": [...]}`) appears in the
+  JSON and a `rendered-drift` line in the table, only for targets whose retained
+  render no longer matches what the library renders. A clean scan keeps the
+  recorded output byte-identical.
+- `symbrain skills pull` reads a link-mode install: when the installed link points
+  into the render cache, the retained render is the harness side of the pull, so
+  an edit made through the link (a harness skill patch) is carried back into
+  `library/<name>` instead of being lost on the next render. `pull --apply`
+  refuses a library skill with uncommitted git changes and copies the replaced
+  tree to `<data>/pull-backups/<target>/<name>-<stamp>` first.
+- Hermes `symmemory` provider: mirrors `replace` and `remove`, not only `add`
+  (`remove`/`replace` are identified by the entry the store reports it removed),
+  and accepts writes from the background review — `agent_context`
+  `background_review`, or a write the harness marks
+  `metadata["write_origin"] == "background_review"` — while subagent, cron and
+  flush contexts stay read-only. Review writes carry
+  `--author hermes:background_review` and a `write_origin` metadata marker.
 - `symbrain-memory`: `http::Server::require_status_authentication` lets an embedding server make `GET /api/status`
   an authenticated route (the owner's own 401 without a valid bearer). Off by default: `symbrain memory serve`
   keeps its public status route, as recorded.

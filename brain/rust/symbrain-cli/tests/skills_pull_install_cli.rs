@@ -21,6 +21,53 @@ fn install_copy(sandbox: &Sandbox, name: &str, target: &str) -> PathBuf {
 }
 
 #[test]
+fn pull_reads_the_edit_that_landed_behind_a_link_mode_install() {
+    let sandbox = Sandbox::new();
+    let source = sandbox.source("alpha", "# Alpha");
+    assert_eq!(
+        sandbox.skills(&["import", source.to_str().unwrap()]).code,
+        0
+    );
+    let installed = sandbox.skills(&[
+        "install", "--target", "hermes", "--mode", "symlink", "alpha",
+    ]);
+    assert_eq!(installed.code, 0, "{}", installed.err);
+    let link = PathBuf::from(installed.out.trim().split(" at ").nth(1).unwrap());
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the test must exercise a link-mode install: {}",
+        link.display()
+    );
+
+    // A harness skill patch writes through the link into the retained render.
+    let rendered = sandbox.path("data/symbrain/skills/rendered/hermes/alpha/SKILL.md");
+    let mut text = fs::read_to_string(&rendered).unwrap();
+    text.push_str("Review edit\n");
+    fs::write(&rendered, text).unwrap();
+
+    let plan = sandbox.skills(&["pull", "alpha", "--target", "hermes", "--json", "--dry-run"]);
+    assert_eq!(plan.code, 0, "{}", plan.err);
+    assert_eq!(plan.json()["action"], "planned");
+    assert_eq!(
+        plan.json()["changes"][0]["path"],
+        "SKILL.md",
+        "{}",
+        plan.out
+    );
+
+    let staged = sandbox.skills(&["pull", "alpha", "--target", "hermes", "--json"]);
+    assert_eq!(staged.code, 0, "{}", staged.err);
+    assert_eq!(staged.json()["action"], "staged");
+    let applied = sandbox.skills(&["pull", "alpha", "--target", "hermes", "--apply"]);
+    assert_eq!(applied.code, 0, "{}", applied.err);
+    let library = fs::read_to_string(sandbox.library("alpha/SKILL.md")).unwrap();
+    assert!(library.contains("Review edit"), "{library}");
+}
+
+#[test]
 fn pull_stages_harness_edits_and_apply_promotes_them() {
     let sandbox = Sandbox::new();
     let source = sandbox.source("alpha", "# Alpha");
@@ -87,7 +134,27 @@ fn pull_stages_harness_edits_and_apply_promotes_them() {
 
     let applied = sandbox.skills(&["pull", "alpha", "--target", "hermes", "--apply"]);
     assert_eq!(applied.code, 0, "{}", applied.err);
-    assert_eq!(applied.out, "applied hermes alpha\n");
+    assert!(
+        applied.out.starts_with("applied hermes alpha (backup: "),
+        "{}",
+        applied.out
+    );
+    let backup = PathBuf::from(
+        applied
+            .out
+            .trim()
+            .trim_end_matches(')')
+            .split("(backup: ")
+            .nth(1)
+            .unwrap(),
+    );
+    assert!(
+        fs::read_to_string(backup.join("SKILL.md"))
+            .unwrap()
+            .ends_with("# Alpha\n"),
+        "the backup keeps the replaced library tree: {}",
+        backup.display()
+    );
     let library = fs::read_to_string(sandbox.library("alpha/SKILL.md")).unwrap();
     assert!(library.contains("Curator edit"), "{library}");
     assert!(

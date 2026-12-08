@@ -45,6 +45,9 @@ pub struct PullOptions {
     pub name: String,
     /// Plan without staging.
     pub dry_run: bool,
+    /// Retained render root (`<root>/<target>/<name>`), the content behind a
+    /// link-mode install. Its absence keeps link-mode installs unpullable.
+    pub render_dir: Option<PathBuf>,
 }
 
 /// One content or resource change that would be staged.
@@ -132,10 +135,7 @@ fn installed_tree(options: &PullOptions) -> Result<PathBuf, SkillError> {
         &options.name,
     )?;
     match fs::symlink_metadata(&path) {
-        Ok(meta) if meta.file_type().is_symlink() => Err(SkillError(format!(
-            "installed skill at {} is a symlink install; pull needs a copy-mode install",
-            path.display()
-        ))),
+        Ok(meta) if meta.file_type().is_symlink() => retained_render(options, &path),
         Ok(_) => Ok(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(SkillError(format!(
             "installed skill not found at {}",
@@ -143,6 +143,39 @@ fn installed_tree(options: &PullOptions) -> Result<PathBuf, SkillError> {
         ))),
         Err(error) => Err(SkillError(format!("stat {}: {error}", path.display()))),
     }
+}
+
+/// Resolves a link-mode install to the render cache it points at.
+///
+/// Edits made through an installed link land in the retained render, so that
+/// tree — not the link — is the harness side of a pull. Only a link into a
+/// render cache this run knows about is accepted; any other link target stays
+/// a refusal, so a pull never reads an arbitrary directory.
+fn retained_render(options: &PullOptions, link: &Path) -> Result<PathBuf, SkillError> {
+    let resolved = fs::canonicalize(link).map_err(|error| {
+        SkillError(format!(
+            "resolve installed link {}: {error}",
+            link.display()
+        ))
+    })?;
+    let mut roots = options.render_dir.iter().cloned().collect::<Vec<_>>();
+    // An install made without a render root keeps its tree in the per-user
+    // cache; `install_rendered` links there too.
+    let legacy = options.home_dir.join(".local/share/symskills/rendered");
+    if legacy.is_dir() {
+        roots.push(legacy);
+    }
+    let name = std::ffi::OsStr::new(&options.name);
+    for root in roots {
+        let root = fs::canonicalize(&root).unwrap_or(root);
+        if resolved.starts_with(&root) && resolved.file_name() == Some(name) {
+            return Ok(resolved);
+        }
+    }
+    Err(SkillError(format!(
+        "installed skill at {} is a symlink outside the render cache; pull needs a copy-mode install",
+        link.display()
+    )))
 }
 
 /// Plans a pull and, unless `dry_run`, stages it as a pending tree.
@@ -333,12 +366,71 @@ fn stage_skill_md(
     Ok(format!("---\n{front_out}---\n\n{body_out}").into_bytes())
 }
 
+/// Outcome of promoting a pending pull into the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppliedPull {
+    /// Where the replaced library tree was copied before the promotion.
+    pub backup_path: String,
+}
+
+/// Root of the pre-apply backups: a sibling of the pending trees, outside the
+/// library so no skill scan ever enumerates it.
+fn backup_root(options: &PullOptions) -> PathBuf {
+    options.library_dir.parent().map_or_else(
+        || options.library_dir.join(".pull-backups"),
+        |dir| dir.join("pull-backups"),
+    )
+}
+
+/// Refuses a promotion over uncommitted library edits.
+///
+/// The backup keeps the bytes, but a silent overwrite of work in progress is
+/// still the wrong outcome: a versioned skill must be clean first. A library
+/// skill outside version control has no pending edits to detect, so the backup
+/// is the only record there.
+fn ensure_clean_library(target: &Path, name: &str) -> Result<(), SkillError> {
+    if !vcs::is_repo(target) {
+        return Ok(());
+    }
+    match vcs::dirty(target) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(SkillError(format!(
+            "library skill {name} has uncommitted changes; commit or restore them before applying a pull"
+        ))),
+        Err(error) => Err(SkillError(format!(
+            "cannot verify library skill {name} is clean: {error}"
+        ))),
+    }
+}
+
+/// Copies the current library tree aside before it is replaced.
+fn write_backup(options: &PullOptions, library: &Path) -> Result<PathBuf, SkillError> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let root = backup_root(options).join(&options.target);
+    fs::create_dir_all(&root)
+        .map_err(|error| SkillError(format!("create backup root {}: {error}", root.display())))?;
+    let mut destination = root.join(format!("{}-{stamp}", options.name));
+    let mut suffix = 0;
+    while destination.exists() {
+        suffix += 1;
+        destination = root.join(format!("{}-{stamp}-{suffix}", options.name));
+    }
+    copy_tree(library, &destination, &[])?;
+    Ok(destination)
+}
+
 /// Promotes a staged pull into the library. Never touches a harness target.
 ///
+/// The library skill must be free of uncommitted edits, and the replaced tree
+/// is copied to `pull-backups` first, so a promotion is always reversible.
+///
 /// # Errors
-/// Returns a missing pending pull, validation failures of the staged tree and
-/// I/O failures. The library is unchanged when validation fails.
-pub fn apply_pending(options: &PullOptions) -> Result<(), SkillError> {
+/// Returns a missing pending pull, a dirty or unverifiable library skill,
+/// validation failures of the staged tree and I/O failures. The library is
+/// unchanged when validation fails.
+pub fn apply_pending(options: &PullOptions) -> Result<AppliedPull, SkillError> {
     let _lock = acquire(options)?;
     let stage = pending_path(options)?;
     if !stage.join(MANIFEST_FILE).is_file() {
@@ -355,6 +447,7 @@ pub fn apply_pending(options: &PullOptions) -> Result<(), SkillError> {
             target.display()
         )));
     }
+    ensure_clean_library(&target, &options.name)?;
     let work = tempfile::Builder::new()
         .prefix(".pull-tmp-")
         .tempdir_in(&options.library_dir)
@@ -375,6 +468,7 @@ pub fn apply_pending(options: &PullOptions) -> Result<(), SkillError> {
         )));
     }
     drop(bundle);
+    let backup = write_backup(options, &target)?;
     replace_contents(&fresh, &target)?;
     if vcs::is_repo(&target) {
         let message = format!("pull: apply pending changes for {}", options.name);
@@ -384,7 +478,11 @@ pub fn apply_pending(options: &PullOptions) -> Result<(), SkillError> {
             return Err(error);
         }
     }
-    fs::remove_dir_all(&stage).map_err(|error| SkillError(format!("remove pending tree: {error}")))
+    fs::remove_dir_all(&stage)
+        .map_err(|error| SkillError(format!("remove pending tree: {error}")))?;
+    Ok(AppliedPull {
+        backup_path: backup.to_string_lossy().into_owned(),
+    })
 }
 
 /// Whether `path` names an existing pending pull (for CLI diagnostics).

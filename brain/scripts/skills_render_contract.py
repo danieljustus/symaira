@@ -1,4 +1,9 @@
-"""SKL-008 / #621: validate the added drift fields before projecting Go bytes."""
+"""SKL-008 / #621: validate the added drift fields before projecting Go bytes.
+
+`rendered_drift` (the per-target `rendered-drift` block) is the same product
+addition: it appears only for a target whose retained render drifted, with the
+exact shape asserted here, and is removed before the Go bytes are compared.
+"""
 import hashlib
 import json
 from pathlib import Path
@@ -41,18 +46,26 @@ def legacy_render_view(name: str, go: bytes, rust: bytes, root: Path) -> bytes:
         label = "drift" if fields[2] == "conflict" else "in-sync"
         fields[3] = presentation_mode(fields[3], root)
         expected = lines[0] + "\tRENDER\n" + "\t".join(fields) + "\t" + label + "\n"
+        if label == "drift":
+            expected += rendered_drift_line(fields[0], fields[1])
         assert rust == expected.encode(), "new table changed beyond the verified mode/render columns"
         return go
     before, after = json.loads(go), json.loads(rust)
-    assert set(before) == set(after) == {"installs", "summary"}
+    is_conflict = name.endswith("_conflict_json")
+    expected_keys = {"installs", "summary"} | ({"rendered_drift"} if is_conflict else set())
+    assert set(before) == {"installs", "summary"}
+    assert set(after) == expected_keys, "unexpected top-level report fields"
     assert len(before["installs"]) == len(after["installs"]) == 1
     old, new = before["installs"][0], after["installs"][0]
     assert old["target"] == "opencode" and old["name"] == "demo"
     assert new["mode"] == presentation_mode(old["mode"], root)
     new["mode"] = old["mode"]
-    is_conflict = name.endswith("_conflict_json")
     assert set(new) == set(old) | ({"render_status", "render_drift"} if is_conflict else {"render_status"})
     assert new.pop("render_status") == ("drift" if is_conflict else "in-sync")
+    if is_conflict:
+        assert after.pop("rendered_drift") == [{
+            "target": "opencode", "state": "rendered-drift", "skills": ["demo"],
+        }], "rendered-drift block does not match the drifted target"
     if old.get("drift"):
         assert len(old["drift"]) == 1 and old["drift"][0]["path"] == "SKILL.md"
         drift = old["drift"][0]
@@ -67,3 +80,9 @@ def legacy_render_view(name: str, go: bytes, rust: bytes, root: Path) -> bytes:
     projected = json.dumps(after, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
     assert projected == go, "legacy report bytes changed"
     return projected
+
+
+def rendered_drift_line(target: str, skill: str) -> str:
+    """The per-target block appended to the table for a drifted render."""
+    return (f"rendered-drift\t{target}\t1 skill(s) differ from the library render: {skill}"
+            f"\tsymbrain skills pull <skill> --target {target}\n")

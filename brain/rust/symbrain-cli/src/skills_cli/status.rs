@@ -29,6 +29,49 @@ struct Summary {
 struct Report<'a> {
     installs: Vec<Warned<&'a InstallStatus>>,
     summary: Summary,
+    /// Targets whose retained render no longer matches the library render. The
+    /// field is absent on a clean scan, so a recording without a render cache
+    /// keeps exactly the bytes Go produced.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rendered_drift: Vec<RenderedDriftTarget>,
+}
+
+/// State name of a target whose render cache drifted from the library.
+pub(super) const RENDERED_DRIFT: &str = "rendered-drift";
+
+/// One target with at least one drifted retained render.
+#[derive(Debug, Serialize)]
+struct RenderedDriftTarget {
+    /// Target identity (`hermes`).
+    target: String,
+    /// `rendered-drift`, the state this block reports.
+    state: &'static str,
+    /// Drifted skills in report order.
+    skills: Vec<String>,
+}
+
+/// Groups `render_status == drift` rows per target.
+///
+/// A drifted retained render is what a `skill_manage patch` through an
+/// installed link leaves behind: the library still holds the old text, so the
+/// edit survives only until the next render replaces the cache. Naming it per
+/// target makes the repair step (`symbrain skills pull`) obvious.
+fn rendered_drift(installs: &[InstallStatus]) -> Vec<RenderedDriftTarget> {
+    let mut report: Vec<RenderedDriftTarget> = Vec::new();
+    for row in installs {
+        if row.render_status != Some(RenderStatus::Drift) {
+            continue;
+        }
+        match report.iter_mut().find(|entry| entry.target == row.target) {
+            Some(entry) => entry.skills.push(row.name.clone()),
+            None => report.push(RenderedDriftTarget {
+                target: row.target.clone(),
+                state: RENDERED_DRIFT,
+                skills: vec![row.name.clone()],
+            }),
+        }
+    }
+    report
 }
 
 /// Go `resolveTargets` then `resolveScope`: the trimmed target must be empty
@@ -152,14 +195,16 @@ pub(super) fn run(
     let installs_tagged = warn::tag_all(&installs, |row| {
         symbrain_skills::gotext::join(&library, &row.name)
     });
+    let drift = rendered_drift(&installs);
     let output = match format {
         OutputFormat::Json => json_line(&Report {
             installs: installs_tagged,
             summary,
+            rendered_drift: drift,
         }),
         OutputFormat::Table => {
             warn::print("status", &installs_tagged, stderr);
-            table(&installs)
+            table(&installs, &drift)
         }
     };
     finish("status", &output, stdout, stderr)
@@ -177,7 +222,7 @@ fn status_name(status: StatusKind) -> &'static str {
     }
 }
 
-fn table(installs: &[InstallStatus]) -> Vec<u8> {
+fn table(installs: &[InstallStatus], drift: &[RenderedDriftTarget]) -> Vec<u8> {
     if installs.is_empty() {
         return b"No installed skills found.\n".to_vec();
     }
@@ -208,5 +253,90 @@ fn table(installs: &[InstallStatus]) -> Vec<u8> {
         }
         out.push(b'\n');
     }
+    // Only drifted targets print an extra block, so a clean table is unchanged.
+    for entry in drift {
+        out.extend_from_slice(
+            format!(
+                "{}\t{}\t{} skill(s) differ from the library render: {}\tsymbrain skills pull <skill> --target {}\n",
+                entry.state,
+                entry.target,
+                entry.skills.len(),
+                entry.skills.join(","),
+                entry.target
+            )
+            .as_bytes(),
+        );
+    }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RENDERED_DRIFT, Report, Summary, rendered_drift};
+    use symbrain_skills::install::{InstallStatus, RenderStatus, StatusKind};
+
+    fn row(target: &str, name: &str, render: Option<RenderStatus>) -> InstallStatus {
+        InstallStatus {
+            target: target.to_owned(),
+            name: name.to_owned(),
+            path: format!("/skills/{name}").into(),
+            status: StatusKind::InSync,
+            mode: None,
+            installed_at: None,
+            source_hash: None,
+            allow_executable: None,
+            error: None,
+            drift: Vec::new(),
+            render_status: render,
+            render_drift: Vec::new(),
+            render_error: None,
+        }
+    }
+
+    #[test]
+    fn a_clean_scan_reports_no_rendered_drift_at_all() {
+        let installs = [
+            row("hermes", "alpha", Some(RenderStatus::InSync)),
+            row("opencode", "beta", None),
+        ];
+        assert!(rendered_drift(&installs).is_empty());
+    }
+
+    #[test]
+    fn drifted_renders_are_grouped_per_target_in_report_order() {
+        let installs = [
+            row("hermes", "alpha", Some(RenderStatus::Drift)),
+            row("hermes", "beta", Some(RenderStatus::InSync)),
+            row("hermes", "gamma", Some(RenderStatus::Drift)),
+            row("opencode", "delta", Some(RenderStatus::Drift)),
+        ];
+        let report = rendered_drift(&installs);
+        assert_eq!(report.len(), 2);
+        assert_eq!(report[0].target, "hermes");
+        assert_eq!(report[0].state, RENDERED_DRIFT);
+        assert_eq!(report[0].skills, ["alpha", "gamma"]);
+        assert_eq!(report[1].target, "opencode");
+        assert_eq!(report[1].skills, ["delta"]);
+    }
+
+    #[test]
+    fn the_json_field_appears_only_when_a_render_drifted() {
+        let clean = serde_json::to_value(Report {
+            installs: Vec::new(),
+            summary: Summary::default(),
+            rendered_drift: Vec::new(),
+        })
+        .unwrap();
+        assert!(clean.get("rendered_drift").is_none(), "{clean}");
+
+        let drifted = serde_json::to_value(Report {
+            installs: Vec::new(),
+            summary: Summary::default(),
+            rendered_drift: rendered_drift(&[row("hermes", "alpha", Some(RenderStatus::Drift))]),
+        })
+        .unwrap();
+        assert_eq!(drifted["rendered_drift"][0]["state"], "rendered-drift");
+        assert_eq!(drifted["rendered_drift"][0]["target"], "hermes");
+        assert_eq!(drifted["rendered_drift"][0]["skills"][0], "alpha");
+    }
 }
