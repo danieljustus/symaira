@@ -21,6 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: danieljustus/symaira-corekit/.github/actions/dependabot-corekit@a160393211422223199c494e8d219aaf1b4b41d1 # v0.29.0
+      - uses: danieljustus/symaira-corekit/.github/actions/dependabot-corekit@1d761a64f5d2ae9276c14e33beba726fcd8dccca # v0.30.0
         with:
           ssh-key: ${{ secrets.COREKIT_SYNC_DEPLOY_KEY }}
