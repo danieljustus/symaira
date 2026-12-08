@@ -247,6 +247,11 @@ fn upsert(conn: &Connection, memory: &PulledMemory, mode: ApplyMode) -> Result<b
     } else {
         memory.decay_factor
     };
+    let consolidated = crate::sync_lifecycle::stored_consolidation_target(
+        conn,
+        &memory.id,
+        &memory.consolidated_into_id,
+    )?;
     let existing: Option<Value> = conn
         .query_row(
             "SELECT updated_at FROM memories WHERE id = ?",
@@ -262,7 +267,7 @@ fn upsert(conn: &Connection, memory: &PulledMemory, mode: ApplyMode) -> Result<b
                 memory.embedding_source, memory.embedding_model, memory.embedding_quantization,
                 content_hash, lsh, render_cursor(memory.created_at), render_cursor(memory.updated_at),
                 memory.created_by, memory.updated_by, memory.created_session, memory.updated_session,
-                status, non_null(&memory.consolidated_into_id), memory.importance,
+                status, consolidated, memory.importance,
                 optional_time(memory.valid_from), optional_time(memory.valid_to),
                 non_null(&memory.superseded_by), memory.tier, optional_time(memory.expires_at),
                 memory.access_count, optional_time(memory.last_access),
@@ -315,7 +320,7 @@ fn upsert(conn: &Connection, memory: &PulledMemory, mode: ApplyMode) -> Result<b
             memory.content, memory.scope, metadata, columns.embedding, columns.binary,
             columns.dimension, columns.source, columns.model, columns.quantization,
             content_hash, columns.lsh, render_cursor(memory.updated_at), memory.updated_by,
-            memory.updated_session, status, non_null(&memory.consolidated_into_id),
+            memory.updated_session, status, consolidated,
             optional_time(memory.valid_from), optional_time(memory.valid_to),
             non_null(&memory.superseded_by), memory.importance, memory.tier, optional_time(memory.expires_at), memory.access_count,
             optional_time(memory.last_access), optional_time(memory.prev_access), review,

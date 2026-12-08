@@ -288,6 +288,12 @@ fn upsert(conn: &Connection, memory: &PulledMemory) -> Option<bool> {
 }
 
 fn insert(conn: &Connection, memory: &PulledMemory, derived: &Derived) -> Option<()> {
+    let consolidated = crate::sync_lifecycle::stored_consolidation_target(
+        conn,
+        &memory.id,
+        &memory.consolidated_into_id,
+    )
+    .ok()?;
     conn.execute(
         "INSERT INTO memories (id, content, scope, metadata, embedding, embedding_binary, embedding_dim, embedding_source, embedding_model, embedding_quantization, content_hash, lsh_hash, created_at, updated_at, created_by, updated_by, created_session, updated_session, consolidation_status, consolidated_into_id, importance, valid_from, valid_to, superseded_by, tier, expires_at, access_count, last_access, prev_access, review_status, kind, decay_factor, retired_at)\n\t\t\t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
@@ -310,7 +316,7 @@ fn insert(conn: &Connection, memory: &PulledMemory, derived: &Derived) -> Option
             memory.created_session,
             memory.updated_session,
             derived.status,
-            non_null(&memory.consolidated_into_id),
+            consolidated,
             memory.importance,
             optional_time(memory.valid_from),
             optional_time(memory.valid_to),
@@ -332,6 +338,12 @@ fn insert(conn: &Connection, memory: &PulledMemory, derived: &Derived) -> Option
 
 /// The update leaves `created_*`, `valid_*` and `superseded_by` alone.
 fn update(conn: &Connection, memory: &PulledMemory, derived: &Derived) -> Option<()> {
+    let consolidated = crate::sync_lifecycle::stored_consolidation_target(
+        conn,
+        &memory.id,
+        &memory.consolidated_into_id,
+    )
+    .ok()?;
     conn.execute(
         "UPDATE memories SET content=?, scope=?, metadata=?, embedding=?, embedding_binary=?, embedding_dim=?, embedding_source=?, embedding_model=?, embedding_quantization=?, content_hash=?, lsh_hash=?, updated_at=?, updated_by=?, updated_session=?, consolidation_status=?, consolidated_into_id=?, importance=?, tier=?, expires_at=?, access_count=?, last_access=?, prev_access=?, review_status=?, kind=?, decay_factor=?, retired_at=? WHERE id=?",
         params![
@@ -350,7 +362,7 @@ fn update(conn: &Connection, memory: &PulledMemory, derived: &Derived) -> Option
             memory.updated_by,
             memory.updated_session,
             derived.status,
-            non_null(&memory.consolidated_into_id),
+            consolidated,
             memory.importance,
             memory.tier,
             optional_time(memory.expires_at),
@@ -476,6 +488,39 @@ mod tests {
             .unwrap()
             .query_row(sql, [], |row| row.get(0))
             .unwrap()
+    }
+
+    #[test]
+    fn a_missing_consolidation_target_is_stored_as_null_on_both_peers() {
+        const MISSING: &str = "99999999-9999-4999-8999-999999999999";
+        let mut pulled = memory("a", "2026-10-26 01:00:00 +0000 UTC");
+        pulled.consolidated_into_id = MISSING.into();
+        let client = Store::open_in_memory().unwrap();
+        assert_eq!(
+            client.apply_pulled(&[page(vec![pulled.clone()], Vec::new())], None),
+            Some(PullApplied {
+                memories: 1,
+                deletes: 0
+            })
+        );
+        let server = Store::open_in_memory().unwrap();
+        let mode = crate::serve_store::ApplyMode {
+            quantize_binary: false,
+            audit_enabled: false,
+        };
+        assert!(server.serve_sync_upsert(&pulled, mode).unwrap());
+        for store in [&client, &server] {
+            let stored: Option<String> = store
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT consolidated_into_id FROM memories WHERE id = 'a'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(stored, None);
+        }
     }
 
     #[test]

@@ -102,6 +102,15 @@ the [Unreleased] section is moved into a dated version section.
   The bundled SQLite stays 3.54.1; no source changes were needed. Supersedes Dependabot #1087
   (rusqlite 0.43).
 
+### Fixed
+
+- `memory sync` no longer stops at a memory whose `consolidated_into_id` names a memory the
+  receiving store does not hold (deleted, tombstoned or not pulled yet). The pull, the relay pull
+  and the server's `/api/sync/apply` stored that row with a reference the `memories(id)` foreign
+  key rejects, so every later sync failed at the same record with `FOREIGN KEY constraint failed`.
+  The reference is now stored as NULL, the state `ON DELETE SET NULL` leaves when the target is
+  deleted, and a later update of the row restores it once the target exists (#1519).
+
 ## [v0.16.1] - 2026-11-17
 
 ### Fixed

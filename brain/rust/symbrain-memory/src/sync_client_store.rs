@@ -467,6 +467,12 @@ fn upsert(conn: &Connection, memory: &ClientMemory, mode: ClientApplyMode) -> Re
     } else {
         memory.decay_factor
     };
+    let consolidated = crate::sync_lifecycle::stored_consolidation_target(
+        conn,
+        &memory.id,
+        &memory.consolidated_into_id,
+    )
+    .map_err(|error| sql(&error))?;
     let existing: Option<Value> = conn
         .query_row(
             "SELECT updated_at FROM memories WHERE id = ?",
@@ -483,7 +489,7 @@ fn upsert(conn: &Connection, memory: &ClientMemory, mode: ClientApplyMode) -> Re
                 memory.embedding_source, memory.embedding_model, memory.embedding_quantization,
                 content_hash, lsh, bound(&memory.created_at), bound(&memory.updated_at),
                 memory.created_by, memory.updated_by, memory.created_session, memory.updated_session,
-                status, non_null(&memory.consolidated_into_id), memory.importance,
+                status, consolidated, memory.importance,
                 optional_bound(memory.valid_from.as_ref()), optional_bound(memory.valid_to.as_ref()),
                 non_null(&memory.superseded_by), memory.tier,
                 optional_bound(memory.expires_at.as_ref()), memory.access_count,
@@ -538,7 +544,7 @@ fn upsert(conn: &Connection, memory: &ClientMemory, mode: ClientApplyMode) -> Re
             memory.content, memory.scope, metadata, columns.embedding, columns.binary,
             columns.dimension, columns.source, columns.model, columns.quantization,
             content_hash, columns.lsh, bound(&memory.updated_at), memory.updated_by,
-            memory.updated_session, status, non_null(&memory.consolidated_into_id),
+            memory.updated_session, status, consolidated,
             optional_bound(memory.valid_from.as_ref()), optional_bound(memory.valid_to.as_ref()),
             non_null(&memory.superseded_by), memory.importance, memory.tier, optional_bound(memory.expires_at.as_ref()),
             memory.access_count, optional_bound(memory.last_access.as_ref()),

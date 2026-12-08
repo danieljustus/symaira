@@ -160,6 +160,61 @@ fn updates_carry_validity_and_supersession() {
 }
 
 #[test]
+fn a_consolidation_target_missing_here_does_not_fail_the_pull() {
+    let store = Store::open_in_memory().unwrap();
+    let enforced: i64 = store
+        .lock()
+        .unwrap()
+        .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(enforced, 1, "the scenario needs enforced foreign keys");
+    let into_second = ",\"consolidation_status\":\"consolidated\",\"consolidated_into_id\":\"22222222-2222-4222-8222-222222222222\"";
+    // Insert, equal-timestamp reconcile and update all point at SECOND, which
+    // this store does not hold: each is stored with a NULL reference (#1519).
+    let first = Wire {
+        id: ID,
+        content: "alpha",
+        updated: "2026-10-11T08:00:00Z",
+        embedding: None,
+        extra: into_second,
+    };
+    assert!(apply(&store, &first));
+    assert_eq!(
+        column(&store, ID, "consolidated_into_id"),
+        rusqlite::types::Value::Null
+    );
+    let retired = Wire {
+        extra: ",\"retired_at\":\"2026-10-11T07:00:00Z\",\"consolidated_into_id\":\"22222222-2222-4222-8222-222222222222\"",
+        embedding: None,
+        ..first
+    };
+    apply(&store, &retired);
+    assert_eq!(
+        column(&store, ID, "consolidated_into_id"),
+        rusqlite::types::Value::Null
+    );
+    // Once the target exists, the next update carrying the reference keeps it.
+    let target = Wire {
+        id: SECOND,
+        content: "summary",
+        extra: "",
+        embedding: None,
+        ..first
+    };
+    assert!(apply(&store, &target));
+    let later = Wire {
+        updated: "2026-10-12T08:00:00Z",
+        embedding: None,
+        ..first
+    };
+    assert!(apply(&store, &later));
+    assert_eq!(
+        column(&store, ID, "consolidated_into_id"),
+        rusqlite::types::Value::Text(SECOND.to_owned())
+    );
+}
+
+#[test]
 fn equal_timestamp_lifecycle_edits_converge_and_are_audited() {
     let (left, right) = (
         Store::open_in_memory().unwrap(),

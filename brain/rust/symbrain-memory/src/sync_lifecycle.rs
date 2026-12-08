@@ -61,6 +61,36 @@ impl Lifecycle {
     }
 }
 
+/// The `consolidated_into_id` to store for memory `id`: `None` for an empty
+/// target, otherwise the target when it exists here (or is `id` itself).
+///
+/// A synced row can point at a memory this store does not hold: deleted
+/// locally, tombstoned, or not yet pulled. Storing that reference fails the
+/// `REFERENCES memories(id)` constraint and with it the whole sync (#1519), so
+/// it is stored as NULL, the state `ON DELETE SET NULL` leaves behind when the
+/// target is deleted. A later update of the row that carries the reference
+/// again restores it once the target exists.
+///
+/// # Errors
+/// The SQLite error of the lookup.
+pub(crate) fn stored_consolidation_target(
+    conn: &Connection,
+    id: &str,
+    target: &str,
+) -> rusqlite::Result<Option<String>> {
+    if target.is_empty() {
+        return Ok(None);
+    }
+    if target == id {
+        return Ok(Some(target.to_owned()));
+    }
+    let present = conn
+        .query_row("SELECT 1 FROM memories WHERE id = ?", [target], |_| Ok(()))
+        .optional()?
+        .is_some();
+    Ok(present.then(|| target.to_owned()))
+}
+
 /// Who and where an equal-timestamp reconciliation is audited for.
 pub(crate) struct Audited<'a> {
     pub enabled: bool,
@@ -87,12 +117,13 @@ pub(crate) fn reconcile_equal(
     if winner <= loser {
         return Ok(false);
     }
+    let consolidated = stored_consolidation_target(conn, id, &incoming.consolidated_into_id)?;
     conn.execute(
         "UPDATE memories SET retired_at=?, superseded_by=?, consolidated_into_id=?, valid_from=?, valid_to=? WHERE id=?",
         params![
             incoming.retired_at,
             (!incoming.superseded_by.is_empty()).then_some(&incoming.superseded_by),
-            (!incoming.consolidated_into_id.is_empty()).then_some(&incoming.consolidated_into_id),
+            consolidated,
             incoming.valid_from,
             incoming.valid_to,
             id
