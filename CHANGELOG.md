@@ -5,8 +5,20 @@ Notable changes to this repository. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-08
+
+Desktop and Brain ship together again under one `v0.18.0` tag. Brain changes of this release (skills secret scan,
+`skills diff`, temporal memory search, pending memory conflicts, bounded MCP list results, the memory sync fix for
+missing consolidation targets) are listed under `[v0.18.0]` in `brain/CHANGELOG.md`.
+
 ### Added
 
+- `symdesk pdf compress <input> [-o out] [--preset light|standard|strong] [--dry-run] [--json]` and the MCP tool
+  `pdf_compress` (write mode) make a PDF smaller without changing its content: embedded photos above the preset
+  resolution are downsampled and re-encoded as JPEG, Flate streams are recompressed, and unreachable objects, unused
+  resources and (standard/strong) XMP metadata are dropped. Text, vector content, links, outlines, form fields and
+  masked images are never rewritten, a re-encode is kept only when it is smaller, and the output is always a new
+  file (`--force` to overwrite an existing output; the input is never overwritten) (#1408).
 - `symaira migrate-layout` runs the one-time copy of the legacy `symdesk`/`symbrain` state into the `symaira`
   layout on purpose. Run it once after upgrading from 0.16.x or earlier, before MCP clients start: with a large data
   directory the copy takes minutes, longer than MCP clients wait for `initialize`. Any state command still copies

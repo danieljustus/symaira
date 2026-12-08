@@ -967,9 +967,9 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "1.13.0"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "229c6ff5584df4c6becbfe00567128bac768c8cd32ebc8a8366bd81ed072e8f3"
+checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -2668,7 +2668,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-activity"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "serde",
  "sha2",
@@ -2679,7 +2679,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-core"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-memory"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2717,7 +2717,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-policy"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "serde",
  "serde_json",

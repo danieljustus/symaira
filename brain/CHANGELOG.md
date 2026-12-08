@@ -9,7 +9,29 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+## [v0.18.0] - 2026-12-08
+
+Brain ships with Symaira Desktop under the unified tag. This section also covers the Brain changes first shipped
+in the unified `v0.17.0` release, which had no Brain section of its own.
+
 ### Added
+
+- `symbrain skills validate` and `install` scan skill packages for provider-token shapes (Google API keys,
+  GitHub tokens, `sk-` keys, AWS key ids, private-key blocks) and report path, line and pattern type only;
+  `install` refuses such a package unless `--allow-secret` (MCP `allow_secret`) is given (#1430).
+- `symbrain skills diff` compares the library render with the installed tree per target and reports in-sync,
+  different, not-installed or error with path-level changes; it exits 1 on differences (#1443).
+- The 64 MiB skill input budget applies per skill operation instead of to the whole library, so one large library
+  no longer skips every skill; `skills sync --skill` limits a sync to named skills (#1447).
+- Skills with `user_invocable: true` get a managed slash-command wrapper on harnesses that separate commands from
+  skills (OpenCode); unmanaged or symlinked commands are never overwritten, and `skills targets` reports the
+  support (#1484).
+- Memory search honours a time window parsed from the query ("last week") when
+  `search.temporal_extraction_enabled` is on, for ranked CLI search, hybrid MCP search and context retrieval;
+  explicit from/to keep priority (#1429).
+- An ambiguous write conflict is recorded in a `memory_conflicts` table and both memories carry a pending conflict
+  marker on `memory_search`, `memory_get`, CLI JSON, a `CONFLICT` line in the table output and context recall;
+  `memory list` output is unchanged (#1437).
 - `symbrain doctor` reports managed cores that exist more than once (`duplicate_cores` in
   `--json`, `duplicate core copies` in the human report): every copy with path, version and
   owner (`homebrew`/`managed`/`other`), plus the copy the broker resolution actually starts. It
