@@ -643,7 +643,7 @@
         "license": "MIT",
         "name": "hyper",
         "source": "registry",
-        "version": "1.13.0",
+        "version": "1.13.1",
         "workspace_member": false
       },
       {
