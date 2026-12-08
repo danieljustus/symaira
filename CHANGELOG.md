@@ -11,6 +11,10 @@ Notable changes to this repository. The format follows
   layout on purpose. Run it once after upgrading from 0.16.x or earlier, before MCP clients start: with a large data
   directory the copy takes minutes, longer than MCP clients wait for `initialize`. Any state command still copies
   on first use, and now prints one stderr line before a copy starts so it does not look hung (#1498).
+- `SYMDESK_OLLAMA_EMBED_MODE=native` (`SYMAIRA_OLLAMA_EMBED_MODE` under `symaira`) sends local embedding requests to Ollama's
+  native `/api/embed` route with `options.num_ctx` bounded to 2048 tokens (4096 for long inputs) and a 30-second
+  `keep_alive`. Without it a 0.6B embedding model stayed resident at its full 32768-token context (about 4.8 GB) and
+  reloaded after Ollama's five-minute keep-alive. The default request stays the recorded `/v1/embeddings` wire (#1421).
 
 ## [0.17.0] - 2026-12-02
 

@@ -23,7 +23,8 @@ mod tls;
 
 pub use memory_mount::check_memory_listen;
 pub use retrieval_embedding::{
-    LocalEmbeddingError, embed_local_ollama, local_ollama_embeddings_endpoint,
+    EmbeddingWire, LocalEmbeddingError, embed_local_ollama, embed_local_ollama_with,
+    local_ollama_embeddings_endpoint, local_ollama_embeddings_endpoint_for,
 };
 pub use retrieval_query_expansion::expand_local_ollama_query;
 pub(crate) use retrieval_search::hybrid_search_results_if_populated;

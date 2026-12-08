@@ -20,6 +20,77 @@ const MAX_PROVIDER_ERROR_BYTES: usize = 8 << 10;
 const MAX_PROVIDER_ERROR_EXCERPT_BYTES: usize = 512;
 const DEFAULT_EMBEDDING_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Bounded context for native Ollama embedding requests. Without an explicit
+/// `num_ctx`, Ollama loads the runner at the model's full context window
+/// (32768 tokens for `qwen3-embedding:0.6b`), which keeps several gigabytes
+/// resident for a small embedding model.
+const EMBEDDING_NUM_CTX: u64 = 2048;
+/// Larger bound for inputs that may not fit the small context.
+const EMBEDDING_NUM_CTX_LARGE: u64 = 4096;
+/// Conservative bytes-per-token ratio for choosing the larger context.
+const EMBEDDING_BYTES_PER_TOKEN: usize = 3;
+/// Releases the runner shortly after an index or search burst instead of
+/// Ollama's five-minute default.
+const EMBEDDING_KEEP_ALIVE: &str = "30s";
+
+/// Wire format of a local Ollama embedding request.
+///
+/// The default is the Go-recorded OpenAI-compatible request. That route drops
+/// `keep_alive` and `options` before invoking the runner, so bounding the model
+/// context needs Ollama's native route, which is opt-in through
+/// [`EmbeddingWire::ENV`] (#1421).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EmbeddingWire {
+    /// `POST /v1/embeddings` with `{model, input, dimensions}` (recorded contract).
+    #[default]
+    OpenAiCompatible,
+    /// `POST /api/embed` with a bounded `options.num_ctx` and a short `keep_alive`.
+    NativeBounded,
+}
+
+impl EmbeddingWire {
+    /// Environment variable that selects the wire; `native` opts in to
+    /// [`EmbeddingWire::NativeBounded`]. The unified `symaira` program also
+    /// reads `SYMAIRA_OLLAMA_EMBED_MODE`, which wins.
+    pub const ENV: &'static str = "SYMDESK_OLLAMA_EMBED_MODE";
+
+    /// Reads [`EmbeddingWire::ENV`]; an unset or invalid value keeps the default.
+    #[must_use]
+    pub fn from_env() -> Self {
+        Self::from_setting(
+            symdesk_core::config::environment_value(Self::ENV)
+                .ok()
+                .flatten()
+                .as_deref(),
+        )
+    }
+
+    /// Maps a configured value: only `native` (any case) selects the native wire.
+    #[must_use]
+    pub fn from_setting(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("native") => Self::NativeBounded,
+            _ => Self::OpenAiCompatible,
+        }
+    }
+
+    fn path(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "/v1/embeddings",
+            Self::NativeBounded => "/api/embed",
+        }
+    }
+}
+
+fn embedding_num_ctx(inputs: &[String]) -> u64 {
+    let longest = inputs.iter().map(String::len).max().unwrap_or(0);
+    if longest > EMBEDDING_NUM_CTX as usize * EMBEDDING_BYTES_PER_TOKEN {
+        EMBEDDING_NUM_CTX_LARGE
+    } else {
+        EMBEDDING_NUM_CTX
+    }
+}
+
 /// Failure returned by the one-request Ollama embedding transport.
 ///
 /// Retry and hash-fallback policy belongs to the retrieval engine. In
@@ -115,13 +186,22 @@ impl LocalEmbeddingError {
 /// and no URL credentials. Configured path and query are discarded just as
 /// Go's `ollamaBaseURL` does before appending `/v1/embeddings`.
 pub fn local_ollama_embeddings_endpoint(configured_url: &str) -> Option<Uri> {
+    local_ollama_embeddings_endpoint_for(configured_url, EmbeddingWire::OpenAiCompatible)
+}
+
+/// [`local_ollama_embeddings_endpoint`] for an explicit wire; the boundary
+/// checks are identical, only the appended path differs.
+pub fn local_ollama_embeddings_endpoint_for(
+    configured_url: &str,
+    wire: EmbeddingWire,
+) -> Option<Uri> {
     let parsed = configured_url.parse::<Uri>().ok()?;
     let authority = parsed.authority()?;
     if authority.as_str().contains('@')
         || parsed.scheme_str()? != "http"
         || !parsed.host()?.eq_ignore_ascii_case("localhost")
     {
-        return local_ollama_endpoint_for_path(configured_url, "/v1/embeddings");
+        return local_ollama_endpoint_for_path(configured_url, wire.path());
     }
     // Go's Ollama client accepts the default localhost URL. Resolve only this
     // exact hostname to IPv4 loopback so the existing numeric-loopback policy
@@ -132,14 +212,36 @@ pub fn local_ollama_embeddings_endpoint(configured_url: &str) -> Option<Uri> {
         .map(|port| format!(":{port}"))
         .unwrap_or_default();
     let normalized = format!("http://127.0.0.1{port}");
-    local_ollama_endpoint_for_path(&normalized, "/v1/embeddings")
+    local_ollama_endpoint_for_path(&normalized, wire.path())
 }
 
-/// Sends one OpenAI-wire embedding request to a numeric loopback Ollama
-/// endpoint. `dimensions` is omitted for the provider default, matching
-/// `llmkit.Embed`'s `omitempty` request field. The retrieval engine owns
-/// retries and fallback eligibility around this single transport attempt.
+/// Sends one embedding request to a numeric loopback Ollama endpoint, on the
+/// wire selected by [`EmbeddingWire::from_env`]. `dimensions` is omitted for
+/// the provider default, matching `llmkit.Embed`'s `omitempty` request field.
+/// The retrieval engine owns retries and fallback eligibility around this
+/// single transport attempt.
 pub async fn embed_local_ollama(
+    configured_url: &str,
+    model: &str,
+    inputs: &[String],
+    dimensions: Option<usize>,
+    request_timeout: Duration,
+) -> Result<Vec<Vec<f32>>, LocalEmbeddingError> {
+    embed_local_ollama_with(
+        EmbeddingWire::from_env(),
+        configured_url,
+        model,
+        inputs,
+        dimensions,
+        request_timeout,
+    )
+    .await
+}
+
+/// [`embed_local_ollama`] on an explicit wire. The native wire adds a bounded
+/// `options.num_ctx` and a short `keep_alive` to every request.
+pub async fn embed_local_ollama_with(
+    wire: EmbeddingWire,
     configured_url: &str,
     model: &str,
     inputs: &[String],
@@ -149,17 +251,26 @@ pub async fn embed_local_ollama(
     if inputs.is_empty() {
         return Err(LocalEmbeddingError::EmptyInputs);
     }
-    let endpoint = local_ollama_embeddings_endpoint(configured_url)
+    let endpoint = local_ollama_embeddings_endpoint_for(configured_url, wire)
         .ok_or(LocalEmbeddingError::InvalidEndpoint)?;
     let request_timeout = if request_timeout.is_zero() {
         DEFAULT_EMBEDDING_TIMEOUT
     } else {
         request_timeout
     };
-    let body = match dimensions.filter(|value| *value != 0) {
+    let mut body = match dimensions.filter(|value| *value != 0) {
         Some(dimensions) => json!({"model": model, "input": inputs, "dimensions": dimensions}),
         None => json!({"model": model, "input": inputs}),
     };
+    if wire == EmbeddingWire::NativeBounded
+        && let Some(object) = body.as_object_mut()
+    {
+        object.insert("keep_alive".to_owned(), json!(EMBEDDING_KEEP_ALIVE));
+        object.insert(
+            "options".to_owned(),
+            json!({"num_ctx": embedding_num_ctx(inputs)}),
+        );
+    }
     let request_body = serde_json::to_vec(&body).map_err(|error| {
         LocalEmbeddingError::InvalidResponse(format!("encode request: {error}"))
     })?;
@@ -184,7 +295,7 @@ pub async fn embed_local_ollama(
             .request(request)
             .await
             .map_err(|error| LocalEmbeddingError::Transport(go_transport_message(&error, &url)))?;
-        parse_embedding_response(response, inputs.len()).await
+        parse_embedding_response(response, inputs.len(), wire).await
     })
     .await;
     result.unwrap_or(Err(LocalEmbeddingError::Timeout))
@@ -215,6 +326,7 @@ fn go_transport_message(error: &(dyn Error + 'static), url: &str) -> String {
 async fn parse_embedding_response(
     response: hyper::Response<Incoming>,
     expected_count: usize,
+    wire: EmbeddingWire,
 ) -> Result<Vec<Vec<f32>>, LocalEmbeddingError> {
     let status = response.status().as_u16();
     if status >= 300 {
@@ -241,6 +353,21 @@ async fn parse_embedding_response(
             return Err(LocalEmbeddingError::ResponseTooLarge);
         }
         bytes.extend_from_slice(&data);
+    }
+    if wire == EmbeddingWire::NativeBounded {
+        // Native `/api/embed` answers with a bare `embeddings` matrix instead
+        // of the OpenAI-compatible per-item `data` envelope.
+        let parsed: NativeEmbeddingResponse = serde_json::from_slice(&bytes).map_err(|error| {
+            LocalEmbeddingError::InvalidResponse(format!("decode embeddings response: {error}"))
+        })?;
+        let embeddings = parsed.embeddings.unwrap_or_default();
+        if embeddings.len() != expected_count {
+            return Err(LocalEmbeddingError::EmbeddingCount {
+                expected: expected_count,
+                actual: embeddings.len(),
+            });
+        }
+        return Ok(embeddings);
     }
     let parsed: EmbeddingResponse = serde_json::from_slice(&bytes).map_err(|error| {
         LocalEmbeddingError::InvalidResponse(format!("decode embeddings response: {error}"))
@@ -287,6 +414,12 @@ struct EmbeddingResponse {
 
 struct EmbeddingItem {
     embedding: Vec<f32>,
+}
+
+#[derive(Deserialize)]
+struct NativeEmbeddingResponse {
+    #[serde(default)]
+    embeddings: Option<Vec<Vec<f32>>>,
 }
 
 impl<'de> Deserialize<'de> for EmbeddingResponse {

@@ -349,6 +349,17 @@ export SYMDESK_OLLAMA_URL=http://localhost:11434
 export SYMDESK_OLLAMA_MODEL=llama3.2     # optional, default llama3.2
 ```
 
+Local embeddings for hybrid search use the same Ollama endpoint. By default
+they go through Ollama's OpenAI-compatible route, which ignores context and
+keep-alive settings, so a small embedding model stays loaded at its full
+context window (several GB) for five minutes after each use. Opt in to the
+native route with a bounded context (2048 or 4096 tokens) and a 30-second
+keep-alive:
+
+```sh
+export SYMDESK_OLLAMA_EMBED_MODE=native   # SYMAIRA_OLLAMA_EMBED_MODE under `symaira`
+```
+
 The answer language is selected from the query by default. Set `language` in
 the config file or use `SYMDESK_LANG` to force a language for both `ask` and
 `transform`:

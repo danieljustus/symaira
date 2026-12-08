@@ -8,8 +8,11 @@ use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use axum::routing::post;
 use serde::Deserialize;
-use serde_json::Value;
-use symdesk_protocol::{LocalEmbeddingError, embed_local_ollama, local_ollama_embeddings_endpoint};
+use serde_json::{Value, json};
+use symdesk_protocol::{
+    EmbeddingWire, LocalEmbeddingError, embed_local_ollama, embed_local_ollama_with,
+    local_ollama_embeddings_endpoint, local_ollama_embeddings_endpoint_for,
+};
 use tokio::net::TcpListener;
 
 #[derive(Deserialize)]
@@ -101,19 +104,37 @@ async fn start_mock(
     Arc<Mutex<Option<CapturedRequest>>>,
     tokio::task::JoinHandle<()>,
 ) {
+    start_mock_with(
+        StatusCode::from_u16(case.response_status).expect("fixture HTTP status"),
+        case.response_body.clone(),
+        Duration::from_millis(case.response_delay_millis),
+    )
+    .await
+}
+
+async fn start_mock_with(
+    status: StatusCode,
+    body: String,
+    delay: Duration,
+) -> (
+    String,
+    Arc<Mutex<Option<CapturedRequest>>>,
+    tokio::task::JoinHandle<()>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback mock embedding server");
     let address = listener.local_addr().expect("mock server address");
     let captured = Arc::new(Mutex::new(None));
     let state = MockState {
-        status: StatusCode::from_u16(case.response_status).expect("fixture HTTP status"),
-        body: case.response_body.clone(),
-        delay: Duration::from_millis(case.response_delay_millis),
+        status,
+        body,
+        delay,
         captured: captured.clone(),
     };
     let app = Router::new()
         .route("/v1/embeddings", post(mock_embedding))
+        .route("/api/embed", post(mock_embedding))
         .with_state(state);
     let server = tokio::spawn(async move {
         axum::serve(listener, app)
@@ -271,4 +292,123 @@ fn embeddings_endpoint_keeps_existing_loopback_http_boundary() {
         let actual = local_ollama_embeddings_endpoint(input).map(|uri| uri.to_string());
         assert_eq!(actual.as_deref(), expected, "endpoint {input}");
     }
+}
+
+#[test]
+fn embedding_wire_is_native_only_on_explicit_opt_in() {
+    for (value, expected) in [
+        (None, EmbeddingWire::OpenAiCompatible),
+        (Some(""), EmbeddingWire::OpenAiCompatible),
+        (Some("openai"), EmbeddingWire::OpenAiCompatible),
+        (Some("nativ"), EmbeddingWire::OpenAiCompatible),
+        (Some("native"), EmbeddingWire::NativeBounded),
+        (Some(" Native "), EmbeddingWire::NativeBounded),
+    ] {
+        assert_eq!(EmbeddingWire::from_setting(value), expected, "{value:?}");
+    }
+    assert_eq!(EmbeddingWire::default(), EmbeddingWire::OpenAiCompatible);
+}
+
+#[test]
+fn native_embeddings_endpoint_keeps_the_same_loopback_boundary() {
+    for (input, expected) in [
+        (
+            "http://127.0.0.1:11434/api/embeddings?ignored=yes",
+            Some("http://127.0.0.1:11434/api/embed"),
+        ),
+        (
+            "http://localhost:11434",
+            Some("http://127.0.0.1:11434/api/embed"),
+        ),
+        ("https://127.0.0.1:11434", None),
+        ("http://192.0.2.10:11434", None),
+        ("http://user:secret@127.0.0.1:11434", None),
+    ] {
+        let actual = local_ollama_embeddings_endpoint_for(input, EmbeddingWire::NativeBounded)
+            .map(|uri| uri.to_string());
+        assert_eq!(actual.as_deref(), expected, "endpoint {input}");
+    }
+}
+
+#[tokio::test]
+async fn native_wire_bounds_context_and_keep_alive() {
+    let (url, captured, server) = start_mock_with(
+        StatusCode::OK,
+        r#"{"embeddings":[[0.5,0.25]]}"#.to_owned(),
+        Duration::ZERO,
+    )
+    .await;
+    for (input, dimensions, expected_num_ctx) in [
+        ("short note".to_owned(), None, 2048),
+        ("x".repeat(6145), Some(256), 4096),
+    ] {
+        let vectors = embed_local_ollama_with(
+            EmbeddingWire::NativeBounded,
+            &url,
+            "qwen3-embedding:0.6b",
+            std::slice::from_ref(&input),
+            dimensions,
+            Duration::from_secs(2),
+        )
+        .await
+        .expect("bounded embedding request succeeds");
+        assert_eq!(vectors, vec![vec![0.5, 0.25]]);
+        let captured = captured
+            .lock()
+            .expect("read captured request")
+            .take()
+            .expect("bounded embedding request reached the server");
+        assert_eq!(captured.path, "/api/embed");
+        let mut expected = json!({
+            "model": "qwen3-embedding:0.6b",
+            "input": [input],
+            "keep_alive": "30s",
+            "options": {"num_ctx": expected_num_ctx},
+        });
+        if let Some(dimensions) = dimensions {
+            expected["dimensions"] = json!(dimensions);
+        }
+        assert_eq!(captured.body, expected, "body for {} bytes", input.len());
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn native_wire_decodes_embeddings_and_checks_their_count() {
+    let (url, _captured, server) = start_mock_with(
+        StatusCode::OK,
+        r#"{"model":"fixture","embeddings":[[0.25,-0.5,1],[2,3.5,-4]]}"#.to_owned(),
+        Duration::ZERO,
+    )
+    .await;
+    let inputs = ["first".to_owned(), "second".to_owned()];
+    let actual = embed_local_ollama_with(
+        EmbeddingWire::NativeBounded,
+        &url,
+        "fixture",
+        &inputs,
+        None,
+        Duration::from_secs(2),
+    )
+    .await
+    .expect("native embeddings response is decoded");
+    assert_eq!(actual, vec![vec![0.25, -0.5, 1.0], vec![2.0, 3.5, -4.0]]);
+    let error = embed_local_ollama_with(
+        EmbeddingWire::NativeBounded,
+        &url,
+        "fixture",
+        &inputs[..1],
+        None,
+        Duration::from_secs(2),
+    )
+    .await
+    .expect_err("a count mismatch is an error, never a partial embedding");
+    assert_eq!(
+        error,
+        LocalEmbeddingError::EmbeddingCount {
+            expected: 1,
+            actual: 2
+        }
+    );
+    server.abort();
 }
