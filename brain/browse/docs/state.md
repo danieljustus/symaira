@@ -27,6 +27,27 @@ state file, so a temporary vault or keychain failure cannot silently downgrade
 an encrypted state to plaintext. `state show` and `state list` report the active
 `key_source` field so you can verify whether encryption is active.
 
+### Pinning one source
+
+Set `SYMBROWSE_KEY_SOURCE` to `symvault`, `keychain` or `env` to use only that
+source. The other sources are then never queried, and a missing key in the
+pinned source stops the daemon instead of falling back to plaintext. Unset or
+empty keeps the default order above; any other value is rejected.
+
+This is the supported way to run unattended (agents, cron, web-extract
+backends) while the vault is locked: a locked `symvault` is a provider failure
+and stops the default order, but with
+
+```bash
+export SYMBROWSE_KEY_SOURCE=env
+export SYMBROWSE_ENCRYPTION_KEY=<64 hex characters>
+```
+
+the daemon starts without querying symvault. A pin is a deliberate choice of
+key: states saved under one source cannot be read with a different key, so pin
+the source that holds the key your existing states use. `symbrowse state key
+init` honours the pin and provisions only the pinned source.
+
 ## Enabling encryption
 
 The simplest path is the OS keychain, which requires no environment variable:

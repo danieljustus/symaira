@@ -13,7 +13,7 @@ use fs2::FileExt;
 use zeroize::Zeroizing;
 
 use crate::key_resolver::{
-    KeyProvisioner, KeySources, MissingReason, ProbeError, ProvisionOutcome,
+    KEY_SOURCE_ENV_NAME, KeyProvisioner, KeySources, MissingReason, ProbeError, ProvisionOutcome,
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -190,6 +190,12 @@ impl KeySources for SystemKeySources {
 
     fn environment(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
+    }
+
+    fn pinned_source(&self) -> Option<String> {
+        // Lossy on purpose: a non-UTF-8 pin must fail as unsupported instead
+        // of reading as "no pin" and widening the provider set.
+        std::env::var_os(KEY_SOURCE_ENV_NAME).map(|raw| raw.to_string_lossy().into_owned())
     }
 }
 

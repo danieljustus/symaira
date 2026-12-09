@@ -9,6 +9,14 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+### Added
+
+- `SYMBROWSE_KEY_SOURCE=symvault|keychain|env` pins the `symbrowse` state-encryption key to one source. The other
+  sources are not queried, so an unattended daemon starts while the vault is locked when the key comes from the
+  environment; a missing key in the pinned source stops startup instead of falling back to plaintext, and
+  `state key init` provisions only the pinned source. Without the variable the provider order and its fail-closed
+  handling of a locked vault are unchanged (#1520).
+
 ## [v0.18.0] - 2026-12-09
 
 Brain ships with Symaira Desktop under the unified tag. This section also covers the Brain changes first shipped

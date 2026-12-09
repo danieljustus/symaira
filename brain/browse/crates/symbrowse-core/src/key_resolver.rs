@@ -13,6 +13,9 @@ pub const VAULT_ENTRY_NAME: &str = "symbrowse/encryption-key";
 pub const KEYCHAIN_SERVICE: &str = "symbrowse";
 pub const KEYCHAIN_ACCOUNT: &str = "encryption-key";
 
+mod pin;
+pub use pin::{KEY_SOURCE_ENV_NAME, PinnedSource};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MissingReason {
     Unavailable,
@@ -36,6 +39,11 @@ pub trait KeySources: Send + Sync {
     fn vault(&self, entry: &str) -> Result<Option<Vec<u8>>, ProbeError>;
     fn keychain(&self, service: &str, account: &str) -> Result<Option<Vec<u8>>, ProbeError>;
     fn environment(&self, name: &str) -> Option<String>;
+    /// Raw `SYMBROWSE_KEY_SOURCE` value. Injected sources keep the default
+    /// provider order unless they override this.
+    fn pinned_source(&self) -> Option<String> {
+        None
+    }
 }
 
 pub trait KeyProvisioner: KeySources {
@@ -151,7 +159,48 @@ impl<S: KeySources> KeyResolver<S> {
         self.ready.notify_all();
     }
 
+    /// The key `state key init` must not replace. Like `resolve`, except that
+    /// an absent key in a pinned provider is `None` (to be provisioned there).
+    pub fn existing(&self) -> Result<Option<KeyMaterial>, ResolveError> {
+        match self.pin()? {
+            Some(pin) => self.pinned_key(pin),
+            None => self.resolve(),
+        }
+    }
+
+    fn pin(&self) -> Result<Option<PinnedSource>, ResolveError> {
+        self.sources
+            .pinned_source()
+            .map_or(Ok(None), |raw| PinnedSource::parse(&raw))
+    }
+
     fn resolve_uncached(&self) -> Result<Option<KeyMaterial>, ResolveError> {
+        if let Some(pin) = self.pin()? {
+            return self
+                .pinned_key(pin)?
+                .map(Some)
+                .ok_or_else(|| pin.absent_error());
+        }
+        // Default order. A provider failure stops here instead of falling
+        // through, so a locked vault cannot silently select another key.
+        if let Some(key) = self.vault_key()? {
+            return Ok(Some(key));
+        }
+        if let Some(key) = self.keychain_key()? {
+            return Ok(Some(key));
+        }
+        self.environment_key()
+    }
+
+    fn pinned_key(&self, pin: PinnedSource) -> Result<Option<KeyMaterial>, ResolveError> {
+        match pin {
+            PinnedSource::Symvault => self.vault_key(),
+            PinnedSource::Keychain => self.keychain_key(),
+            PinnedSource::Environment => self.environment_key(),
+        }
+    }
+
+    fn vault_key(&self) -> Result<Option<KeyMaterial>, ResolveError> {
         match self.sources.vault(VAULT_ENTRY_NAME) {
             Ok(Some(raw)) if !raw.iter().all(u8::is_ascii_whitespace) => {
                 let text = String::from_utf8_lossy(&raw);
@@ -159,41 +208,44 @@ impl<S: KeySources> KeyResolver<S> {
                 let key = parse_hex_key(token).map_err(|error| {
                     ResolveError(format!("symvault entry {VAULT_ENTRY_NAME:?}: {error}"))
                 })?;
-                return KeyMaterial::new(key, "symvault")
+                KeyMaterial::new(key, "symvault")
                     .map(Some)
-                    .map_err(state_error);
+                    .map_err(state_error)
             }
-            Ok(_) | Err(ProbeError::Missing(_)) => {}
-            Err(ProbeError::Failed(error)) => {
-                return Err(ResolveError(format!(
-                    "symvault entry {VAULT_ENTRY_NAME:?}: {error}"
-                )));
-            }
+            Ok(_) | Err(ProbeError::Missing(_)) => Ok(None),
+            Err(ProbeError::Failed(error)) => Err(ResolveError(format!(
+                "symvault entry {VAULT_ENTRY_NAME:?}: {error}"
+            ))),
         }
+    }
 
+    fn keychain_key(&self) -> Result<Option<KeyMaterial>, ResolveError> {
         match self.sources.keychain(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT) {
             Ok(Some(raw)) => {
                 let key = parse_keychain_key(&raw).map_err(|error| {
                     ResolveError(format!("{KEYCHAIN_SERVICE}/{KEYCHAIN_ACCOUNT}: {error}"))
                 })?;
-                return KeyMaterial::new(key, "keychain")
+                KeyMaterial::new(key, "keychain")
                     .map(Some)
-                    .map_err(state_error);
+                    .map_err(state_error)
             }
-            Ok(None) | Err(ProbeError::Missing(_)) => {}
-            Err(ProbeError::Failed(error)) => return Err(ResolveError(error)),
+            Ok(None) | Err(ProbeError::Missing(_)) => Ok(None),
+            Err(ProbeError::Failed(error)) => Err(ResolveError(error)),
         }
+    }
 
-        if let Some(raw) = self.sources.environment(ENV_KEY_NAME)
-            && !raw.is_empty()
-        {
-            let key = parse_hex_key(&raw)
-                .map_err(|error| ResolveError(format!("{ENV_KEY_NAME}: {error}")))?;
-            return KeyMaterial::new(key, "environment")
-                .map(Some)
-                .map_err(state_error);
+    fn environment_key(&self) -> Result<Option<KeyMaterial>, ResolveError> {
+        let Some(raw) = self.sources.environment(ENV_KEY_NAME) else {
+            return Ok(None);
+        };
+        if raw.is_empty() {
+            return Ok(None);
         }
-        Ok(None)
+        let key = parse_hex_key(&raw)
+            .map_err(|error| ResolveError(format!("{ENV_KEY_NAME}: {error}")))?;
+        KeyMaterial::new(key, "environment")
+            .map(Some)
+            .map_err(state_error)
     }
 }
 
@@ -203,7 +255,10 @@ impl<S: KeyProvisioner> KeyResolver<S> {
             .initializing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(existing) = self.resolve()? {
+        // A pin limits both the existing-key check and provisioning to the
+        // pinned provider; an absent pinned key is provisioned, not an error.
+        let pin = self.pin()?;
+        if let Some(existing) = self.existing()? {
             return Ok(already_configured(&existing));
         }
 
@@ -211,28 +266,35 @@ impl<S: KeyProvisioner> KeyResolver<S> {
         getrandom::fill(&mut *key)
             .map_err(|error| ResolveError(format!("generate state encryption key: {error}")))?;
 
-        match self.sources.provision_vault(VAULT_ENTRY_NAME, &key) {
-            Ok(ProvisionOutcome::Created) => return self.verify_provisioned(&key, "symvault"),
-            Ok(ProvisionOutcome::Existing) => return self.resolve_existing(),
-            Err(ProbeError::Missing(_)) => {}
-            Err(ProbeError::Failed(error)) => {
-                return Err(ResolveError(format!(
-                    "provision state encryption key in symvault: {error}"
-                )));
+        if matches!(pin, None | Some(PinnedSource::Symvault)) {
+            match self.sources.provision_vault(VAULT_ENTRY_NAME, &key) {
+                Ok(ProvisionOutcome::Created) => return self.verify_provisioned(&key, "symvault"),
+                Ok(ProvisionOutcome::Existing) => return self.resolve_existing(),
+                Err(ProbeError::Missing(_)) => {}
+                Err(ProbeError::Failed(error)) => {
+                    return Err(ResolveError(format!(
+                        "provision state encryption key in symvault: {error}"
+                    )));
+                }
             }
         }
-        match self
-            .sources
-            .provision_keychain(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, &key)
-        {
-            Ok(ProvisionOutcome::Created) => return self.verify_provisioned(&key, "keychain"),
-            Ok(ProvisionOutcome::Existing) => return self.resolve_existing(),
-            Err(ProbeError::Missing(_)) => {}
-            Err(ProbeError::Failed(error)) => {
-                return Err(ResolveError(format!(
-                    "provision state encryption key in keychain: {error}"
-                )));
+        if matches!(pin, None | Some(PinnedSource::Keychain)) {
+            match self
+                .sources
+                .provision_keychain(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, &key)
+            {
+                Ok(ProvisionOutcome::Created) => return self.verify_provisioned(&key, "keychain"),
+                Ok(ProvisionOutcome::Existing) => return self.resolve_existing(),
+                Err(ProbeError::Missing(_)) => {}
+                Err(ProbeError::Failed(error)) => {
+                    return Err(ResolveError(format!(
+                        "provision state encryption key in keychain: {error}"
+                    )));
+                }
             }
+        }
+        if let Some(pin @ (PinnedSource::Symvault | PinnedSource::Keychain)) = pin {
+            return Err(pin.unavailable_error());
         }
 
         Ok(KeyInitResult {

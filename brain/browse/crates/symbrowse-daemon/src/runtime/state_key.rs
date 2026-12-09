@@ -18,6 +18,9 @@ impl KeySources for SharedSources {
     fn environment(&self, name: &str) -> Option<String> {
         self.0.environment(name)
     }
+    fn pinned_source(&self) -> Option<String> {
+        self.0.pinned_source()
+    }
 }
 
 pub(super) fn initialize(

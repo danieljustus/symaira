@@ -145,7 +145,7 @@ pub(crate) fn run_state_key_init(format: Format) -> ExitCode {
     let resolver = KeyResolver::new(SystemKeySources::default());
     // `Initialize` wraps a failing provider lookup as "check existing ...".
     let checked = resolver
-        .resolve()
+        .existing()
         .map(|_| ())
         .map_err(|error| format!("check existing state encryption key: {error}"));
     if let Err(message) = checked {

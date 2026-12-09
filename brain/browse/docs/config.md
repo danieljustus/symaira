@@ -46,6 +46,7 @@ way.
 | `SYMBROWSE_CHECK_UPDATES` | unset/off | env; enables the asynchronous update hint |
 | `SYMBROWSE_SYMGUARD` | unset; discover `symbrain` on `PATH` | env; external risk-decider override |
 | `SYMBROWSE_ENCRYPTION_KEY` | unset | env fallback only; 64 hex characters (32 bytes), never shown by `config show` |
+| `SYMBROWSE_KEY_SOURCE` | unset; default provider order | env only; `symvault`, `keychain` or `env` restricts state-key resolution to that one source and fails if it has no key (see [state.md](state.md#pinning-one-source)); not part of `config show` |
 
 The first 26 settings in the table are represented in the effective `Config`
 and appear in `symbrowse config show`. Secret values are intentionally excluded

@@ -26,6 +26,7 @@ struct FakeState {
     environment: Option<String>,
     provision_vault: Result<ProvisionOutcome, ProbeError>,
     provision_keychain: Result<ProvisionOutcome, ProbeError>,
+    pin: Option<String>,
     calls: [usize; 3],
 }
 
@@ -42,6 +43,7 @@ impl FakeSources {
                 environment,
                 provision_vault: Err(ProbeError::Missing(MissingReason::Unavailable)),
                 provision_keychain: Err(ProbeError::Missing(MissingReason::Unavailable)),
+                pin: None,
                 calls: [0; 3],
             })),
             delay: Duration::ZERO,
@@ -60,6 +62,11 @@ impl FakeSources {
 
     fn with_keychain_provision(self) -> Self {
         self.state.lock().unwrap().provision_keychain = Ok(ProvisionOutcome::Created);
+        self
+    }
+
+    fn pinned(self, raw: &str) -> Self {
+        self.state.lock().unwrap().pin = Some(raw.to_owned());
         self
     }
 
@@ -90,6 +97,10 @@ impl KeySources for FakeSources {
         let mut state = self.state.lock().unwrap();
         state.calls[2] += 1;
         state.environment.clone()
+    }
+
+    fn pinned_source(&self) -> Option<String> {
+        self.state.lock().unwrap().pin.clone()
     }
 }
 
@@ -201,6 +212,128 @@ fn provider_failures_do_not_silently_fallback() {
     };
     assert_eq!(error.0, "keychain denied");
     assert_eq!(sources.calls(), [1, 1, 0]);
+}
+
+#[test]
+fn pinned_source_skips_a_locked_vault_without_probing_it() {
+    // A locked symvault (exit status 5) must not block a session whose
+    // operator pinned another provider; the vault is never queried.
+    let locked = || Err(ProbeError::Failed("exit status 5".to_owned()));
+    let sources = FakeSources::new(locked(), Ok(None), Some(hex("ef"))).pinned("env");
+    let key = KeyResolver::new(sources.clone())
+        .resolve()
+        .unwrap()
+        .unwrap();
+    assert_eq!(key.source(), "environment");
+    assert_eq!(sources.calls(), [0, 0, 1]);
+
+    let sources =
+        FakeSources::new(locked(), Ok(Some(vec![0x11; 32])), Some(hex("ef"))).pinned(" keychain ");
+    let key = KeyResolver::new(sources.clone())
+        .resolve()
+        .unwrap()
+        .unwrap();
+    assert_eq!(key.source(), "keychain");
+    assert_eq!(sources.calls(), [0, 1, 0]);
+
+    let sources = FakeSources::new(locked(), Ok(None), Some(hex("ef"))).pinned("symvault");
+    let Err(error) = KeyResolver::new(sources.clone()).resolve() else {
+        panic!("pinned vault failure fell back");
+    };
+    assert!(error.0.contains("exit status 5"), "{error}");
+    assert_eq!(sources.calls(), [1, 0, 0]);
+}
+
+#[test]
+fn pinned_source_without_a_key_fails_closed() {
+    let cases = [
+        (
+            "env",
+            FakeSources::new(missing(), Ok(Some(vec![0x11; 32])), None),
+            [0, 0, 1],
+        ),
+        (
+            "keychain",
+            FakeSources::new(missing(), Ok(None), Some(hex("ef"))),
+            [0, 1, 0],
+        ),
+        (
+            "symvault",
+            FakeSources::new(missing(), Ok(None), Some(hex("ef"))),
+            [1, 0, 0],
+        ),
+    ];
+    for (pin, sources, calls) in cases {
+        let sources = sources.pinned(pin);
+        let Err(error) = KeyResolver::new(sources.clone()).resolve() else {
+            panic!("absent pinned {pin} key resolved to a keyless store");
+        };
+        assert!(
+            error
+                .0
+                .starts_with(&format!("SYMBROWSE_KEY_SOURCE={pin}: ")),
+            "{error}"
+        );
+        assert_eq!(sources.calls(), calls, "{pin}");
+        // `state key init` treats the same absence as "provision here".
+        assert!(KeyResolver::new(sources).existing().unwrap().is_none());
+    }
+}
+
+#[test]
+fn pinned_source_rejects_unknown_values_without_echoing_them() {
+    let secret = hex("ab");
+    let sources = FakeSources::new(missing(), Ok(None), Some(hex("ef"))).pinned(&secret);
+    let Err(error) = KeyResolver::new(sources.clone()).resolve() else {
+        panic!("unknown pin was accepted");
+    };
+    assert!(
+        error
+            .0
+            .starts_with("SYMBROWSE_KEY_SOURCE: unsupported value")
+    );
+    assert!(!error.0.contains(&secret));
+    assert_eq!(sources.calls(), [0, 0, 0]);
+
+    let sources = FakeSources::new(missing(), Ok(None), Some(hex("ef"))).pinned("  ");
+    let key = KeyResolver::new(sources.clone())
+        .resolve()
+        .unwrap()
+        .unwrap();
+    assert_eq!(key.source(), "environment");
+    assert_eq!(sources.calls(), [1, 1, 1]);
+}
+
+#[test]
+fn pinned_initialization_provisions_only_the_pinned_provider() {
+    let keychain = FakeSources::new(missing(), Ok(None), None)
+        .with_vault_provision()
+        .with_keychain_provision()
+        .pinned("keychain");
+    let result = KeyResolver::new(keychain.clone()).initialize().unwrap();
+    assert_eq!(result.action, "initialized");
+    assert_eq!(result.key_source, "keychain");
+    assert_eq!(
+        keychain.calls()[0],
+        0,
+        "vault must not be provisioned or probed"
+    );
+
+    let env = FakeSources::new(missing(), Ok(None), None)
+        .with_vault_provision()
+        .pinned("env");
+    let result = KeyResolver::new(env.clone()).initialize().unwrap();
+    assert_eq!(result.action, "configure_environment");
+    assert_eq!(env.calls()[0], 0);
+
+    let unavailable = FakeSources::new(missing(), Ok(None), None).pinned("symvault");
+    let Err(error) = KeyResolver::new(unavailable).initialize() else {
+        panic!("unavailable pinned provider fell back");
+    };
+    assert_eq!(
+        error.0,
+        "SYMBROWSE_KEY_SOURCE=symvault: provider is unavailable for key provisioning"
+    );
 }
 
 #[test]
