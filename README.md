@@ -69,6 +69,7 @@ Go-recorded fixtures with Windows observations remain frozen as historical contr
 
 ```sh
 brew tap danieljustus/tap
+brew trust danieljustus/tap                    # Homebrew 7 and later load third-party taps only once trusted
 brew install danieljustus/tap/symaira          # CLI: symaira, plus the symdesk, symbrain and symroom links
 brew install --cask danieljustus/tap/symaira-app  # native macOS app
 ```

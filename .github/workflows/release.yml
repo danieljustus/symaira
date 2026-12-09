@@ -1187,6 +1187,9 @@ jobs:
             exit 1
           fi
           brew tap danieljustus/tap
+          # Homebrew 7 refuses to load formulae and casks from a third-party
+          # tap until it is trusted; older releases have no `trust` command.
+          if brew trust --help >/dev/null 2>&1; then brew trust danieljustus/tap; fi
           brew update
           brew info --json=v2 danieljustus/tap/symaira | python3 -c 'import json,sys; d=json.load(sys.stdin)["formulae"][0]; assert d["name"]=="symaira" and d["versions"]["stable"]==sys.argv[1], d' "$VERSION"
           brew info --json=v2 --cask danieljustus/tap/symaira-app | python3 -c 'import json,sys; d=json.load(sys.stdin)["casks"][0]; assert d["token"]=="symaira-app" and d["version"]==sys.argv[1], d' "$VERSION"
