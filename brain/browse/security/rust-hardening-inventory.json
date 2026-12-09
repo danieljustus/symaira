@@ -1217,21 +1217,21 @@
         "license": "MIT OR Apache-2.0",
         "name": "serde",
         "source": "registry",
-        "version": "1.0.229",
+        "version": "1.0.230",
         "workspace_member": false
       },
       {
         "license": "MIT OR Apache-2.0",
         "name": "serde_core",
         "source": "registry",
-        "version": "1.0.229",
+        "version": "1.0.230",
         "workspace_member": false
       },
       {
         "license": "MIT OR Apache-2.0",
         "name": "serde_derive",
         "source": "registry",
-        "version": "1.0.229",
+        "version": "1.0.230",
         "workspace_member": false
       },
       {

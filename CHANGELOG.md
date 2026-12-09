@@ -5,7 +5,7 @@ Notable changes to this repository. The format follows
 
 ## [Unreleased]
 
-## [0.18.0] - 2026-12-08
+## [0.18.0] - 2026-12-09
 
 Desktop and Brain ship together again under one `v0.18.0` tag. Brain changes of this release (skills secret scan,
 `skills diff`, temporal memory search, pending memory conflicts, bounded MCP list results, the memory sync fix for
@@ -27,6 +27,12 @@ missing consolidation targets) are listed under `[v0.18.0]` in `brain/CHANGELOG.
   native `/api/embed` route with `options.num_ctx` bounded to 2048 tokens (4096 for long inputs) and a 30-second
   `keep_alive`. Without it a 0.6B embedding model stayed resident at its full 32768-token context (about 4.8 GB) and
   reloaded after Ollama's five-minute keep-alive. The default request stays the recorded `/v1/embeddings` wire (#1421).
+
+### Fixed
+
+- serde, serde_core and serde_derive move from the yanked 1.0.229 to 1.0.230 in every lockfile, together with
+  Symaira CoreKit 0.31.2, which carries the same pin. `cargo audit` refused the yanked release and blocked every
+  build from source with `--locked`.
 
 ## [0.17.0] - 2026-12-02
 

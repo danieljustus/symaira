@@ -9,7 +9,7 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
-## [v0.18.0] - 2026-12-08
+## [v0.18.0] - 2026-12-09
 
 Brain ships with Symaira Desktop under the unified tag. This section also covers the Brain changes first shipped
 in the unified `v0.17.0` release, which had no Brain section of its own.
