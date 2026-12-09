@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/danieljustus/symaira-corekit.git",
       "state" : {
-        "revision" : "ff416ea89c1f6f5e3e9d59f3f72f0e3a6ab5923b",
-        "version" : "0.31.0"
+        "revision" : "5e000601e4b38cc5d62c45d894030a5750ccbccd",
+        "version" : "0.31.2"
       }
     }
   ],
