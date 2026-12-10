@@ -5,6 +5,17 @@ Notable changes to this repository. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-10
+
+The Brain change of this release, `SYMBROWSE_KEY_SOURCE` for pinning the `symbrowse` state key to one source, is
+listed under `[v0.19.0]` in `brain/CHANGELOG.md`.
+
+### Changed
+
+- The macOS and iOS apps and the Project Journal client build against Symaira CoreKit 0.31.2 (was 0.31.0), the
+  CoreKit release the Rust crates already use since 0.18.0.
+- unicode-segmentation moves to 1.14.0 and the fuzz harness to libfuzzer-sys 0.4.13.
+
 ## [0.18.0] - 2026-12-09
 
 Desktop and Brain ship together again under one `v0.18.0` tag. Brain changes of this release (skills secret scan,

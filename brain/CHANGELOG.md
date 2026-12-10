@@ -9,6 +9,8 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+## [v0.19.0] - 2026-12-10
+
 ### Added
 
 - `SYMBROWSE_KEY_SOURCE=symvault|keychain|env` pins the `symbrowse` state-encryption key to one source. The other
