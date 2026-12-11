@@ -30,6 +30,7 @@ pub mod secret_text;
 pub mod session;
 pub mod settings;
 pub mod state;
+pub mod state_check;
 pub mod state_store;
 pub mod trace;
 pub mod yaml_str;

@@ -401,6 +401,69 @@ fn localize_socket_dir(text: &str) -> String {
     )
 }
 
+/// `symbrowse mcp --list-profiles` renders the registered surface, so it is
+/// longer than the Go recording, which advertised `0 tools` for state, network,
+/// debug and flows (#1552). The recorded bytes stay frozen: this collapses the
+/// profile block on both sides (raw text and JSON-escaped batch output) so the
+/// rest of the stdout still compares exactly. `mcp --list-profiles` content is
+/// pinned separately in the CLI unit tests against the registry.
+fn normalize_profile_list(text: &str) -> String {
+    const TOKEN: &str = "<PROFILE_LIST>";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("core     ") {
+        out.push_str(&rest[..start]);
+        let block = &rest[start..];
+        let Some(flows) = block.find("flows     ") else {
+            break;
+        };
+        let tail = &block[flows..];
+        let Some((at, width)) = line_end(tail) else {
+            break;
+        };
+        // The block ends with the `flows` header line plus its `tools:`
+        // continuation line, exactly like every other profile.
+        let mut stop = at + width;
+        if tail[stop..].starts_with("           tools: ")
+            && let Some((relative, width)) = line_end(&tail[stop..])
+        {
+            stop += relative + width;
+        }
+        out.push_str(TOKEN);
+        rest = &tail[stop..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Offset and width of the first line break in `text`, accepting both the raw
+/// newline and its JSON-escaped form used inside batch output.
+fn line_end(text: &str) -> Option<(usize, usize)> {
+    let real = text.find('\n').map(|at| (at, 1));
+    let escaped = text.find("\\n").map(|at| (at, 2));
+    match (real, escaped) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+        (a, b) => a.or(b),
+    }
+}
+
+/// `state check` is a Rust-only subcommand (#1548), so the Go recording cannot
+/// list it. Drop its listing line from both sides, keeping every other byte of
+/// the recorded help. `state_check.rs` pins the command's own help and output.
+fn strip_rust_only_commands(text: &str) -> String {
+    let mut out = text.to_owned();
+    for break_form in ["\n", "\\n"] {
+        let needle = format!("{break_form}  check       ");
+        while let Some(at) = out.find(&needle) {
+            let start = at + break_form.len();
+            let end = line_end(&out[start..])
+                .map_or(out.len(), |(relative, width)| start + relative + width);
+            out.replace_range(start..end, "");
+        }
+    }
+    out
+}
+
 /// Untagged scenarios whose recorded outcome depends on a macOS-only facility.
 /// `state-key-init-env` expects the Keychain lookup through `security` to
 /// fail; other platforms have no Keychain step and report the environment key.
@@ -584,23 +647,23 @@ fn rust_cli_matches_frozen_go_cli_observations() {
         let got = run_scenario(scenario);
         let want = &scenario["expected"];
         let mut want_exit = want["exit"].as_i64();
-        let mut want_stdout =
-            localize_socket_dir(&strip_retired(want["stdout"].as_str().unwrap_or_default()));
+        let mut want_stdout = strip_rust_only_commands(&normalize_profile_list(&localize_socket_dir(
+            &strip_retired(want["stdout"].as_str().unwrap_or_default()),
+        )));
         let mut want_stderr = want["stderr"].as_str().map(localize_socket_dir);
         if let Some(row) = TEXT_INSPECTION_DEVIATIONS.iter().find(|row| row.id == id) {
             want_exit = Some(row.exit);
             want_stdout = row.stdout.to_owned();
             want_stderr = Some(row.stderr.to_owned());
         }
-        let want_stdout = if id.starts_with("doctor-") {
-            strip_doctor_additions(&want_stdout)
+        let got_stdout = strip_rust_only_commands(&normalize_profile_list(&got.stdout));
+        let (want_stdout, got_stdout) = if id.starts_with("doctor-") {
+            (
+                strip_doctor_additions(&want_stdout),
+                strip_doctor_additions(&got_stdout),
+            )
         } else {
-            want_stdout
-        };
-        let got_stdout = if id.starts_with("doctor-") {
-            strip_doctor_additions(&got.stdout)
-        } else {
-            got.stdout.clone()
+            (want_stdout, got_stdout)
         };
         let mut diffs = Vec::new();
         if want_exit != Some(got.exit) {

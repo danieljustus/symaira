@@ -51,6 +51,14 @@ impl KeyMaterial {
     pub(crate) fn matches(&self, expected: &[u8; 32]) -> bool {
         self.key == *expected
     }
+
+    /// Decodes a state file with this key without opening the store directory.
+    ///
+    /// Read-only callers (the `state check` precheck) must not create
+    /// `<state-dir>/states` as a side effect of asking a question.
+    pub fn decode_file(&self, raw: &[u8]) -> Result<State, StateError> {
+        decode(raw, Some(self.key.as_slice()))
+    }
 }
 
 pub struct Store {

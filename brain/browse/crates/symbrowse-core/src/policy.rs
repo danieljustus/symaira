@@ -494,12 +494,11 @@ pub fn classify(command: &str) -> Result<RiskClass, PolicyError> {
         | "errors.list" | "errors.clear" | "get.text" | "get.html" | "get.value" | "get.attr"
         | "get.title" | "get.url" | "get.count" | "get.box" | "get.styles" | "is.visible"
         | "is.enabled" | "is.checked" | "find" | "session.list" | "session.info"
-        | "daemon.status" | "state.list" | "state.show" | "journal.tail" | "journal.show"
-        | "policy.explain" | "oob.status" | "cookies.list" | "storage.list" | "trace.replay"
-        | "watch" | "cache.get" | "fetch.url" | "fetch.batch" | "wayback.snapshots"
-        | "downloads.list" | "network.requests" | "network.request" | "network.har" => {
-            RiskClass::Read
-        }
+        | "daemon.status" | "state.list" | "state.show" | "state.check" | "journal.tail"
+        | "journal.show" | "policy.explain" | "oob.status" | "cookies.list" | "storage.list"
+        | "trace.replay" | "watch" | "cache.get" | "fetch.url" | "fetch.batch"
+        | "wayback.snapshots" | "downloads.list" | "network.requests" | "network.request"
+        | "network.har" => RiskClass::Read,
         "open" | "goto" | "back" | "forward" | "reload" => RiskClass::Navigate,
         "click" | "dblclick" | "fill" | "type" | "press" | "hover" | "focus" | "select"
         | "check" | "uncheck" | "scroll" | "scrollintoview" | "wait" | "state.save"
@@ -803,6 +802,7 @@ pub fn sorted_commands() -> Vec<&'static str> {
         "snapshot",
         "state.clear",
         "state.clean",
+        "state.check",
         "state.list",
         "state.load",
         "state.save",

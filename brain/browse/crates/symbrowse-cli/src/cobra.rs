@@ -90,6 +90,63 @@ fn convert(raw: &RawFlag) -> Flag {
     }
 }
 
+/// Commands that are newer than the frozen Go tree (#1548).
+///
+/// `tree.json` is a byte-frozen Go recording, so a Rust-only command is added
+/// here rather than in the fixture. `crates/symbrowse-cli/tests/help_oracle.rs`
+/// declares the one help line this adds to `state --help`, exactly like the
+/// retired `compat-sidecar` line it removes.
+const STATE_CHECK_HELP: &str = "Check whether a saved state or the live session is signed in for an origin\n\nUsage:\n  symbrowse state check [name] --origin <host> [flags]\n\nFlags:\n  -h, --help             help for check\n      --origin string    origin host to check, e.g. app.example.com (required)\n\nGlobal Flags:\n      --json             print the unified machine-readable output envelope (shorthand for --output json)\n      --output string    output format: text, json or yaml (--json is shorthand for --output json) (default \"text\")\n      --session string   session name (default \"default\")\n\n";
+
+/// The `state --help` line the Rust-only command adds below `Available Commands:`.
+pub const STATE_CHECK_LISTING: &str =
+    "  check       Check whether a saved state or the live session is signed in for an origin\n";
+
+fn add_rust_only_commands(nodes: &mut Vec<Node>, by_path: &HashMap<Vec<String>, usize>) {
+    let state_path = vec!["state".to_owned()];
+    let show_path = vec!["state".to_owned(), "show".to_owned()];
+    let state = by_path
+        .get(&state_path)
+        .copied()
+        .expect("frozen tree has state");
+    let sibling = by_path
+        .get(&show_path)
+        .copied()
+        .expect("frozen tree has state show");
+    let inherited = nodes[sibling].inherited.clone();
+    let index = nodes.len();
+    nodes.push(Node {
+        path: vec!["state".to_owned(), "check".to_owned()],
+        help: STATE_CHECK_HELP.to_owned(),
+        aliases: Vec::new(),
+        children: Vec::new(),
+        flags: vec![
+            Flag {
+                name: "help".into(),
+                short: Some(b'h'),
+                ty: FlagType::Bool,
+            },
+            Flag {
+                name: "origin".into(),
+                short: None,
+                ty: FlagType::String,
+            },
+        ],
+        inherited,
+        use_name: "check".to_owned(),
+    });
+    let help = nodes[state].help.replacen(
+        "Available Commands:\n",
+        &format!("Available Commands:\n{STATE_CHECK_LISTING}"),
+        1,
+    );
+    nodes[state].help = help;
+    let mut children = std::mem::take(&mut nodes[state].children);
+    children.push(index);
+    children.sort_by(|a, b| nodes[*a].use_name.cmp(&nodes[*b].use_name));
+    nodes[state].children = children;
+}
+
 impl Tree {
     /// Loads the embedded tree and removes retired commands.
     pub fn load() -> Self {
@@ -160,6 +217,7 @@ impl Tree {
             children.sort_by(|a, b| nodes[*a].use_name.cmp(&nodes[*b].use_name));
             nodes[parent].children = children;
         }
+        add_rust_only_commands(&mut nodes, &by_path);
         Self { nodes }
     }
 
@@ -410,7 +468,7 @@ pub fn args_validator(path: &[String]) -> ArgSpec {
         "batch" | "eval" => ArgSpec::Arbitrary,
         "open" | "goto" | "back" | "forward" | "reload" | "wait" | "read" | "screenshot"
         | "a11y" | "tab new" | "tab close" | "dialog accept" | "network unroute"
-        | "set offline" => ArgSpec::Max(1),
+        | "set offline" | "state check" => ArgSpec::Max(1),
         "check" | "click" | "dblclick" | "fill" | "focus" | "hover" | "press" | "scroll"
         | "scrollintoview" | "select" | "type" | "uncheck" | "find" | "cookies set"
         | "set device" | "get text" | "get html" | "get value" | "get attr" | "get title"

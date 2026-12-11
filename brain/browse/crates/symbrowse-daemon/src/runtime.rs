@@ -481,6 +481,7 @@ impl DispatchRuntime {
             "cache.get" => self.cache_get(&frame),
             "wayback.snapshots" => self.wayback_snapshots(&frame).await,
             "flow.run" => self.flow_run(&frame, operation.clone()).await,
+            "flow.list" => self.flow_list(),
             "capabilities" => {
                 #[cfg(target_os = "macos")]
                 if matches!(self.spec.engine.as_str(), "safari-attach" | "safari-bidi") {
@@ -537,6 +538,7 @@ impl DispatchRuntime {
             "state.list" | "state.show" | "state.clear" | "state.clean" => {
                 self.state_command(&frame)
             }
+            "state.check" => self.state_check(&frame, &operation).await,
             _ => Err(DaemonError {
                 code: codes::UNKNOWN_COMMAND.into(),
                 message: format!(
@@ -1347,6 +1349,39 @@ impl DispatchRuntime {
             self.report_active_tabs();
         }
         Ok((Some(data), Vec::new()))
+    }
+
+    /// `flow.list` (#1552): discover flows for MCP without a browser.
+    ///
+    /// Mirrors the CLI's `flow list` roots so the MCP tool and the CLI see the
+    /// same set. The daemon inherits the caller's cwd and HOME when spawned by
+    /// the MCP proxy, so project and global flows resolve identically.
+    fn flow_list(&self) -> HandlerResult {
+        let mut groups = Vec::new();
+        if let Ok(found) =
+            flows::discover_directory(&std::path::Path::new(".symbrowse").join("flows"), "project")
+        {
+            groups.push(found);
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+            let global = std::path::Path::new(&home).join(".config/symbrowse/flows");
+            if let Ok(found) = flows::discover_directory(&global, "global") {
+                groups.push(found);
+            }
+        }
+        let list: Vec<Value> = flows::merge_discovered(groups)
+            .into_iter()
+            .map(|flow| {
+                json!({
+                    "name": flow.name,
+                    "path": flow.path,
+                    "origin": flow.origin,
+                    "version": flow.version,
+                    "steps": flow.steps,
+                })
+            })
+            .collect();
+        Ok((Some(json!({ "flows": list })), Vec::new()))
     }
 
     async fn flow_run(&self, frame: &Frame, operation: OperationContext) -> HandlerResult {
@@ -2322,9 +2357,20 @@ mod tests {
         assert!(runtime.browser.lock().unwrap().is_none());
     }
 
+    /// AF_UNIX paths are limited to ~104 bytes and a build-directory TMPDIR
+    /// exceeds that (bind fails with "path must be shorter than SUN_LEN"), so a
+    /// deep temp root falls back to `/tmp`.
+    fn short_temp() -> std::path::PathBuf {
+        let base = std::env::temp_dir();
+        if base.as_os_str().len() > 40 {
+            std::path::PathBuf::from("/tmp")
+        } else {
+            base
+        }
+    }
+
     fn temp_spec(name: &str) -> SessionSpec {
-        let root =
-            std::env::temp_dir().join(format!("symbrowse-runtime-{name}-{}", std::process::id()));
+        let root = short_temp().join(format!("symbrowse-runtime-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut spec = SessionSpec::for_session(name);
         spec.state_dir = root.join("state");

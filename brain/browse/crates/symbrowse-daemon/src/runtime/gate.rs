@@ -85,6 +85,10 @@ pub(super) const GATED: &[&str] = &[
     "upload",
     "downloads.list",
     "download.setdir",
+    // Rust-only command (#1548): a read-only cookie-metadata precheck is
+    // journaled so an agent's signed-in decision stays auditable. Its risk
+    // class is `read`, so the gate never asks for confirmation.
+    "state.check",
 ];
 
 /// Commands the flow recorder keeps (Go `isRecordableCommand`).

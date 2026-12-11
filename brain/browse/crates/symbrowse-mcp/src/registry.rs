@@ -123,6 +123,150 @@ const SPECS: &[ToolSpec] = &[
         command: "wayback.snapshots",
         profile: "core",
     },
+    // ---- Rust additions beyond the Go oracle (#1552) ----------------------
+    //
+    // These register CLI capabilities the Go MCP server never exposed. They
+    // are appended after the recorded surface on purpose: `tools/list` keeps
+    // the Go order first, so the frozen `tools_*` frames replay byte-exactly
+    // with a declared suffix (see `tests/mcp_frozen_go_frames.rs`).
+    ToolSpec {
+        name: "tab_list",
+        canonical: "tab_list",
+        command: "tabs.list",
+        profile: "nav",
+    },
+    ToolSpec {
+        name: "tab_new",
+        canonical: "tab_new",
+        command: "tab.new",
+        profile: "nav",
+    },
+    ToolSpec {
+        name: "tab_switch",
+        canonical: "tab_switch",
+        command: "tab.switch",
+        profile: "nav",
+    },
+    ToolSpec {
+        name: "tab_close",
+        canonical: "tab_close",
+        command: "tab.close",
+        profile: "nav",
+    },
+    ToolSpec {
+        name: "screenshot",
+        canonical: "screenshot",
+        command: "screenshot",
+        profile: "debug",
+    },
+    ToolSpec {
+        name: "eval",
+        canonical: "eval",
+        command: "eval",
+        profile: "debug",
+    },
+    ToolSpec {
+        name: "console",
+        canonical: "console",
+        command: "console.list",
+        profile: "debug",
+    },
+    ToolSpec {
+        name: "errors",
+        canonical: "errors",
+        command: "errors.list",
+        profile: "debug",
+    },
+    ToolSpec {
+        name: "dialog",
+        canonical: "dialog",
+        command: "dialog.status",
+        profile: "debug",
+    },
+    ToolSpec {
+        name: "a11y",
+        canonical: "a11y",
+        command: "a11y",
+        profile: "debug",
+    },
+    ToolSpec {
+        name: "network_requests",
+        canonical: "network_requests",
+        command: "network.requests",
+        profile: "network",
+    },
+    ToolSpec {
+        name: "network_request",
+        canonical: "network_request",
+        command: "network.request",
+        profile: "network",
+    },
+    ToolSpec {
+        name: "state_list",
+        canonical: "state_list",
+        command: "state.list",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "state_show",
+        canonical: "state_show",
+        command: "state.show",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "state_save",
+        canonical: "state_save",
+        command: "state.save",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "state_load",
+        canonical: "state_load",
+        command: "state.load",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "state_check",
+        canonical: "state_check",
+        command: "state.check",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "auth_login",
+        canonical: "auth_login",
+        command: "auth.login",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "handoff",
+        canonical: "handoff",
+        command: "handoff",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "oob_status",
+        canonical: "oob_status",
+        command: "oob.status",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "cookies_list",
+        canonical: "cookies_list",
+        command: "cookies.list",
+        profile: "state",
+    },
+    ToolSpec {
+        name: "flow_list",
+        canonical: "flow_list",
+        command: "flow.list",
+        profile: "flows",
+    },
+    ToolSpec {
+        name: "flow_run",
+        canonical: "flow_run",
+        command: "flow.run",
+        profile: "flows",
+    },
 ];
 
 const PROFILES: &[&str] = &["core", "nav", "state", "network", "debug", "flows"];
@@ -322,6 +466,14 @@ fn required(name: &str) -> &'static [&'static str] {
         "find" => &["kind", "query"],
         "fetch_url" | "wayback_snapshots" => &["url"],
         "cache_get" => &["cache_id"],
+        "tab_switch" => &["tab"],
+        "eval" => &["expression"],
+        "network_request" => &["id"],
+        "state_show" | "state_save" | "state_load" => &["name"],
+        "state_check" => &["origin"],
+        "auth_login" => &["entry"],
+        "handoff" => &["reason"],
+        "flow_run" => &["yaml"],
         _ => &[],
     }
 }
@@ -343,7 +495,7 @@ mod tests {
 
     #[test]
     fn generated_registry_has_the_pinned_surface() {
-        assert_eq!(object_slices().len(), 18);
+        assert_eq!(object_slices().len(), 41);
         assert_eq!(
             serde_json::from_str::<Value>(
                 &tools_list("core", "default", &Value::from(2)).expect("core list")
@@ -364,7 +516,7 @@ mod tests {
             .and_then(|result| result.get("tools"))
             .and_then(Value::as_array)
             .map_or(0, Vec::len),
-            3
+            7
         );
         assert_eq!(
             serde_json::from_str::<Value>(
@@ -375,7 +527,60 @@ mod tests {
             .and_then(|result| result.get("tools"))
             .and_then(Value::as_array)
             .map_or(0, Vec::len),
-            18
+            41
+        );
+    }
+
+    #[test]
+    fn every_profile_is_reachable_and_the_recorded_tools_come_first() {
+        for profile in PROFILES {
+            let listed = tools_list(profile, "default", &Value::from(2)).expect("profile list");
+            let parsed: Value = serde_json::from_str(&listed).expect("profile response");
+            let names: Vec<&str> = parsed["result"]["tools"]
+                .as_array()
+                .expect("tools")
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect();
+            assert!(!names.is_empty(), "profile {profile} lists no tools");
+            for name in names {
+                let spec = lookup(name).expect("listed tool is registered");
+                assert_eq!(spec.profile, *profile, "{name} is not in {profile}");
+            }
+        }
+        // The recorded Go surface keeps its order so the frozen `tools_*`
+        // frames replay with a declared suffix only (#1552).
+        let all: Value =
+            serde_json::from_str(&tools_list("all", "default", &Value::from(2)).expect("all list"))
+                .expect("all response");
+        let names: Vec<&str> = all["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert_eq!(
+            &names[..18],
+            &[
+                "open",
+                "goto",
+                "snapshot",
+                "click",
+                "fill",
+                "type",
+                "press",
+                "wait",
+                "read",
+                "get",
+                "find",
+                "back",
+                "forward",
+                "reload",
+                "fetch_url",
+                "fetch_batch",
+                "cache_get",
+                "wayback_snapshots",
+            ]
         );
     }
 
