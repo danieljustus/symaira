@@ -1792,6 +1792,8 @@ fn doctor_inner(ctx: &mut Ctx<'_>) -> Handled {
     checks.push(check_writable("socket_dir", &socket_dir));
     checks.push(check_key_source());
     checks.push(guard_check());
+    #[cfg(target_os = "macos")]
+    checks.extend(safari_checks());
     let status = if checks.iter().any(|c| c.status == "fail") {
         "fail"
     } else if checks.iter().any(|c| c.status == "warn") {
@@ -1881,6 +1883,121 @@ fn guard_check() -> Check {
             &[("override", GUARD_ENV_NAME)],
         ),
     }
+}
+
+/// Safari has one automation session at a time. Report who holds it and which
+/// Safari engine is therefore usable, so the choice between `safari-attach`
+/// (the person's logged-in Safari) and `safari-bidi` (an isolated session) is
+/// evidence-based instead of a 30 s timeout.
+#[cfg(target_os = "macos")]
+fn safari_checks() -> Vec<Check> {
+    use symbrowse_core::safari_automation::{
+        DriverProbe, SAFARIDRIVER_NAME, SAFARIDRIVER_PATH, SystemDriverProbe, automation_verdict,
+        installed_safari_version,
+    };
+
+    let mut checks = Vec::new();
+    let driver_installed = usable(SAFARIDRIVER_PATH);
+    checks.push(if driver_installed {
+        check(
+            "safari_driver",
+            "pass",
+            format!("{SAFARIDRIVER_PATH} is installed"),
+            &[("path", SAFARIDRIVER_PATH)],
+        )
+    } else {
+        check(
+            "safari_driver",
+            "warn",
+            format!(
+                "{SAFARIDRIVER_NAME} was not found at {SAFARIDRIVER_PATH}; safari-bidi is unavailable"
+            ),
+            &[("path", SAFARIDRIVER_PATH)],
+        )
+    });
+
+    let drivers = SystemDriverProbe::new().running();
+    let mut holder = None;
+    let holder_list = match &drivers {
+        Ok(drivers) if drivers.is_empty() => String::new(),
+        Ok(drivers) => {
+            holder = drivers.first();
+            drivers
+                .iter()
+                .map(|driver| format!("{} ({})", driver.label(), driver.command))
+                .collect::<Vec<_>>()
+                .join("; ")
+        }
+        Err(_) => String::new(),
+    };
+    match &drivers {
+        Ok(drivers) if drivers.is_empty() => checks.push(check(
+            "safari_automation",
+            "pass",
+            "no safaridriver process is holding Safari's single automation session",
+            &[],
+        )),
+        Ok(_) => checks.push(check(
+            "safari_automation",
+            "warn",
+            format!(
+                "Safari's single automation session is held by {}; safari-bidi fails fast with safari_automation_busy and safari-attach remains usable",
+                holder.map(|driver| driver.label()).unwrap_or_default()
+            ),
+            &[
+                ("drivers", &holder_list),
+                (
+                    "fix",
+                    "quit the other automation client (for example Apple's Safari MCP server) before starting safari-bidi",
+                ),
+            ],
+        )),
+        Err(message) => checks.push(check(
+            "safari_automation",
+            "warn",
+            format!("could not inspect running safaridriver processes: {message}"),
+            &[],
+        )),
+    }
+
+    let safari_version = installed_safari_version();
+    let verdict = automation_verdict(
+        drivers.as_deref().unwrap_or(&[]),
+        driver_installed,
+        safari_version.as_deref(),
+    );
+    let bidi = if verdict.bidi_usable {
+        "safari-bidi usable (isolated session without the person's logins)".to_owned()
+    } else {
+        format!("safari-bidi unavailable: {}", verdict.reason)
+    };
+    checks.push(match safari_version.as_deref() {
+        _ if !verdict.attach_usable => check(
+            "safari_engine",
+            "warn",
+            "Safari.app was not found; neither safari-attach nor safari-bidi is usable",
+            &[("safari_attach", "unavailable"), ("safari_bidi", &bidi)],
+        ),
+        Some(version) => check(
+            "safari_engine",
+            "pass",
+            format!(
+                "safari-attach usable against Safari {version} (needs Automation and Apple Events JavaScript permission); {bidi}"
+            ),
+            &[
+                ("recommended", "safari-attach"),
+                ("safari_attach", "usable"),
+                ("safari_bidi", &bidi),
+            ],
+        ),
+        None => check(
+            "safari_engine",
+            "warn",
+            "Safari.app was not found; neither safari-attach nor safari-bidi is usable",
+            &[("safari_attach", "unavailable"), ("safari_bidi", &bidi)],
+        ),
+    });
+    checks
 }
 
 fn fix_instructions(executable: &str) -> Vec<String> {

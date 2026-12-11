@@ -75,7 +75,7 @@ impl DispatchRuntime {
 
     #[cfg(target_os = "macos")]
     fn safari_info(&self) -> Result<(String, Value, Value, Value), DaemonError> {
-        let version = installed_safari_version()
+        let version = symbrowse_core::safari_automation::installed_safari_version()
             .ok_or_else(|| engine_unavailable("safari", "Safari.app was not found"))?;
         let capabilities = serde_json::to_value(
             crate::safari_runtime::SafariRuntime::planned_capabilities(&self.spec),
@@ -118,28 +118,4 @@ impl DispatchRuntime {
         *guard = Some(session);
         Ok(())
     }
-}
-
-/// Version of the installed Safari application, read from its bundle without
-/// launching it.
-#[cfg(target_os = "macos")]
-fn installed_safari_version() -> Option<String> {
-    for app in [
-        "/Applications/Safari.app",
-        "/System/Cryptexes/App/System/Applications/Safari.app",
-    ] {
-        let output = std::process::Command::new("/usr/bin/defaults")
-            .args([
-                "read",
-                &format!("{app}/Contents/Info"),
-                "CFBundleShortVersionString",
-            ])
-            .output()
-            .ok()?;
-        let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if output.status.success() && !version.is_empty() {
-            return Some(version);
-        }
-    }
-    None
 }

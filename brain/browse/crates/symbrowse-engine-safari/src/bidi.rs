@@ -11,6 +11,7 @@ use async_tungstenite::{tokio::connect_async, tungstenite::Message};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use symbrowse_core::safari_automation::{AutomationDriver, DriverProbe, SystemDriverProbe};
 use symbrowse_engine::capabilities::{Capabilities, capabilities_for};
 use symbrowse_engine::{Context, EvaluationResult, NavigationResult, Page};
 use tokio::time::timeout;
@@ -49,6 +50,11 @@ pub enum BidiError {
         code: String,
         message: String,
     },
+    /// Another process already owns Safari's single automation session, so a
+    /// second safaridriver would only hang until Apple's own timeout.
+    AutomationBusy {
+        driver: String,
+    },
     NoBidiSocket {
         value: String,
     },
@@ -86,6 +92,10 @@ impl fmt::Display for BidiError {
             Self::SessionNotCreated { code, message } => {
                 write!(f, "safaridriver session not created ({code}): {message}")
             }
+            Self::AutomationBusy { driver } => write!(
+                f,
+                "Safari's single automation session is already held by {driver}; stop that driver (for example Apple's `safaridriver --mcp`) or use safari-attach for the person's logged-in Safari"
+            ),
             Self::NoBidiSocket { value } => write!(
                 f,
                 "safaridriver created a session without a BiDi socket (webSocketUrl={value}); this Safari does not support safari:experimentalWebSocketUrl"
@@ -141,6 +151,21 @@ pub struct SessionCapabilities {
     pub capabilities: Value,
 }
 
+/// The driver process this engine started and therefore owns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DriverRef {
+    pub pid: i32,
+    pub path: PathBuf,
+}
+
+impl DriverRef {
+    /// Identity string for the daemon shutdown log and typed errors.
+    #[must_use]
+    pub fn label(&self) -> String {
+        format!("{} pid {}", self.path.display(), self.pid)
+    }
+}
+
 /// The exact WebDriver capabilities required by Safari 27's BiDi endpoint.
 #[must_use]
 pub fn session_request() -> Value {
@@ -161,6 +186,10 @@ pub trait ProcessHandle: Send {
     fn try_wait(&mut self) -> Result<Option<i32>, BidiError>;
     fn kill(&mut self) -> Result<(), BidiError>;
     fn wait(&mut self) -> Result<Option<i32>, BidiError>;
+    /// The OS process id, when the adapter owns a real child process.
+    fn pid(&self) -> Option<i32> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -188,6 +217,9 @@ struct SystemProcessHandle {
     child: Child,
 }
 impl ProcessHandle for SystemProcessHandle {
+    fn pid(&self) -> Option<i32> {
+        i32::try_from(self.child.id()).ok()
+    }
     fn try_wait(&mut self) -> Result<Option<i32>, BidiError> {
         self.child
             .try_wait()
@@ -224,6 +256,45 @@ impl ProcessHandle for SystemProcessHandle {
                 operation: "wait process".to_owned(),
                 message: error.to_string(),
             })
+    }
+}
+
+/// Kills and reaps an owned driver on every exit path, including a cancelled
+/// `launch` future. Without it, dropping the future (an outer timeout, daemon
+/// stop while a session is being created) would leak the spawned safaridriver
+/// because `std::process::Child` does not kill on drop.
+struct DriverGuard {
+    process: Option<Box<dyn ProcessHandle>>,
+}
+
+impl DriverGuard {
+    fn new(process: Box<dyn ProcessHandle>) -> Self {
+        Self {
+            process: Some(process),
+        }
+    }
+
+    fn process_mut(&mut self) -> Result<&mut Box<dyn ProcessHandle>, BidiError> {
+        self.process.as_mut().ok_or_else(|| BidiError::Driver {
+            operation: "use driver handle".to_owned(),
+            message: "driver handle was already released".to_owned(),
+        })
+    }
+
+    fn pid(&self) -> Option<i32> {
+        self.process.as_ref().and_then(|process| process.pid())
+    }
+
+    fn take(&mut self) -> Option<Box<dyn ProcessHandle>> {
+        self.process.take()
+    }
+}
+
+impl Drop for DriverGuard {
+    fn drop(&mut self) {
+        if let Some(mut process) = self.process.take() {
+            stop_process(&mut process);
+        }
     }
 }
 
@@ -340,6 +411,7 @@ struct WireMessage {
 
 struct DriverSession {
     process: Option<Box<dyn ProcessHandle>>,
+    driver: Option<DriverRef>,
     transport: Box<dyn BidiTransport>,
     http: Option<reqwest::Client>,
     base_url: Option<String>,
@@ -444,6 +516,7 @@ impl BidiEngine {
         Self {
             session: Some(DriverSession {
                 process: None,
+                driver: None,
                 transport,
                 http: None,
                 base_url: None,
@@ -467,15 +540,56 @@ impl BidiEngine {
     }
 
     /// Launch the system safaridriver and create a verified BiDi session.
+    ///
+    /// A running driver is a fast, typed `AutomationBusy` failure instead of a
+    /// 30 s wait for Apple's indistinguishable session timeout.
     pub async fn launch(options: DriverOptions) -> Result<Self, BidiError> {
-        Self::launch_with_adapters(options, &SystemProcessAdapter, &WebSocketConnector).await
+        Self::launch_with_probe(
+            options,
+            &SystemProcessAdapter,
+            &WebSocketConnector,
+            &SystemDriverProbe::new(),
+        )
+        .await
     }
 
-    /// Launch with injectable process and transport adapters.
+    /// Launch with injectable process and transport adapters. This low-level
+    /// seam does not read the process table, so a test never depends on the
+    /// host's running drivers.
     pub async fn launch_with_adapters<P: ProcessAdapter, C: TransportConnector>(
         options: DriverOptions,
         process: &P,
         connector: &C,
+    ) -> Result<Self, BidiError> {
+        Self::launch_inner(options, process, connector, None).await
+    }
+
+    /// Launch with injectable adapters and an explicit automation-slot probe.
+    pub async fn launch_with_probe<P: ProcessAdapter, C: TransportConnector, R: DriverProbe>(
+        options: DriverOptions,
+        process: &P,
+        connector: &C,
+        probe: &R,
+    ) -> Result<Self, BidiError> {
+        if !options.driver_path.is_file() {
+            return Err(BidiError::Prerequisite {
+                check: SafariPrerequisite::DriverUnavailable,
+                message: format!("driver not found at {}", options.driver_path.display()),
+            });
+        }
+        if let Some(driver) = busy_driver(probe, None) {
+            return Err(BidiError::AutomationBusy {
+                driver: driver.label(),
+            });
+        }
+        Self::launch_inner(options, process, connector, Some(probe)).await
+    }
+
+    async fn launch_inner<P: ProcessAdapter, C: TransportConnector>(
+        options: DriverOptions,
+        process: &P,
+        connector: &C,
+        probe: Option<&dyn DriverProbe>,
     ) -> Result<Self, BidiError> {
         let mut last_error = None;
         for _ in 0..MAX_CONNECT_ATTEMPTS {
@@ -485,7 +599,14 @@ impl BidiEngine {
                     message: format!("driver not found at {}", options.driver_path.display()),
                 });
             }
-            match launch_once(&options, process, connector).await {
+            if let Some(probe) = probe
+                && let Some(driver) = busy_driver(probe, None)
+            {
+                return Err(BidiError::AutomationBusy {
+                    driver: driver.label(),
+                });
+            }
+            match launch_once(&options, process, connector, probe).await {
                 Ok(mut session) => {
                     let tree = match session.command("browsingContext.getTree", json!({})).await {
                         Ok(tree) => tree,
@@ -702,6 +823,14 @@ impl BidiEngine {
         Self::planned_capabilities()
     }
 
+    /// The safaridriver process this engine owns, if it launched one.
+    #[must_use]
+    pub fn driver(&self) -> Option<DriverRef> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.driver.clone())
+    }
+
     /// Safari's measured BiDi surface has no network module, so policy reaches
     /// direct navigation targets only.
     #[must_use]
@@ -744,6 +873,7 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
     options: &DriverOptions,
     process: &P,
     connector: &C,
+    probe: Option<&dyn DriverProbe>,
 ) -> Result<DriverSession, BidiError> {
     let http_port = free_port()?;
     let bidi_port = free_port_excluding(http_port)?;
@@ -756,13 +886,15 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
     if options.diagnose {
         args.push("--diagnose".to_owned());
     }
-    let mut child = process.spawn(&options.driver_path, &args)?;
+    // The guard kills and reaps the driver even when this future is dropped
+    // mid-launch (outer timeout, daemon stop, failed session create).
+    let mut guard = DriverGuard::new(process.spawn(&options.driver_path, &args)?);
     let client = reqwest::Client::new();
     let base = format!("http://127.0.0.1:{http_port}");
-    if let Err(error) = wait_ready(&client, &base, child.as_mut(), options.ready_timeout).await {
-        let mut child = child;
-        let _ = child.kill();
-        let _ = child.wait();
+    if let Err(error) =
+        wait_ready(&client, &base, guard.process_mut()?, options.ready_timeout).await
+    {
+        drop(guard);
         return Err(match error {
             BidiError::Timeout { timeout, .. } => BidiError::Prerequisite {
                 check: SafariPrerequisite::LoopbackSessionUnavailable,
@@ -783,14 +915,24 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
     {
         Ok(Ok(response)) => response,
         Ok(Err(error)) => {
-            stop_process(&mut child);
+            drop(guard);
             return Err(BidiError::Driver {
                 operation: "create safaridriver session".to_owned(),
                 message: error.to_string(),
             });
         }
         Err(_) => {
-            stop_process(&mut child);
+            // Apple returns one indistinguishable timeout for "another client
+            // holds the slot" and "remote automation is disabled". Ask the
+            // process table before falling back to the generic explanation.
+            let own_pid = guard.pid();
+            let foreign = probe.and_then(|probe| busy_driver(probe, own_pid));
+            drop(guard);
+            if let Some(driver) = foreign {
+                return Err(BidiError::AutomationBusy {
+                    driver: driver.label(),
+                });
+            }
             return Err(BidiError::Prerequisite {
                 check: SafariPrerequisite::RemoteAutomationDisabled,
                 message: format!(
@@ -804,14 +946,14 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
     let body_text = match timeout(nonzero_timeout(options.request_timeout), response.text()).await {
         Ok(Ok(body_text)) => body_text,
         Ok(Err(error)) => {
-            stop_process(&mut child);
+            drop(guard);
             return Err(BidiError::Driver {
                 operation: "read session response".to_owned(),
                 message: error.to_string(),
             });
         }
         Err(_) => {
-            stop_process(&mut child);
+            drop(guard);
             return Err(BidiError::Timeout {
                 operation: "read session response".to_owned(),
                 timeout: nonzero_timeout(options.request_timeout),
@@ -821,7 +963,7 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
     let body: Value = match serde_json::from_str(&body_text) {
         Ok(body) => body,
         Err(error) => {
-            stop_process(&mut child);
+            drop(guard);
             return Err(BidiError::Driver {
                 operation: "decode session response".to_owned(),
                 message: error.to_string(),
@@ -839,14 +981,14 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
                 delete_session_best_effort(&client, &base, session_id, options.request_timeout)
                     .await;
             }
-            stop_process(&mut child);
+            drop(guard);
             return Err(error);
         }
     };
     if let Err(error) = require_loopback(&parsed.web_socket_url) {
         delete_session_best_effort(&client, &base, &parsed.session_id, options.request_timeout)
             .await;
-        stop_process(&mut child);
+        drop(guard);
         return Err(error);
     }
     let mut transport = match connector
@@ -857,7 +999,7 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
         Err(error) => {
             delete_session_best_effort(&client, &base, &parsed.session_id, options.request_timeout)
                 .await;
-            stop_process(&mut child);
+            drop(guard);
             return Err(error);
         }
     };
@@ -876,20 +1018,37 @@ async fn launch_once<P: ProcessAdapter, C: TransportConnector>(
     if let Err(error) = status_result {
         delete_session_best_effort(&client, &base, &parsed.session_id, options.request_timeout)
             .await;
-        stop_process(&mut child);
+        drop(guard);
         return Err(BidiError::Driver {
             operation: "verify WebDriver BiDi socket".to_owned(),
             message: error.to_string(),
         });
     }
+    let driver = guard.pid().map(|pid| DriverRef {
+        pid,
+        path: options.driver_path.clone(),
+    });
+    let process = guard.take();
     Ok(DriverSession {
-        process: Some(child),
+        process,
+        driver,
         transport,
         http: Some(client),
         base_url: Some(base),
         session_id: Some(parsed.session_id),
         request_timeout: nonzero_timeout(options.request_timeout),
     })
+}
+
+/// The first running driver that is not this process's own child, if any.
+/// A failed probe is not a launch blocker: the caller then falls back to
+/// Apple's own timeout and errors.
+fn busy_driver(probe: &dyn DriverProbe, own_pid: Option<i32>) -> Option<AutomationDriver> {
+    probe
+        .running()
+        .ok()?
+        .into_iter()
+        .find(|driver| Some(driver.pid) != own_pid)
 }
 
 fn nonzero_timeout(timeout: Duration) -> Duration {
@@ -921,7 +1080,7 @@ async fn delete_session_best_effort(
 async fn wait_ready(
     client: &reqwest::Client,
     base: &str,
-    process: &mut dyn ProcessHandle,
+    process: &mut Box<dyn ProcessHandle>,
     duration: Duration,
 ) -> Result<(), BidiError> {
     let started = std::time::Instant::now();
@@ -1132,6 +1291,7 @@ mod tests {
         let probe = ProcessProbe::default();
         let session = DriverSession {
             process: Some(Box::new(ProbeProcess(probe.clone()))),
+            driver: None,
             transport: Box::new(NoopTransport),
             http: None,
             base_url: None,

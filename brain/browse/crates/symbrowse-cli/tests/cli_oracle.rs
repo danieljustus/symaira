@@ -508,6 +508,59 @@ fn platform_mismatch(scenario: &Value) -> bool {
     darwin_only && !cfg!(target_os = "macos")
 }
 
+/// Doctor gained Safari automation checks after the Go oracle was recorded:
+/// which safaridriver processes hold Safari's single automation session and
+/// which Safari engine is therefore usable (#1550, #1553). The recorded bytes
+/// stay frozen, so these newer checks are removed from both sides before the
+/// comparison; their own behaviour is covered by the Safari engine and doctor
+/// unit tests. JSON mode is compared canonically because `serde_json` without
+/// `preserve_order` cannot reproduce Go's field order.
+const DOCTOR_ADDITION_NAMES: &[&str] = &["safari_driver", "safari_automation", "safari_engine"];
+
+fn strip_doctor_additions(text: &str) -> String {
+    let mut output = String::new();
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches('\n');
+        if body.trim_start().starts_with('{') {
+            let Ok(mut value) = serde_json::from_str::<Value>(body) else {
+                return text.to_owned();
+            };
+            if let Some(checks) = value
+                .pointer_mut("/data/checks")
+                .and_then(Value::as_array_mut)
+            {
+                checks.retain(|check| {
+                    !DOCTOR_ADDITION_NAMES
+                        .contains(&check.get("name").and_then(Value::as_str).unwrap_or(""))
+                });
+                let status = if checks.iter().any(|check| check["status"] == "fail") {
+                    "fail"
+                } else if checks.iter().any(|check| check["status"] == "warn") {
+                    "warn"
+                } else {
+                    "pass"
+                };
+                if let Some(data) = value.get_mut("data").and_then(Value::as_object_mut) {
+                    data.insert("status".to_owned(), serde_json::json!(status));
+                }
+            }
+            output.push_str(&serde_json::to_string(&value).unwrap_or_default());
+            output.push('\n');
+            continue;
+        }
+        let check_name = body
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("] "))
+            .and_then(|(_, rest)| rest.split_once(':'))
+            .map(|(name, _)| name);
+        if check_name.is_some_and(|name| DOCTOR_ADDITION_NAMES.contains(&name)) {
+            continue;
+        }
+        output.push_str(line);
+    }
+    output
+}
+
 #[test]
 fn rust_cli_matches_frozen_go_cli_observations() {
     let oracle: Value = serde_json::from_str(ORACLE).expect("oracle json");
@@ -539,14 +592,24 @@ fn rust_cli_matches_frozen_go_cli_observations() {
             want_stdout = row.stdout.to_owned();
             want_stderr = Some(row.stderr.to_owned());
         }
+        let want_stdout = if id.starts_with("doctor-") {
+            strip_doctor_additions(&want_stdout)
+        } else {
+            want_stdout
+        };
+        let got_stdout = if id.starts_with("doctor-") {
+            strip_doctor_additions(&got.stdout)
+        } else {
+            got.stdout.clone()
+        };
         let mut diffs = Vec::new();
         if want_exit != Some(got.exit) {
             diffs.push(format!("exit: want {want_exit:?} got {}", got.exit));
         }
-        if want_stdout != got.stdout {
+        if want_stdout != got_stdout {
             diffs.push(format!(
                 "stdout:\n  want {want_stdout:?}\n  got  {:?}",
-                got.stdout
+                got_stdout
             ));
         }
         if want_stderr.as_deref() != Some(got.stderr.as_str()) {

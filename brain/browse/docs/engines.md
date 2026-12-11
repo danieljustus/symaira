@@ -33,8 +33,8 @@ als „von dieser Engine nicht unterstützt" scheitern.
 |---|---|---|
 | `chrome` | CDP über WebSocket | vollständig; Referenzimplementierung |
 | `static` | HTTP ohne Browser | bewusst reduziert (Tier 0) |
-| `safari-attach` | Apple Events (`do JavaScript`) | Lesen vollständig; Navigation policy-guarded; Bedienen hinter Opt-in (issue #297) |
-| `safari-bidi` | WebDriver BiDi über WebSocket (`safaridriver --bidi`) | Lesen in isolierter Sitzung; **kein** Bedienen, **keine** Events, **keine** Subresource-Policy — Safari implementiert die nötigen Module nicht (issue #355) |
+| `safari-attach` | Apple Events (`do JavaScript`) | Lesen vollständig; eigene Sitzungs-Tab mit `window.name`-Marker, Navigation über `set URL of tab`; Bedienen hinter Opt-in (issue #297) |
+| `safari-bidi` | WebDriver BiDi über WebSocket (`safaridriver --bidi`) | Lesen in isolierter Sitzung; **kein** Bedienen, **keine** Events, **keine** Subresource-Policy — Safari implementiert die nötigen Module nicht (issue #355); belegter Automationsplatz endet typisiert als `safari_automation_busy` |
 
 | `firefox` | WebDriver BiDi über WebSocket (eigener Start, kein geckodriver) | Navigation, Auswerten, Cookies/Storage, Tabs/Frames, Screenshots; Netzwerk/Downloads sind typed unsupported. Wird nur auf macOS und Linux angeboten (nativer Gate bestanden, RUST-013) |
 
@@ -122,6 +122,17 @@ Zwei weitere Fallen, beide in der Messung aufgetreten:
   noch den **alten** Pfad mit `readyState: "complete"`. Es gibt kein
   Lade-Ereignis; es muss auf den URL-Wechsel gepollt werden, nicht auf
   `readyState`.
+
+Beides löst die Engine heute: `launch` legt eine **eigene Tab** an (und ein
+Fenster, falls Safari keines hat), merkt sich die Fenster-`id` und den
+Tab-Index und schreibt einen sitzungseigenen Marker nach `window.name`.
+Jede Adressierung löst den Marker neu auf — der Index darf sich also ändern,
+weil der Mensch Tabs öffnet oder schließt — und navigiert mit
+`set URL of tab …`. Ohne die Apple-Events-JavaScript-Freigabe bleibt der
+gespeicherte Index im gespeicherten Fenster als Fallback; `current tab of
+window 1` und `set URL of its document` werden nie mehr verwendet. Beim
+Schließen wird nur getrennt: die Sitzungs-Tab bleibt für den Menschen offen,
+Safari wird weder beendet noch umgestellt.
 
 
 ## Safari über WebDriver BiDi
@@ -233,6 +244,34 @@ es als nicht unterstützt (gepinnt in
 [`bidi.rs`](../crates/symbrowse-engine-safari/tests/bidi.rs)). `AXTree` und `Screenshot` gehören zum
 Pflicht-Interface: `AXTree` wird aus der **gerenderten** DOM synthetisiert (wie
 in `static`, aber nach Skriptausführung), `Screenshot` scheitert typisiert.
+
+### Eine Automations-Sitzung, zwei Engines (empfohlene Aufteilung)
+
+Safari vergibt genau **eine** Automations-Sitzung. Hält ein anderer Prozess
+sie — typisch Apples Safari-MCP-Server (`safaridriver --mcp`), ein hängender
+`safaridriver --bidi` aus einem früheren Lauf oder ein anderes Werkzeug —,
+dann beantwortet ein zweiter `safaridriver` die Sitzungsanfrage erst nach
+seinem 30-Sekunden-Timeout, und die WebDriver-Antwort nennt den Grund nicht.
+
+| Ziel | Engine | Voraussetzung |
+|---|---|---|
+| Eingeloggte Safari des Menschen lesen, navigieren, bedienen | `safari-attach` | Automation-Freigabe und Apple-Events-JavaScript; öffnet eine eigene Tab |
+| Saubere, isolierte Sitzung ohne die Logins des Menschen | `safari-bidi` | freier Automationsplatz, `sudo safaridriver --enable` |
+
+- `symbrowse doctor` liest die Prozessliste (nur lesend), nennt PID und Modus
+  jedes laufenden `safaridriver` und sagt, welche Safari-Engine dadurch nutzbar
+  ist (`safari_driver`, `safari_automation`, `safari_engine`).
+- `safari-bidi` prüft den Platz **vor** dem Start und antwortet sofort mit dem
+  typisierten Fehler `safari_automation_busy`, statt Apples Timeout
+  abzuwarten. Läuft die Sitzungserstellung doch in den Timeout, wird die
+  Prozessliste erneut geprüft und derselbe Fehler gemeldet, wenn inzwischen ein
+  fremder Treiber den Platz hält.
+- `symbrowse` beendet **keine fremden** Treiber und hinterlässt auch keine
+  eigenen: der gestartete `safaridriver` wird auf jedem Ausstiegspfad beendet
+  (Timeout, Stop, fehlgeschlagene Sitzungserstellung, abgebrochenes Future) und
+  im Daemon-Shutdown-Log mit PID genannt. Wer `safari-bidi` neben Apples
+  Safari-MCP-Server braucht, beendet diesen vorher; andernfalls ist
+  `safari-attach` der Weg.
 
 ### Risikoklasse
 

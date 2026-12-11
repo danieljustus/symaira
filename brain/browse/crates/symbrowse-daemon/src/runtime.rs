@@ -170,19 +170,24 @@ impl DispatchRuntime {
     #[cfg(target_os = "macos")]
     fn shutdown_safari(&self) {
         let started = std::time::Instant::now();
-        let outcome = block_on_timeout(&self.runtime, Duration::from_secs(3), async {
-            let session = self.safari.lock().await.take();
-            match session {
+        let (outcome, driver) = block_on_timeout(&self.runtime, Duration::from_secs(3), async {
+            let mut slot = self.safari.lock().await;
+            let driver = slot
+                .as_ref()
+                .and_then(SafariRuntime::driver_label)
+                .unwrap_or_else(|| "none".to_owned());
+            let outcome = match slot.take() {
                 None => "none",
                 Some(mut session) => match session.close().await {
                     Ok(()) => "closed",
                     Err(_) => "close-error",
                 },
-            }
+            };
+            (outcome, driver)
         })
-        .unwrap_or("close-timeout");
+        .unwrap_or(("close-timeout", "unknown".to_owned()));
         eprintln!(
-            "symbrowse shutdown: safari {outcome} elapsed_ms={}",
+            "symbrowse shutdown: safari close {outcome} driver={driver} elapsed_ms={}",
             started.elapsed().as_millis()
         );
     }

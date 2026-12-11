@@ -56,6 +56,7 @@ Konvention (`internal/exitcodes`); die Zuordnung `code → exit code` steht in
 | `config` | Konfiguration ungültig oder nicht lesbar | 9 config | config |
 | `conflict` | Operation kollidiert mit dem aktuellen Zustand | 6 conflict | conflict |
 | `unavailable` | Benötigter Dienst oder Ressource nicht verfügbar | 1 generic | unavailable |
+| `safari_automation_busy` | Safaris einzige Automationssitzung ist von einem anderen Prozess belegt (`safaridriver --mcp`/`--bidi`) | 6 conflict | conflict |
 | `internal` | Unerwarteter interner Fehler (Fallback) | 7 software | internal |
 
 ## Fehlerklassen der Fetch-Pipeline

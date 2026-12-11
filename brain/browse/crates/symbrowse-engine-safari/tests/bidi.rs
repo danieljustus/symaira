@@ -1,12 +1,19 @@
 #![cfg(target_os = "macos")]
 
 use std::{
+    io::{Read, Write},
+    net::TcpListener,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
 };
 
 use serde_json::{Value, json};
 use symbrowse_core::policy::SsrfGuard;
+use symbrowse_core::safari_automation::{AutomationDriver, AutomationMode, DriverProbe};
 use symbrowse_engine::capabilities::OPTIONAL_INTERFACE_NAMES;
 use symbrowse_engine::{EvaluationResult, Page};
 use symbrowse_engine_safari::{
@@ -364,4 +371,282 @@ async fn real_safari_bidi_launch_is_opt_in_or_reports_typed_blocked_gate() {
             "native gate must be typed, not skipped"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// driver ownership: fail fast on a taken automation slot, never leak a driver
+
+struct FakeProbe {
+    calls: AtomicUsize,
+    /// Number of leading calls that report a free slot.
+    free_calls: usize,
+    driver: AutomationDriver,
+}
+
+impl FakeProbe {
+    fn busy(driver: AutomationDriver) -> Self {
+        Self {
+            calls: AtomicUsize::new(0),
+            free_calls: 0,
+            driver,
+        }
+    }
+
+    fn free_then_busy(free_calls: usize, driver: AutomationDriver) -> Self {
+        Self {
+            calls: AtomicUsize::new(0),
+            free_calls,
+            driver,
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl DriverProbe for FakeProbe {
+    fn running(&self) -> Result<Vec<AutomationDriver>, String> {
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        if call < self.free_calls {
+            Ok(Vec::new())
+        } else {
+            Ok(vec![self.driver.clone()])
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct GermaneProbe {
+    spawns: Arc<Mutex<usize>>,
+    kills: Arc<Mutex<usize>>,
+    waits: Arc<Mutex<usize>>,
+}
+
+struct GermaneProcess {
+    probe: GermaneProbe,
+}
+
+impl ProcessHandle for GermaneProcess {
+    fn pid(&self) -> Option<i32> {
+        Some(4242)
+    }
+
+    fn try_wait(&mut self) -> Result<Option<i32>, BidiError> {
+        Ok(None)
+    }
+
+    fn kill(&mut self) -> Result<(), BidiError> {
+        *self.probe.kills.lock().expect("kill lock") += 1;
+        Ok(())
+    }
+
+    fn wait(&mut self) -> Result<Option<i32>, BidiError> {
+        *self.probe.waits.lock().expect("wait lock") += 1;
+        Ok(Some(0))
+    }
+}
+
+impl ProcessAdapter for GermaneProbe {
+    fn spawn(
+        &self,
+        _program: &Path,
+        _args: &[String],
+    ) -> Result<Box<dyn ProcessHandle>, BidiError> {
+        *self.spawns.lock().expect("spawn lock") += 1;
+        Ok(Box::new(GermaneProcess {
+            probe: self.clone(),
+        }))
+    }
+}
+
+fn temporary_driver_path() -> std::path::PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let nonce = NEXT.fetch_add(1, Ordering::SeqCst);
+    let path = std::env::temp_dir().join(format!(
+        "symbrowse-fake-safaridriver-{}-{nonce}",
+        std::process::id()
+    ));
+    std::fs::write(&path, b"#!/bin/sh\nexit 0\n").expect("fake driver");
+    path
+}
+
+struct NeverConnector;
+
+impl TransportConnector for NeverConnector {
+    fn connect<'a>(
+        &'a self,
+        _endpoint: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Box<dyn BidiTransport>> {
+        Box::pin(async {
+            Err(BidiError::Driver {
+                operation: "unused connector".to_owned(),
+                message: String::new(),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_running_driver_fails_fast_without_spawning_another() {
+    let options = DriverOptions {
+        driver_path: temporary_driver_path(),
+        ..DriverOptions::default()
+    };
+    let process = GermaneProbe::default();
+    let probe = FakeProbe::busy(AutomationDriver {
+        pid: 64960,
+        mode: AutomationMode::Mcp,
+        command: "/usr/bin/safaridriver --mcp".to_owned(),
+    });
+
+    let started = std::time::Instant::now();
+    let driver_path = options.driver_path.clone();
+    let error =
+        match BidiEngine::launch_with_probe(options, &process, &NeverConnector, &probe).await {
+            Ok(_) => panic!("busy automation slot must not launch"),
+            Err(error) => error,
+        };
+    assert!(
+        matches!(error, BidiError::AutomationBusy { ref driver } if driver.contains("pid 64960") && driver.contains("--mcp")),
+        "unexpected error: {error:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(*process.spawns.lock().expect("spawn lock"), 0);
+    assert_eq!(probe.calls(), 1);
+
+    let _ = std::fs::remove_file(driver_path);
+}
+
+#[tokio::test]
+async fn a_cancelled_launch_kills_and_reaps_the_driver_it_spawned() {
+    let options = DriverOptions {
+        driver_path: temporary_driver_path(),
+        ready_timeout: Duration::from_secs(5),
+        session_timeout: Duration::from_secs(1),
+        request_timeout: Duration::from_millis(50),
+        ..DriverOptions::default()
+    };
+    let process = GermaneProbe::default();
+    let cancelled = tokio::time::timeout(
+        Duration::from_millis(80),
+        BidiEngine::launch_with_adapters(options.clone(), &process, &NeverConnector),
+    )
+    .await;
+    assert!(cancelled.is_err(), "launch must still be waiting");
+    assert_eq!(*process.spawns.lock().expect("spawn lock"), 1);
+    assert_eq!(
+        *process.kills.lock().expect("kill lock"),
+        1,
+        "a dropped launch future must kill its driver"
+    );
+    assert_eq!(
+        *process.waits.lock().expect("wait lock"),
+        1,
+        "the killed driver must be reaped"
+    );
+
+    let _ = std::fs::remove_file(options.driver_path);
+}
+
+/// Serves `/status` so launch proceeds, then holds `POST /session` open until
+/// the caller's session timeout fires. The port comes from the driver args,
+/// exactly like a real safaridriver.
+struct HangingDriverServer;
+
+impl HangingDriverServer {
+    fn start(port: u16) {
+        let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind fake driver");
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buffer = [0u8; 4096];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                let response: &[u8] = if request.starts_with("GET /status") {
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}"
+                } else if request.starts_with("POST /session") {
+                    std::thread::sleep(Duration::from_secs(2));
+                    b"HTTP/1.1 500 Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                };
+                let _ = stream.write_all(response);
+            }
+        });
+    }
+}
+
+struct ServerProcess;
+
+impl ProcessHandle for ServerProcess {
+    fn pid(&self) -> Option<i32> {
+        Some(4242)
+    }
+
+    fn try_wait(&mut self) -> Result<Option<i32>, BidiError> {
+        Ok(None)
+    }
+
+    fn kill(&mut self) -> Result<(), BidiError> {
+        Ok(())
+    }
+
+    fn wait(&mut self) -> Result<Option<i32>, BidiError> {
+        Ok(Some(0))
+    }
+}
+
+struct ServerAdapter;
+
+impl ProcessAdapter for ServerAdapter {
+    fn spawn(&self, _program: &Path, args: &[String]) -> Result<Box<dyn ProcessHandle>, BidiError> {
+        let port: u16 = args
+            .iter()
+            .position(|arg| arg == "-p")
+            .and_then(|index| args.get(index + 1))
+            .and_then(|port| port.parse().ok())
+            .expect("driver args carry -p <port>");
+        HangingDriverServer::start(port);
+        Ok(Box::new(ServerProcess))
+    }
+}
+
+#[tokio::test]
+async fn a_session_timeout_reports_the_foreign_driver_that_holds_the_slot() {
+    let options = DriverOptions {
+        driver_path: temporary_driver_path(),
+        ready_timeout: Duration::from_secs(2),
+        session_timeout: Duration::from_millis(150),
+        request_timeout: Duration::from_millis(100),
+        ..DriverOptions::default()
+    };
+    // Two free preflight reads; the probe then sees the competing driver that
+    // appeared while our own driver was waiting for the session.
+    let probe = FakeProbe::free_then_busy(
+        2,
+        AutomationDriver {
+            pid: 111,
+            mode: AutomationMode::Bidi,
+            command: "/usr/bin/safaridriver --bidi 8081".to_owned(),
+        },
+    );
+    let error = match BidiEngine::launch_with_probe(
+        options.clone(),
+        &ServerAdapter,
+        &NeverConnector,
+        &probe,
+    )
+    .await
+    {
+        Ok(_) => panic!("session timeout must not launch"),
+        Err(error) => error,
+    };
+    assert!(
+        matches!(error, BidiError::AutomationBusy { ref driver } if driver.contains("pid 111")),
+        "unexpected error: {error:?}"
+    );
+
+    let _ = std::fs::remove_file(options.driver_path);
 }

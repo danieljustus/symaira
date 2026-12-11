@@ -85,6 +85,9 @@ pub mod codes {
     /// bad configured path, platform without it). Never answered by another
     /// engine or by static mode.
     pub const ENGINE_UNAVAILABLE: &str = "engine_unavailable";
+    /// Safari's single automation session is held by another process, so a
+    /// second safaridriver would only wait out Apple's timeout.
+    pub const SAFARI_AUTOMATION_BUSY: &str = "safari_automation_busy";
 }
 pub use codes as ErrorCode;
 

@@ -58,7 +58,7 @@ impl SafariRuntime {
             navigation_policy: policy,
             ..DriverOptions::default()
         };
-        let engine = BidiEngine::launch(options).await.map_err(runtime_error)?;
+        let engine = BidiEngine::launch(options).await.map_err(bidi_error)?;
         let page = engine.new_page().map_err(runtime_error)?;
         Ok(Self {
             session: SafariSession::Bidi { engine, page },
@@ -71,7 +71,17 @@ impl SafariRuntime {
     pub async fn close(&mut self) -> Result<(), DaemonError> {
         match &mut self.session {
             SafariSession::Attach { engine, .. } => engine.close().map_err(runtime_error),
-            SafariSession::Bidi { engine, .. } => engine.close().await.map_err(runtime_error),
+            SafariSession::Bidi { engine, .. } => engine.close().await.map_err(bidi_error),
+        }
+    }
+
+    /// Identity of the `safaridriver` process this session owns. Used by the
+    /// daemon shutdown log so an ended session names the driver it stopped.
+    #[must_use]
+    pub fn driver_label(&self) -> Option<String> {
+        match &self.session {
+            SafariSession::Attach { .. } => None,
+            SafariSession::Bidi { engine, .. } => engine.driver().map(|driver| driver.label()),
         }
     }
 
@@ -426,6 +436,20 @@ fn runtime_error(error: impl std::fmt::Display) -> DaemonError {
         code: codes::OPERATION_FAILED.into(),
         message: crate::redact_str(&error.to_string()),
         ..Default::default()
+    }
+}
+
+/// Keep the typed Safari automation-slot failure visible across the daemon
+/// boundary instead of collapsing it into `operation_failed`.
+fn bidi_error(error: BidiError) -> DaemonError {
+    match error {
+        BidiError::AutomationBusy { driver } => DaemonError {
+            code: codes::SAFARI_AUTOMATION_BUSY.into(),
+            message: crate::redact_str(&format!("safari_automation_busy: {driver}")),
+            hint: "another client holds Safari's single automation session; stop it (for example Apple's `safaridriver --mcp`) or use safari-attach for the logged-in Safari".into(),
+            ..Default::default()
+        },
+        other => runtime_error(other),
     }
 }
 
