@@ -21,6 +21,15 @@ the [Unreleased] section is moved into a dated version section.
 
 ### Fixed
 
+- The Safari engines (`safari-attach`, `safari-bidi`) report the URL a `back`/`forward` history step settled on
+  instead of the page it came from. The traversal is awaited until the committed document changed (tab URL, or URL
+  and document time origin under BiDi) within the operation deadline, a step without an entry in that direction
+  settles after a short quiet window, and the daemon answers with the same `action`/`url` payload Chrome uses
+  (#1564).
+- The `symbrowse` daemon integration tests bind their Unix sockets through the shared `short_socket_root` helper
+  instead of `std::env::temp_dir()` directly. A long `TMPDIR` (a deep build directory) pushed the socket path past
+  the macOS `SUN_LEN` limit, so about 31 tests in `cancellation`, `client_contract`, `deadlines`, `frame_limits`,
+  `lifecycle` and `signal_interruption` failed with `path must be shorter than SUN_LEN` (#1565).
 - `symbrowse get url|title|count|text|html|box|styles` and `is visible|enabled|checked` print the inspected value in
   text mode again. The text renderer read only `data.value`, while the daemon answers `get.value`/`get.attr` under
   `value` and every other kind under its own key (or as a bare scalar), so the command failed with

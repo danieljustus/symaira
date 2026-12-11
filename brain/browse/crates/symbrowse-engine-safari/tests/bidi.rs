@@ -374,6 +374,135 @@ async fn real_safari_bidi_launch_is_opt_in_or_reports_typed_blocked_gate() {
 }
 
 // ---------------------------------------------------------------------------
+// history: #1564 report the committed document, not the page the step left
+
+/// Answers the two commands a history step issues: the navigation-state read
+/// (`JSON.stringify({url, time_origin, ready_state})`) and the step itself.
+/// Successive state reads walk `states`; the last one repeats, so a settled
+/// document stays settled like a real one.
+#[derive(Clone)]
+struct HistoryTransport {
+    calls: Arc<Mutex<Vec<String>>>,
+    states: Vec<Value>,
+    reads: Arc<Mutex<usize>>,
+}
+
+impl HistoryTransport {
+    fn new(states: Vec<Value>) -> Self {
+        Self {
+            calls: Arc::new(Mutex::new(Vec::new())),
+            states,
+            reads: Arc::new(Mutex::new(0)),
+        }
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().expect("calls lock").clone()
+    }
+}
+
+impl BidiTransport for HistoryTransport {
+    fn command<'a>(&'a mut self, method: &'a str, params: Value) -> BoxFuture<'a, Value> {
+        let expression = params
+            .get("expression")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        self.calls
+            .lock()
+            .expect("calls lock")
+            .push(format!("{method} {expression}"));
+        let states = self.states.clone();
+        let reads = self.reads.clone();
+        Box::pin(async move {
+            if method != "script.evaluate" {
+                return Ok(json!({}));
+            }
+            if expression.starts_with("JSON.stringify") {
+                let index = {
+                    let mut next = reads.lock().expect("reads lock");
+                    let index = (*next).min(states.len().saturating_sub(1));
+                    *next += 1;
+                    index
+                };
+                return Ok(json!({
+                    "type": "string",
+                    "result": {"type": "string", "value": states[index].to_string()},
+                }));
+            }
+            Ok(json!({"type": "undefined", "result": {"type": "undefined"}}))
+        })
+    }
+
+    fn close<'a>(&'a mut self) -> BoxFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn document_state(url: &str, time_origin: f64) -> Value {
+    json!({"url": url, "time_origin": time_origin, "ready_state": "complete"})
+}
+
+#[tokio::test]
+async fn bidi_history_steps_report_the_committed_url_in_both_directions() {
+    let transport = HistoryTransport::new(vec![
+        document_state("https://example.test/second", 1.0),
+        document_state("https://example.test/", 2.0),
+        document_state("https://example.test/", 2.0),
+        document_state("https://example.test/second", 3.0),
+    ]);
+    let mut engine = BidiEngine::from_transport(Box::new(transport.clone()), "page-1");
+    let page = engine.new_page().expect("page");
+
+    let back = engine
+        .navigation(&page, "back", Duration::from_secs(1))
+        .await
+        .expect("back");
+    assert_eq!(
+        back.url, "https://example.test/",
+        "back reported the page it left"
+    );
+
+    let forward = engine
+        .navigation(&page, "forward", Duration::from_secs(1))
+        .await
+        .expect("forward");
+    assert_eq!(
+        forward.url, "https://example.test/second",
+        "forward reported the page it left"
+    );
+
+    let calls = transport.calls();
+    assert!(
+        calls.iter().any(|call| call.contains("history.back()")),
+        "back never reached the BiDi driver: {calls:?}"
+    );
+    assert!(
+        calls.iter().any(|call| call.contains("history.forward()")),
+        "forward never reached the BiDi driver: {calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn bidi_history_no_op_settles_after_the_quiet_window() {
+    let transport = HistoryTransport::new(vec![document_state("https://example.test/only", 1.0)]);
+    let mut engine = BidiEngine::from_transport(Box::new(transport), "page-1");
+    let page = engine.new_page().expect("page");
+
+    let started = std::time::Instant::now();
+    let back = engine
+        .navigation(&page, "back", Duration::from_millis(60))
+        .await
+        .expect("no-op back");
+    let elapsed = started.elapsed();
+    assert_eq!(back.url, "https://example.test/only");
+    assert!(
+        elapsed >= Duration::from_millis(60),
+        "no-op step returned before its quiet window: {elapsed:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // driver ownership: fail fast on a taken automation slot, never leak a driver
 
 struct FakeProbe {

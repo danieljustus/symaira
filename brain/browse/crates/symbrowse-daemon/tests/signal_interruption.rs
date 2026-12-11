@@ -36,7 +36,9 @@ mod unix {
         )
         .vault("probe");
 
-        let root = std::env::temp_dir().join(format!("sb-eintr-{}", std::process::id()));
+        // `short_socket_root` keeps `run/default.sock` inside the macOS
+        // `SUN_LEN` limit whatever `TMPDIR` the harness supplies (#1565).
+        let root = crate::common::short_socket_root("sb-eintr");
         let socket = root.join("run/default.sock");
         let server = Arc::new(
             Server::new(ServerOptions {

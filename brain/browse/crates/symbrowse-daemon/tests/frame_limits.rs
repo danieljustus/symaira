@@ -16,17 +16,12 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
 
 use symbrowse_daemon::{MAX_FRAME_BYTES, Response, Server, ServerOptions, codes, connect_unix};
-
-static NEXT: AtomicU64 = AtomicU64::new(1);
 
 struct Daemon {
     root: PathBuf,
@@ -37,11 +32,7 @@ struct Daemon {
 
 impl Daemon {
     fn start() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "sbd-frames-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let root = common::short_socket_root("sbd-frames");
         let socket = root.join("run/default.sock");
         let server = Arc::new(
             Server::new(ServerOptions {

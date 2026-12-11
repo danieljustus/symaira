@@ -24,6 +24,9 @@ struct ScriptedRunner {
     url: Arc<Mutex<String>>,
     apply_navigation: bool,
     evaluate_answer: String,
+    /// Where a committed `back`/`forward` step lands, when the fixture pages
+    /// have history entries.
+    history: Option<(String, String)>,
 }
 
 impl ScriptedRunner {
@@ -36,7 +39,15 @@ impl ScriptedRunner {
             url: Arc::new(Mutex::new(String::new())),
             apply_navigation: true,
             evaluate_answer: "\"https://example.test/\"".to_owned(),
+            history: None,
         }
+    }
+
+    /// Gives the tab a committed history entry in each direction, as a real
+    /// Safari tab does after two page loads.
+    fn with_history(mut self, back: &str, forward: &str) -> Self {
+        self.history = Some((back.to_owned(), forward.to_owned()));
+        self
     }
 
     fn with_create_answer(mut self, answer: &str) -> Self {
@@ -94,6 +105,22 @@ impl ScriptRunner for ScriptedRunner {
         }
         if script.contains("return URL") {
             return Ok(self.url.lock().expect("url lock").clone());
+        }
+        if self.apply_navigation
+            && let Some(target) = self.history.as_ref().and_then(|(back, forward)| {
+                if script.contains("history.back()") {
+                    Some(back)
+                } else if script.contains("history.forward()") {
+                    Some(forward)
+                } else {
+                    None
+                }
+            })
+        {
+            // The traversal commits before the next URL read, exactly like
+            // Safari answering the tab URL property after `history.back()`.
+            *self.url.lock().expect("url lock") = target.clone();
+            return Ok(String::new());
         }
         if script.contains("do JavaScript") {
             return Ok(self.evaluate_answer.clone());
@@ -365,6 +392,89 @@ impl ScriptRunner for StaticRunner {
     fn run(&self, _script: &str, _timeout: Duration) -> Result<String, AttachError> {
         Ok(self.0.to_owned())
     }
+}
+
+/// #1564: `back` and `forward` report the URL of the committed document, not
+/// the page the step left, in both directions.
+#[test]
+fn attach_history_steps_report_the_committed_url_in_both_directions() {
+    let runner = ScriptedRunner::new()
+        .with_url("https://example.test/second")
+        .with_history("https://example.test/", "https://example.test/second");
+    let mut engine = launched_engine(runner.clone()).with_poll_interval(Duration::from_millis(1));
+    engine.set_interactions_opt_in(true);
+
+    let back = engine
+        .navigation("back", Duration::from_secs(1))
+        .expect("back");
+    assert_eq!(
+        back.url, "https://example.test/",
+        "back reported the page it left"
+    );
+    assert_eq!(back.frame_id, "safari-live");
+
+    let forward = engine
+        .navigation("forward", Duration::from_secs(1))
+        .expect("forward");
+    assert_eq!(
+        forward.url, "https://example.test/second",
+        "forward reported the page it left"
+    );
+
+    let calls = runner.calls();
+    assert!(
+        calls.iter().any(|call| call.contains("history.back()")),
+        "back never reached the session tab: {calls:?}"
+    );
+    assert!(
+        calls.iter().any(|call| call.contains("history.forward()")),
+        "forward never reached the session tab: {calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .filter(|call| call.contains("return URL"))
+            .count()
+            >= 4,
+        "each step must re-read the committed tab URL: {calls:?}"
+    );
+}
+
+/// A step without an entry in that direction cannot change the tab, so it
+/// settles after the quiet window instead of reporting a stale URL instantly.
+#[test]
+fn attach_history_no_op_settles_after_the_quiet_window() {
+    let runner = ScriptedRunner::new().with_static_url("https://example.test/only");
+    let mut engine = launched_engine(runner).with_poll_interval(Duration::from_millis(1));
+    engine.set_interactions_opt_in(true);
+
+    let started = Instant::now();
+    let back = engine
+        .navigation("back", Duration::from_millis(60))
+        .expect("no-op back");
+    let elapsed = started.elapsed();
+    assert_eq!(back.url, "https://example.test/only");
+    assert!(
+        elapsed >= Duration::from_millis(60),
+        "no-op step returned before its quiet window: {elapsed:?}"
+    );
+}
+
+#[test]
+fn attach_history_steps_need_the_interaction_opt_in() {
+    let runner = ScriptedRunner::new();
+    let engine = launched_engine(runner.clone());
+    let error = engine
+        .navigation("back", Duration::from_secs(1))
+        .expect_err("script-backed history needs opt-in");
+    assert!(matches!(error, AttachError::Unsupported { .. }));
+    assert!(
+        !runner
+            .calls()
+            .iter()
+            .any(|call| call.contains("history.back()")),
+        "a refused step still reached the tab"
+    );
 }
 
 #[test]

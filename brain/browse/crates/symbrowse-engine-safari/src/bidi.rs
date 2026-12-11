@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     pin::Pin,
     process::{Child, Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use async_tungstenite::{tokio::connect_async, tungstenite::Message};
@@ -17,7 +17,7 @@ use symbrowse_engine::{Context, EvaluationResult, NavigationResult, Page};
 use tokio::time::timeout;
 use url::Url;
 
-use crate::attach::{NavigationPolicy, SafariPrerequisite};
+use crate::attach::{HISTORY_SETTLE_GRACE, NavigationPolicy, SafariPrerequisite};
 
 pub const ENGINE_KIND: &str = "safari-bidi";
 pub const DRIVER_PATH: &str = "/usr/bin/safaridriver";
@@ -702,6 +702,136 @@ impl BidiEngine {
             })
     }
 
+    /// Reload the page, or step through its history, and report the URL the
+    /// step settled on.
+    ///
+    /// BiDi's `history.back()`/`forward()` return before the traversal
+    /// commits, so a URL read right after the step described the page we came
+    /// from (#1564). The step is settled once the document changed (URL or
+    /// document time origin) and reports `complete`; a step with no entry in
+    /// that direction cannot change anything and settles after
+    /// [`HISTORY_SETTLE_GRACE`].
+    pub async fn navigation(
+        &mut self,
+        page: &Page,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<NavigationResult, BidiError> {
+        self.ensure_open()?;
+        let step = match command {
+            "back" => "history.back()",
+            "forward" => "history.forward()",
+            "reload" => "location.reload()",
+            other => {
+                return Err(BidiError::Unsupported {
+                    operation: format!("navigation {other:?}"),
+                });
+            }
+        };
+        let context = if page.id.is_empty() {
+            self.context.clone()
+        } else {
+            page.id.clone()
+        };
+        let started = Instant::now();
+        let before = self
+            .navigation_state(&context, remaining_budget(started, timeout))
+            .await?;
+        let before_url = field_str(&before, "url").to_owned();
+        let before_origin = before.get("time_origin").and_then(Value::as_f64);
+
+        let step_result = self.evaluate(page, step).await?;
+        if !step_result.exception_text.is_empty() {
+            return Err(BidiError::Protocol {
+                method: "script.evaluate".to_owned(),
+                code: "exception".to_owned(),
+                message: step_result.exception_text,
+            });
+        }
+
+        // A reload keeps its URL by definition, so it settles on the first
+        // committed read instead of waiting out the no-op grace.
+        let grace = if command == "reload" {
+            Duration::ZERO
+        } else {
+            HISTORY_SETTLE_GRACE.min(timeout)
+        };
+        let mut current = before_url.clone();
+        loop {
+            match self
+                .navigation_state(&context, remaining_budget(started, timeout))
+                .await
+            {
+                Ok(state) => {
+                    current = field_str(&state, "url").to_owned();
+                    let origin = state.get("time_origin").and_then(Value::as_f64);
+                    let ready = field_str(&state, "ready_state") == "complete";
+                    let changed = current != before_url || origin != before_origin;
+                    if ready && (changed || started.elapsed() >= grace) {
+                        return Ok(history_result(&context, current));
+                    }
+                }
+                // The traversal replaces the document, so a read can be
+                // refused while it commits; the deadline decides, not the
+                // first read.
+                Err(BidiError::Timeout { .. }) => {}
+                Err(error) => return Err(error),
+            }
+            if started.elapsed() >= timeout {
+                return Ok(history_result(&context, current));
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    /// One atomic read of the committed document's URL, document time origin
+    /// and readiness. The expression returns JSON text so the value survives
+    /// BiDi's remote-value encoding without object graph decoding.
+    async fn navigation_state(
+        &mut self,
+        context: &str,
+        budget: Duration,
+    ) -> Result<Value, BidiError> {
+        let session = self.session_mut()?;
+        let command = session.command(
+            "script.evaluate",
+            json!({
+                "expression": "JSON.stringify({url: location.href, time_origin: performance.timeOrigin, ready_state: document.readyState})",
+                "target": {"context": context},
+                "awaitPromise": true,
+                "resultOwnership": "none",
+            }),
+        );
+        let result = timeout(budget, command)
+            .await
+            .map_err(|_| BidiError::Timeout {
+                operation: "read navigation state".to_owned(),
+                timeout: budget,
+            })??;
+        if result.get("type").and_then(Value::as_str) == Some("exception") {
+            return Err(BidiError::Protocol {
+                method: "script.evaluate".to_owned(),
+                code: "exception".to_owned(),
+                message: result
+                    .get("exceptionDetails")
+                    .and_then(|details| details.get("text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            });
+        }
+        let text = result
+            .get("result")
+            .and_then(|remote| remote.get("value"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        serde_json::from_str(text).map_err(|error| BidiError::Protocol {
+            method: "script.evaluate".to_owned(),
+            code: "decode navigation state".to_owned(),
+            message: error.to_string(),
+        })
+    }
+
     pub async fn evaluate(
         &mut self,
         page: &Page,
@@ -862,6 +992,27 @@ impl BidiEngine {
     }
     fn session_mut(&mut self) -> Result<&mut DriverSession, BidiError> {
         self.session.as_mut().ok_or(BidiError::NotLaunched)
+    }
+}
+
+/// The operation budget left after `started`, never zero, so a command is
+/// always given a bounded but usable timeout.
+fn remaining_budget(started: Instant, timeout: Duration) -> Duration {
+    timeout
+        .saturating_sub(started.elapsed())
+        .max(Duration::from_millis(1))
+}
+
+fn field_str<'a>(state: &'a Value, key: &str) -> &'a str {
+    state.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn history_result(context: &str, url: String) -> NavigationResult {
+    NavigationResult {
+        frame_id: context.to_owned(),
+        loader_id: String::new(),
+        url,
+        error_text: String::new(),
     }
 }
 

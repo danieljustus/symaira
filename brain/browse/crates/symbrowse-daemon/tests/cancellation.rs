@@ -336,11 +336,10 @@ mod unix {
         panic!("secured socket was not created: {}", path.display());
     }
 
+    /// Each test gets its own root, and `short_socket_root` keeps
+    /// `run/default.sock` inside the macOS `SUN_LEN` limit whatever `TMPDIR`
+    /// the harness supplies (#1565).
     fn root(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "symbrowse-daemon-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ))
+        crate::common::short_socket_root(&format!("sbd-{name}"))
     }
 }

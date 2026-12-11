@@ -10,7 +10,7 @@ mod unix {
         path::{Path, PathBuf},
         sync::{
             Arc, Barrier,
-            atomic::{AtomicBool, AtomicU64, Ordering},
+            atomic::{AtomicBool, Ordering},
         },
         thread,
         time::{Duration, Instant},
@@ -20,8 +20,6 @@ mod unix {
         Client, ClientOptions, Frame, Response, Server, ServerError, ServerOptions, codes,
         connect_unix,
     };
-
-    static NEXT: AtomicU64 = AtomicU64::new(1);
 
     #[test]
     fn socket_lifecycle_permissions_status_and_stop() {
@@ -419,11 +417,7 @@ mod unix {
     fn caller_parent_mode_and_wrong_owner_stop_preserve_the_live_server() {
         use symbrowse_daemon::{SessionRegistry, SessionRegistryOptions};
 
-        let root = std::env::temp_dir().join(format!(
-            "sb{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let root = root("caller-parent");
         let caller = root.join("caller");
         fs::create_dir_all(&caller).unwrap();
         fs::set_permissions(&caller, fs::Permissions::from_mode(0o755)).unwrap();
@@ -553,10 +547,6 @@ mod unix {
     }
 
     fn root(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "symbrowse-daemon-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ))
+        crate::common::short_socket_root(&format!("sbd-{name}"))
     }
 }

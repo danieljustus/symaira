@@ -571,6 +571,76 @@ impl<R: ScriptRunner> AttachEngine<R> {
         Err(AttachError::NavigationDidNotSettle { target })
     }
 
+    /// Reload the tab, or step through its history, and report the URL the
+    /// step settled on.
+    ///
+    /// `history.back()` returns before Safari commits the traversal, so a URL
+    /// read right after it describes the page we just left (#1564). The step
+    /// is settled once the tab's committed URL changed; a step with no entry
+    /// in that direction cannot change anything and settles after
+    /// [`HISTORY_SETTLE_GRACE`]. A reload keeps its URL by definition and
+    /// settles on the first committed read.
+    ///
+    /// The step itself runs `do JavaScript`, so it needs the same explicit
+    /// interaction opt-in as any other script-backed operation.
+    pub fn navigation(
+        &self,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<NavigationResult, AttachError> {
+        self.ensure_open()?;
+        let step = match command {
+            "back" => "history.back()",
+            "forward" => "history.forward()",
+            "reload" => "location.reload()",
+            other => {
+                return Err(AttachError::Unsupported {
+                    operation: format!("navigation {other:?}"),
+                });
+            }
+        };
+        if !self.interactions_opt_in {
+            return Err(AttachError::Unsupported {
+                operation: format!("{command} (opt-in required)"),
+            });
+        }
+        let started = Instant::now();
+        // The URL property needs no Apple Events JavaScript permission, so
+        // reading it twice is the evidence that the traversal committed.
+        let reference = self.tab_reference()?;
+        let before = self.current_url_with_timeout(&reference, remaining(started, timeout))?;
+        self.evaluate_raw_with_timeout(step, remaining(started, timeout))?;
+
+        let grace = if command == "reload" {
+            Duration::ZERO
+        } else {
+            HISTORY_SETTLE_GRACE.min(timeout)
+        };
+        let mut current = before.clone();
+        while started.elapsed() < timeout {
+            match self.current_url_with_timeout(&reference, remaining(started, timeout)) {
+                Ok(url) => {
+                    current = url;
+                    if current != before || started.elapsed() >= grace {
+                        return Ok(history_result(current));
+                    }
+                }
+                // A tab still committing the traversal can answer with a
+                // transient runner failure; the deadline decides, not the
+                // first read.
+                Err(AttachError::TimedOut { .. }) => {}
+                Err(error) => return Err(error),
+            }
+            let sleep_for = self
+                .poll_interval
+                .min(timeout.saturating_sub(started.elapsed()));
+            if !sleep_for.is_zero() {
+                std::thread::sleep(sleep_for);
+            }
+        }
+        Ok(history_result(current))
+    }
+
     /// Evaluate fixed inspection expressions without enabling interaction scripts.
     pub fn evaluate(&self, expression: &str) -> Result<serde_json::Value, AttachError> {
         let expression = expression.trim();
@@ -778,6 +848,27 @@ impl<R: ScriptRunner> AttachEngine<R> {
                 .unwrap_or_else(|_| raw.trim_matches('"').to_owned()),
         )
     }
+}
+
+/// How long a history step may report an unchanged document before it counts
+/// as a no-op (`back` at the first entry, `forward` at the last one).
+pub(crate) const HISTORY_SETTLE_GRACE: Duration = Duration::from_millis(500);
+
+fn history_result(url: String) -> NavigationResult {
+    NavigationResult {
+        frame_id: "safari-live".to_owned(),
+        loader_id: "safari-live".to_owned(),
+        url,
+        error_text: String::new(),
+    }
+}
+
+/// The operation budget left after `started`, never zero, so a runner is
+/// always given a bounded but usable timeout.
+fn remaining(started: Instant, timeout: Duration) -> Duration {
+    timeout
+        .saturating_sub(started.elapsed())
+        .max(Duration::from_millis(1))
 }
 
 fn validate_web_target(target: &str) -> Result<String, AttachError> {
