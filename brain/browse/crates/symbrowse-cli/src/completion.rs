@@ -287,7 +287,9 @@ mod tests {
         );
         assert_eq!(
             complete_no_descriptions(&["state".into(), "".into()]),
-            "clean\nclear\nkey\nlist\nload\nsave\nshow\n:4\n"
+            // `check` is the Rust-only subcommand (#1548); the Go recording
+            // ends at `show` and `cli_oracle` declares it the same way.
+            "check\nclean\nclear\nkey\nlist\nload\nsave\nshow\n:4\n"
         );
     }
 }

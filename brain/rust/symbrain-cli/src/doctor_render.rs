@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use super::doctor_types::{
     ConfigCheck, DirCheck, DoctorReport, DuplicateCoreCheck, HarnessCheck, LinkCheck,
     MemoryDbCheck, PendingBackup, ProfileHandshake, ServerCheck, SkillsLibraryCheck,
-    SupersededCoreCheck,
+    SupersededCoreCheck, WorkerShadowCheck,
 };
 
 pub(super) fn human(w: &mut dyn Write, report: &DoctorReport) -> io::Result<()> {
@@ -56,6 +56,7 @@ pub(super) fn human(w: &mut dyn Write, report: &DoctorReport) -> io::Result<()> 
     }
     superseded_cores(w, &report.superseded_cores)?;
     duplicate_cores(w, &report.duplicate_cores)?;
+    worker_shadowing(w, &report.worker_shadowing)?;
     writeln!(w)?;
     if report.profiles.is_empty() {
         writeln!(
@@ -177,6 +178,48 @@ fn duplicate_cores(w: &mut dyn Write, cores: &[DuplicateCoreCheck]) -> io::Resul
         }
     }
     Ok(())
+}
+
+fn worker_shadowing(w: &mut dyn Write, checks: &[WorkerShadowCheck]) -> io::Result<()> {
+    if checks.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        w,
+        "  shadowed bundled workers (the copy that runs is not the one beside symbrain; nothing is removed):"
+    )?;
+    for check in checks {
+        writeln!(
+            w,
+            "    !  {:<10} runs {} ({}; {})",
+            check.name,
+            check.resolved,
+            version_text(&check.resolved_version),
+            check.resolved_origin
+        )?;
+        writeln!(
+            w,
+            "       shipped copy: {} ({})",
+            check.shipped,
+            version_text(&check.shipped_version)
+        )?;
+        if !check.remove_command.is_empty() {
+            writeln!(
+                w,
+                "       remove the {} copy with: {} — the shipped one then wins again",
+                check.resolved_origin, check.remove_command
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn version_text(version: &str) -> &str {
+    if version.is_empty() {
+        "version unknown"
+    } else {
+        version
+    }
 }
 
 fn dir(w: &mut dyn Write, label: &str, check: &DirCheck) -> io::Result<()> {

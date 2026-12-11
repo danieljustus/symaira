@@ -170,6 +170,16 @@ impl DaemonProxy {
     }
 
     fn call_inner(&mut self, tool: &ToolSpec, arguments: &Value) -> Result<Value, Box<ToolError>> {
+        let result = self.call_daemon(tool, arguments)?;
+        shape_result(tool, arguments, result)
+    }
+
+    /// Sends the tool's daemon command and returns the raw daemon payload.
+    ///
+    /// `call_inner` wraps this with the MCP-side safety shaping (`cookies_list`
+    /// names, bounded network payloads, inline screenshots) that the CLI never
+    /// needs because a human reads the output directly.
+    fn call_daemon(&mut self, tool: &ToolSpec, arguments: &Value) -> Result<Value, Box<ToolError>> {
         let session = arguments
             .get("session")
             .and_then(Value::as_str)
@@ -605,6 +615,28 @@ fn daemon_command(tool: &ToolSpec, input: &Value) -> String {
             _ => format!("get.{kind}"),
         };
     }
+    // `console`/`errors`/`dialog` carry a mode argument in their ToolSpec
+    // command (`.list`, `.status`) that the agent switches per call (#1552).
+    if matches!(tool.name, "console" | "errors") {
+        let verb = match input.get("kind").and_then(Value::as_str) {
+            Some("clear") => "clear",
+            _ => "list",
+        };
+        let family = if tool.name == "console" {
+            "console"
+        } else {
+            "errors"
+        };
+        return format!("{family}.{verb}");
+    }
+    if tool.name == "dialog" {
+        return match input.get("action").and_then(Value::as_str) {
+            Some("accept") => "dialog.accept".to_owned(),
+            Some("dismiss") => "dialog.dismiss".to_owned(),
+            Some("auto") => "dialog.auto".to_owned(),
+            _ => "dialog.status".to_owned(),
+        };
+    }
     tool.command.to_owned()
 }
 
@@ -706,6 +738,48 @@ fn daemon_args(tool: &ToolSpec, input: &Value) -> Option<Value> {
                 copy(name);
             }
         }
+        // ---- MCP additions (#1552): only daemon-visible arguments --------
+        "screenshot" => {
+            // `inline` is MCP-only; the image is attached after the daemon
+            // wrote the file, so it never travels through the socket.
+            for name in ["full", "selector", "format", "quality", "path"] {
+                copy(name);
+            }
+            return Some(Value::Object(args));
+        }
+        "console" | "errors" | "a11y" | "network_requests" | "state_list" | "flow_list" => {
+            // The daemon takes no arguments: console/errors switch command by
+            // `kind`, network filters and `limit` are applied here, and
+            // flow_list discovers on the daemon side.
+            return None;
+        }
+        "dialog" => {
+            for name in ["text", "mode"] {
+                copy(name);
+            }
+        }
+        "network_request" => copy("id"),
+        "state_show" | "state_save" | "state_load" => copy("name"),
+        "state_check" => {
+            copy("origin");
+            copy("name");
+        }
+        "auth_login" => {
+            copy("entry");
+            copy("url");
+        }
+        "handoff" => {
+            copy("reason");
+            copy("timeout");
+        }
+        "cookies_list" => copy("urls"),
+        "flow_run" => {
+            // `yaml` stays a plain string: MCP mode has no file access for the
+            // agent, so a flow source is always inline text.
+            for name in ["yaml", "inputs", "dry_run"] {
+                copy(name);
+            }
+        }
         _ => {
             for (name, value) in object {
                 if name != "session" && name != "max_tokens" {
@@ -761,6 +835,301 @@ fn copy_fetch_fields(input: &Map<String, Value>, output: &mut Map<String, Value>
         "retrieval_surface".to_owned(),
         Value::String("mcp".to_owned()),
     );
+}
+
+/// Cookie fields that may cross the MCP boundary: names and metadata only.
+///
+/// `cookies.list` on the daemon carries the cookie **values** because the CLI
+/// prints them for a human. An agent must never receive them (#1552), so the
+/// value is dropped here and cannot reappear through a later shaping step.
+const COOKIE_METADATA_FIELDS: [&str; 9] = [
+    "name",
+    "domain",
+    "path",
+    "expires",
+    "size",
+    "http_only",
+    "secure",
+    "session",
+    "same_site",
+];
+
+/// Largest screenshot the `inline` flag will embed (4 MiB of PNG).
+const MAX_INLINE_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Applies the MCP safety boundaries to the tools registered in #1552.
+///
+/// The daemon answers with the same payload the CLI renders; MCP clients get a
+/// reduced form: cookie values removed, network payloads bounded by `limit` and
+/// `max_tokens`, and screenshot bytes only when explicitly requested.
+fn shape_result(
+    tool: &ToolSpec,
+    arguments: &Value,
+    result: Value,
+) -> Result<Value, Box<ToolError>> {
+    match tool.name {
+        "cookies_list" => Ok(cookie_names_only(&result)),
+        "network_requests" => Ok(bound_requests(result, arguments)),
+        "network_request" => Ok(bound_request(result, arguments)),
+        "screenshot" => Ok(attach_inline_image(result, arguments)),
+        _ => Ok(result),
+    }
+}
+
+fn cookie_names_only(result: &Value) -> Value {
+    let cookies = result
+        .get("cookies")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let names: Vec<Value> = cookies
+        .iter()
+        .map(|cookie| {
+            let mut out = Map::new();
+            for field in COOKIE_METADATA_FIELDS {
+                if let Some(value) = cookie.get(field) {
+                    out.insert(field.to_owned(), value.clone());
+                }
+            }
+            Value::Object(out)
+        })
+        .collect();
+    json!({ "cookies": names, "count": names.len() })
+}
+
+/// Byte budget implied by the tool's `max_tokens` (4 bytes per token).
+fn mcp_budget_bytes(arguments: &Value) -> usize {
+    let tokens = arguments
+        .get("max_tokens")
+        .and_then(Value::as_i64)
+        .filter(|tokens| *tokens > 0)
+        .unwrap_or(MCP_DEFAULT_MAX_TOKENS);
+    usize::try_from(tokens).unwrap_or(0).saturating_mul(4)
+}
+
+fn serialized_len(value: &Value) -> usize {
+    serde_json::to_vec(value).map_or(0, |bytes| bytes.len())
+}
+
+fn bound_requests(result: Value, arguments: &Value) -> Value {
+    let Some(mut object) = result.as_object().cloned() else {
+        return result;
+    };
+    let mut requests: Vec<Value> = object
+        .get("requests")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let total = requests.len();
+    if let Some(filter) = arguments
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(str::to_lowercase)
+        .filter(|filter| !filter.is_empty())
+    {
+        requests.retain(|entry| {
+            entry
+                .get("url")
+                .and_then(Value::as_str)
+                .is_some_and(|url| url.to_lowercase().contains(&filter))
+        });
+    }
+    if let Some(kind) = arguments.get("type").and_then(Value::as_str) {
+        requests.retain(|entry| entry.get("type").and_then(Value::as_str) == Some(kind));
+    }
+    if let Some(method) = arguments.get("method").and_then(Value::as_str) {
+        requests.retain(|entry| {
+            entry
+                .get("method")
+                .and_then(Value::as_str)
+                .is_some_and(|value| value.eq_ignore_ascii_case(method))
+        });
+    }
+    if let Some(status) = arguments.get("status").and_then(Value::as_i64) {
+        requests.retain(|entry| entry.get("status").and_then(Value::as_i64) == Some(status));
+    }
+    let limit = usize::try_from(
+        arguments
+            .get("limit")
+            .and_then(Value::as_u64)
+            .filter(|limit| *limit > 0)
+            .unwrap_or(100),
+    )
+    .unwrap_or(usize::MAX);
+    let matched = requests.len();
+    let mut truncated = matched > limit;
+    requests.truncate(limit);
+    // Fit the token budget without re-serializing the whole array per entry.
+    let budget = mcp_budget_bytes(arguments);
+    let mut used = 2; // the enclosing brackets
+    let mut kept: Vec<Value> = Vec::with_capacity(requests.len());
+    for entry in requests.drain(..) {
+        let size = serialized_len(&entry) + 1; // entry plus separator
+        if used + size > budget {
+            truncated = true;
+            break;
+        }
+        used += size;
+        kept.push(entry);
+    }
+    object.insert("requests".into(), Value::Array(kept));
+    object.insert("count".into(), json!(matched));
+    object.insert("total".into(), json!(total));
+    if truncated {
+        object.insert("truncated".into(), Value::Bool(true));
+    }
+    Value::Object(object)
+}
+
+fn bound_request(result: Value, arguments: &Value) -> Value {
+    let budget = mcp_budget_bytes(arguments);
+    if serialized_len(&result) <= budget {
+        return result;
+    }
+    let Some(mut object) = result.as_object().cloned() else {
+        return result;
+    };
+    let Some(Value::Object(mut request)) = object.remove("request") else {
+        return Value::Object(object);
+    };
+    // Header values dominate the size; keep the first 20 names of each map and
+    // clip long values, which is enough to identify a request without flooding
+    // the agent's context with cookies or tokens echoed in headers.
+    for map_name in ["request_headers", "response_headers"] {
+        let Some(Value::Object(headers)) = request.remove(map_name) else {
+            continue;
+        };
+        let mut kept = Map::new();
+        for (name, value) in headers.into_iter().take(20) {
+            let clipped = match value {
+                Value::String(text) if text.chars().count() > 256 => {
+                    let mut clipped: String = text.chars().take(256).collect();
+                    clipped.push('…');
+                    Value::String(clipped)
+                }
+                other => other,
+            };
+            kept.insert(name, clipped);
+        }
+        request.insert(map_name.to_owned(), Value::Object(kept));
+    }
+    request.insert("truncated".into(), Value::Bool(true));
+    object.insert("request".into(), Value::Object(request));
+    let bounded = Value::Object(object);
+    if serialized_len(&bounded) <= budget {
+        return bounded;
+    }
+    // Still over budget: drop the header maps entirely rather than truncating
+    // the identifying fields (`id`, `url`, `status`, timing).
+    let mut bounded = bounded;
+    if let Value::Object(object) = &mut bounded
+        && let Some(Value::Object(request)) = object.get_mut("request")
+    {
+        request.remove("request_headers");
+        request.remove("response_headers");
+    }
+    bounded
+}
+
+fn attach_inline_image(result: Value, arguments: &Value) -> Value {
+    if !arguments
+        .get("inline")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return result;
+    }
+    let Some(mut object) = result.as_object().cloned() else {
+        return result;
+    };
+    let Some(path) = object
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        object.insert(
+            "inline_error".into(),
+            Value::String("daemon returned no screenshot path".to_owned()),
+        );
+        return Value::Object(object);
+    };
+    match fs::metadata(&path) {
+        Err(error) => {
+            object.insert(
+                "inline_error".into(),
+                json!(format!("stat {path}: {error}")),
+            );
+        }
+        Ok(metadata) if metadata.len() > MAX_INLINE_IMAGE_BYTES => {
+            object.insert(
+                "inline_error".into(),
+                json!(format!(
+                    "image is {} bytes, above the {} byte inline limit",
+                    metadata.len(),
+                    MAX_INLINE_IMAGE_BYTES
+                )),
+            );
+        }
+        Ok(_) => match fs::read(&path) {
+            Ok(bytes) => {
+                let format = object
+                    .get("format")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                object.insert(
+                    "inline_image".into(),
+                    json!({
+                        "data": base64_encode(&bytes),
+                        "media_type": image_media_type(&format, &path),
+                        "bytes": bytes.len(),
+                    }),
+                );
+            }
+            Err(error) => {
+                object.insert(
+                    "inline_error".into(),
+                    json!(format!("read {path}: {error}")),
+                );
+            }
+        },
+    }
+    Value::Object(object)
+}
+
+fn image_media_type(format: &str, path: &str) -> &'static str {
+    let jpeg = if format.is_empty() {
+        let lower = path.to_lowercase();
+        lower.ends_with(".jpeg") || lower.ends_with(".jpg")
+    } else {
+        format.eq_ignore_ascii_case("jpeg") || format.eq_ignore_ascii_case("jpg")
+    };
+    if jpeg { "image/jpeg" } else { "image/png" }
+}
+
+/// Standard base64 with padding; avoids a dependency for one call site.
+fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let first = u32::from(chunk[0]);
+        let second = chunk.get(1).copied().map_or(0, u32::from);
+        let third = chunk.get(2).copied().map_or(0, u32::from);
+        let triple = (first << 16) | (second << 8) | third;
+        out.push(char::from(ALPHABET[(triple >> 18) as usize & 0x3f]));
+        out.push(char::from(ALPHABET[(triple >> 12) as usize & 0x3f]));
+        out.push(if chunk.len() > 1 {
+            char::from(ALPHABET[(triple >> 6) as usize & 0x3f])
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            char::from(ALPHABET[triple as usize & 0x3f])
+        } else {
+            '='
+        });
+    }
+    out
 }
 
 fn budgeted_command(command: &str) -> bool {
@@ -923,6 +1292,17 @@ fn read_limited_line<R: BufRead>(
 mod tests {
     use super::*;
 
+    /// AF_UNIX paths are limited to ~104 bytes, and a build-directory TMPDIR
+    /// exceeds that (bind fails with "path must be shorter than SUN_LEN"), so
+    /// a deep temp root falls back to `/tmp`.
+    fn short_temp() -> std::path::PathBuf {
+        let base = std::env::temp_dir();
+        if base.as_os_str().len() > 40 {
+            std::path::PathBuf::from("/tmp")
+        } else {
+            base
+        }
+    }
     #[test]
     fn runtime_proxy_sends_daemon_frame_and_preserves_warnings() {
         use std::{
@@ -931,7 +1311,7 @@ mod tests {
             sync::mpsc,
         };
 
-        let path = std::env::temp_dir().join(format!("symbrowse-mcp-test-{}.sock", request_id()));
+        let path = short_temp().join(format!("symbrowse-mcp-test-{}.sock", request_id()));
         let listener = UnixListener::bind(&path).expect("bind daemon fixture socket");
         let (seen, receive) = mpsc::channel();
         let server = std::thread::spawn(move || {
@@ -1016,7 +1396,7 @@ mod tests {
 
         use std::os::unix::net::UnixListener;
 
-        let path = std::env::temp_dir().join(format!(
+        let path = short_temp().join(format!(
             "symbrowse-mcp-status-failure-{}.sock",
             request_id()
         ));
@@ -1180,7 +1560,7 @@ mod tests {
         };
 
         static NEXT_ROOT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let root = std::env::temp_dir().join(format!(
+        let root = short_temp().join(format!(
             "sm{}-{}",
             std::process::id(),
             NEXT_ROOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

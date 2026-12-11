@@ -76,7 +76,7 @@ pub fn dispatch(ctx: &mut Ctx<'_>, key: &str, args: &[String]) -> Outcome {
             }
             "mcp" => {
                 if ctx.flags.bool("list-profiles") {
-                    ctx.print(legacy::MCP_PROFILE_LIST);
+                    ctx.print(&legacy::mcp_profile_list());
                     Outcome::Done
                 } else {
                     let engine = ctx

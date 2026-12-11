@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// Directory of the running executable after resolving symlinks, so a
 /// Homebrew `bin/symbrain` link lands in the Cellar next to its workers.
-fn executable_dir() -> Option<PathBuf> {
+pub(crate) fn executable_dir() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()?
         .canonicalize()

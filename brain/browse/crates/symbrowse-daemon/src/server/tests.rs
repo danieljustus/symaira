@@ -18,6 +18,7 @@ fn operation_context_is_cancelled_after_its_deadline() {
         cancelled: Arc::new(AtomicBool::new(false)),
         shutdown: Arc::new(AtomicBool::new(false)),
         deadline: Instant::now() - Duration::from_millis(1),
+        pending_approval: Arc::new(Mutex::new(None)),
     };
     assert!(operation.remaining().is_zero());
     assert!(operation.is_cancelled());

@@ -13,7 +13,7 @@ use symbrowse_core::{
 };
 use time::OffsetDateTime;
 
-use crate::app::{CliError, Ctx, Handled, daemon_request, response_error};
+use crate::app::{CliError, Ctx, Handled, daemon_request_with_engine, response_error};
 
 const DEFAULT_MAX_CHARS: usize = 15_000;
 const NO_INPUT: u8 = 66;
@@ -820,11 +820,16 @@ pub fn read(ctx: &mut Ctx<'_>, args: &[String]) -> Handled {
     } else {
         None
     };
-    let response = daemon_request(
+    let engine = ctx
+        .flags
+        .changed("engine")
+        .then(|| ctx.flags.string("engine", ""));
+    let response = daemon_request_with_engine(
         &session,
         "read",
         Some(json!({"url": url, "engine_hint": engine_hint})),
         max_tokens,
+        engine.as_deref(),
     )?;
     if !response.success && response.error.is_none() {
         return Err(CliError::plain("read request failed"));

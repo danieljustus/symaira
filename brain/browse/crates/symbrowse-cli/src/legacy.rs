@@ -47,7 +47,55 @@ pub(crate) struct StateSuccess<'a> {
     data: &'a KeyInitResult,
 }
 
-pub(crate) const MCP_PROFILE_LIST: &str = "core     14 tools  Page interaction and reading: open, snapshot, click, fill, type, press, wait, read, get, find. The default profile.\n           tools: open, snapshot, click, fill, type, press, wait, read, get, find, fetch_url, fetch_batch, cache_get, wayback_snapshots\nnav       3 tools  History navigation: back, forward, reload.\n           tools: back, forward, reload\nstate     0 tools  Sessions, cookies, storage, state save/load, auth login. Tools land with the state milestone (v0.4.0).\nnetwork   0 tools  Routing, mocking, request inspection, HAR, headers, offline. Tools land with the network milestone (v1.0.0).\ndebug     0 tools  Console, errors, eval, a11y, diff, doctor. Tools land with the reach milestones (v1.0.0).\nflows     0 tools  Flow list/run/record. Tools land with the flows milestone (v0.6.0).\n";
+/// Profile summary for `symbrowse mcp --list-profiles`.
+///
+/// Generated from `registry::specs()` so the counts, the tool names and the
+/// registered surface cannot drift apart (#1552). The Go recording claimed
+/// `0 tools` for state, network, debug and flows because those profiles were
+/// placeholders; the frozen replay declares this one text change instead of
+/// editing the recording.
+pub(crate) fn mcp_profile_list() -> String {
+    const PROFILES: [(&str, &str); 6] = [
+        (
+            "core",
+            "Page interaction and reading: open, snapshot, click, fill, type, press, wait, read, get, find. The default profile.",
+        ),
+        (
+            "nav",
+            "History navigation and tabs: back, forward, reload, tab_list, tab_new, tab_switch, tab_close.",
+        ),
+        (
+            "state",
+            "Sessions, cookies, saved states and human handoff. Cookie values are never returned.",
+        ),
+        (
+            "network",
+            "Request inspection: network_requests and network_request, size-bounded.",
+        ),
+        (
+            "debug",
+            "Console, errors, eval, a11y, screenshots and dialogs.",
+        ),
+        (
+            "flows",
+            "Flow discovery and execution: flow_list, flow_run.",
+        ),
+    ];
+    let mut out = String::new();
+    for (profile, description) in PROFILES {
+        let names: Vec<&str> = registry::specs()
+            .iter()
+            .filter(|spec| spec.profile == profile)
+            .map(|spec| spec.name)
+            .collect();
+        out.push_str(&format!(
+            "{profile:<9}{:>2} tools  {description}\n           tools: {}\n",
+            names.len(),
+            names.join(", ")
+        ));
+    }
+    out
+}
 
 pub(crate) fn run_mcp(
     session: String,

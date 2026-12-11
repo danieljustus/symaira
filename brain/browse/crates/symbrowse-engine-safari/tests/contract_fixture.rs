@@ -60,7 +60,16 @@ struct NavigationRunner {
 
 impl ScriptRunner for NavigationRunner {
     fn run(&self, script: &str, _timeout: Duration) -> Result<String, AttachError> {
-        if script.contains("set URL of its document") {
+        if script.contains("make new tab") {
+            return Ok("77:3:1".to_owned());
+        }
+        if script.contains("repeat with i") {
+            return Ok("3".to_owned());
+        }
+        if script.contains("count of tabs of target_window") {
+            return Ok("9".to_owned());
+        }
+        if script.contains("set URL of ") {
             return Ok(String::new());
         }
         let mut reads = self.reads.lock().unwrap();
@@ -87,8 +96,10 @@ fn attach_navigation_settles_only_at_the_go_oracle_target() {
             reads: Arc::new(Mutex::new(0)),
         };
         let engine = AttachEngine::new(runner.clone())
+            .with_session_marker("oracle-navigation")
             .with_navigation_timeout(Duration::from_secs(1))
             .with_poll_interval(Duration::from_millis(1));
+        engine.launch().expect("attach launch opens its own tab");
         let page = engine.new_page(&engine.new_context().unwrap()).unwrap();
         let target = case["target"].as_str().unwrap();
         let result = engine

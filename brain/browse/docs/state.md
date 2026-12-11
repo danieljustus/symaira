@@ -81,6 +81,37 @@ encryption is visible, not silent. If an existing encrypted state is re-saved
 without a key, the daemon emits a warning and writes the plaintext fallback;
 restore the key before re-saving when encryption must be retained.
 
+## Signed-in precheck (`state check`)
+
+Before a long task spends minutes on a login flow, `state check` answers one
+question from cookie **metadata** only: would this origin still be signed in?
+
+```bash
+symbrowse state check work --origin app.example.com     # saved state, reads the file
+symbrowse state check --origin app.example.com          # live session, CDP cookie store
+symbrowse state check work --origin app.example.com --json
+```
+
+- Verdict `signed_in: yes | no | unknown`. `yes` needs at least one unexpired
+  cookie for the origin; `no` means cookies exist but all are expired;
+  `unknown` means the state holds no cookie for that origin at all.
+- The report carries the match count, valid/expired/session-only counts, the
+  earliest expiry **and the cookie it belongs to**, and the names of expired
+  and session-only cookies. Cookie values are never part of the result, the
+  text output or the journal.
+- The `--origin` value may be a bare host (`app.example.com`), a host with a
+  port, or a full URL; only the host is compared against cookie domains, with
+  the usual domain/path rules.
+- A named state is read from `$XDG_STATE_HOME/symbrowse/states/<name>.json`
+  (or the macOS cache path) without starting a browser and without navigating.
+  The `--session` variant asks the running daemon for `Network.getCookies` of
+  the live session; it never navigates either.
+- Exit codes: `0` = yes, `1` = no or a usage/IO error (the error text says
+  which), `2` = `unknown` or a missing `--origin`. Scripts can branch on the
+  verdict without parsing output.
+- The MCP server exposes the same check as the `state_check` tool in the
+  `state` profile.
+
 ## Migration
 
 There is no background migration. Existing version 1 and 2 files are readable

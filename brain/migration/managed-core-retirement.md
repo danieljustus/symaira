@@ -31,6 +31,15 @@ binaries in outdated versions).
   configured worker "was not found beside symbrain" only when no shipped copy
   exists at all (neither beside `symbrain` nor on `PATH`). None of them deletes
   anything.
+- `symbrain doctor`: `shadowed bundled workers` section / `worker_shadowing`
+  JSON (only present when a worker ships beside `symbrain` and the resolution
+  starts a different copy: a verified `--from-source` build or an older `PATH`
+  copy). It shows both paths, both `version` outputs and the `rm -f` line for
+  the winning copy — the managed binary with its `<binary>.provenance.json`
+  sidecar, or the `PATH` copy. `setup --fix --force-release` is deliberately not
+  named there: the manifest pins no worker, so the command can neither restore
+  nor remove one. Without a shipped copy beside the executable the check stays
+  silent.
 
 Trust boundary of the `--from-source` preference: the sidecar hash catches a
 binary that was swapped or corrupted without its sidecar, but binary and sidecar
@@ -45,6 +54,9 @@ is outside what this tool defends against.
 (beside `symbrain`, or on `PATH` via Homebrew) wins at run time. `doctor` shows
 the winner and `rm -f <copy> <copy>.provenance.json`; when no shipped copy exists
 it keeps the managed one and names `brew install danieljustus/tap/<formula>`.
+The exception is a managed copy that still verifies as a `--from-source` build:
+it keeps the lookup precedence, and `doctor` shows it under `shadowed bundled
+workers` with the `rm -f` line of the binary and its sidecar.
 There is no published release between this change and the unified release
 pipeline (R2b), so no user sees an intermediate state.
 
@@ -77,8 +89,9 @@ mismatched core is covered natively by `setup_repair_native` and
 checks the rewrite against both sealed transcripts.
 
 Tests: `rust/symbrain-cli/tests/superseded_managed_copies.rs`,
+`rust/symbrain-cli/tests/worker_shadowing.rs`,
 `symbrain-managed/src/{manifest,superseded}.rs`, `symbrain-broker/src/locate.rs`,
-`symbrain-cli/src/doctor_superseded.rs`.
+`symbrain-cli/src/doctor_superseded.rs`, `symbrain-cli/src/doctor_worker_shadowing.rs`.
 
 ## Drift check
 

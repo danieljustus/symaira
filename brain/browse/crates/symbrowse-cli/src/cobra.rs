@@ -90,6 +90,194 @@ fn convert(raw: &RawFlag) -> Flag {
     }
 }
 
+/// Commands that are newer than the frozen Go tree (#1548).
+///
+/// `tree.json` is a byte-frozen Go recording, so a Rust-only command is added
+/// here rather than in the fixture. `crates/symbrowse-cli/tests/help_oracle.rs`
+/// declares the one help line this adds to `state --help`, exactly like the
+/// retired `compat-sidecar` line it removes.
+const STATE_CHECK_HELP: &str = "Check whether a saved state or the live session is signed in for an origin\n\nUsage:\n  symbrowse state check [name] --origin <host> [flags]\n\nFlags:\n  -h, --help             help for check\n      --origin string    origin host to check, e.g. app.example.com (required)\n\nGlobal Flags:\n      --json             print the unified machine-readable output envelope (shorthand for --output json)\n      --output string    output format: text, json or yaml (--json is shorthand for --output json) (default \"text\")\n      --session string   session name (default \"default\")\n\n";
+
+/// The `state --help` line the Rust-only command adds below `Available Commands:`.
+pub const STATE_CHECK_LISTING: &str =
+    "  check       Check whether a saved state or the live session is signed in for an origin\n";
+
+/// `search` is newer than the frozen Go tree (#1556): the Go binary had no web
+/// search. Its help is authored here and declared as a Rust-only addition, in
+/// the recorded Cobra layout (flags sorted, usage column padded like pflag).
+const SEARCH_HELP: &str = "Search keyless search engines through the session engine and merge the results.\n\nSources are rendered result pages (DuckDuckGo HTML, Mojeek) fetched through the\nsession browser engine plus the keyless Wikipedia search API fetched statically.\nResults are de-duplicated by normalized URL and ranked with reciprocal rank\nfusion. Every source reports its own status: ok, challenge, error or timeout.\n\nUsage:\n  symbrowse search <query> [flags]\n\nFlags:\n      --engine string    browser engine for the session daemon: chrome, firefox, safari-attach or safari-bidi\n  -h, --help             help for search\n      --limit int        maximum number of merged results per source and in total (default 10)\n      --session string   session name (default \"default\")\n      --sources string   comma-separated sources (default \"duckduckgo,mojeek,wikipedia\")\n\nGlobal Flags:\n      --json            print the unified machine-readable output envelope (shorthand for --output json)\n      --output string   output format: text, json or yaml (--json is shorthand for --output json) (default \"text\")\n\n";
+
+/// The root `--help` line the Rust-only command adds below `Core Commands:`.
+pub const SEARCH_LISTING: &str =
+    "  search         Search keyless engines through the session engine and merge the results\n";
+
+/// Adds the `--engine` line to a recorded command help (#1556).
+///
+/// The recorded help is the Go text with its pflag column padding, so the new
+/// line is padded to the description column the `-h, --help` line already uses
+/// and inserted where pflag would sort it: in front of the first long flag whose
+/// name is greater than `engine`. A help text without a `Flags:` block is
+/// returned unchanged.
+fn with_engine_flag(help: &str) -> String {
+    const ENGINE: &str = "      --engine string";
+    let Some(block_at) = help.find("\nFlags:\n") else {
+        return help.to_owned();
+    };
+    let block_start = block_at + "\nFlags:\n".len();
+    let block = match help[block_start..].find("\n\n") {
+        Some(end) => &help[block_start..block_start + end],
+        None => &help[block_start..],
+    };
+    let mut column = None;
+    let mut insert_at = None;
+    for (offset, line) in block.split_inclusive('\n').scan(block_start, |at, line| {
+        let start = *at;
+        *at += line.len();
+        Some((start, line))
+    }) {
+        if column.is_none()
+            && let Some(usage_at) = line.find("help for ")
+        {
+            column = Some(usage_at);
+        }
+        if let Some(name) = line
+            .split("--")
+            .nth(1)
+            .and_then(|rest| rest.split([' ', '\n', ',']).next())
+            && name > "engine"
+            && insert_at.is_none()
+        {
+            insert_at = Some(offset);
+        }
+    }
+    let Some(column) = column else {
+        return help.to_owned();
+    };
+    let mut padded = ENGINE.to_owned();
+    padded.push_str(&" ".repeat(column.saturating_sub(ENGINE.len()).max(1)));
+    padded.push_str(
+        "browser engine for the session daemon: chrome, firefox, safari-attach or safari-bidi\n",
+    );
+    let mut out = help.to_owned();
+    out.insert_str(insert_at.unwrap_or(block_start), &padded);
+    out
+}
+
+fn add_rust_only_commands(nodes: &mut Vec<Node>, by_path: &HashMap<Vec<String>, usize>) {
+    let state_path = vec!["state".to_owned()];
+    let show_path = vec!["state".to_owned(), "show".to_owned()];
+    let state = by_path
+        .get(&state_path)
+        .copied()
+        .expect("frozen tree has state");
+    let sibling = by_path
+        .get(&show_path)
+        .copied()
+        .expect("frozen tree has state show");
+    let inherited = nodes[sibling].inherited.clone();
+    let index = nodes.len();
+    nodes.push(Node {
+        path: vec!["state".to_owned(), "check".to_owned()],
+        help: STATE_CHECK_HELP.to_owned(),
+        aliases: Vec::new(),
+        children: Vec::new(),
+        flags: vec![
+            Flag {
+                name: "help".into(),
+                short: Some(b'h'),
+                ty: FlagType::Bool,
+            },
+            Flag {
+                name: "origin".into(),
+                short: None,
+                ty: FlagType::String,
+            },
+        ],
+        inherited,
+        use_name: "check".to_owned(),
+    });
+    let help = nodes[state].help.replacen(
+        "Available Commands:\n",
+        &format!("Available Commands:\n{STATE_CHECK_LISTING}"),
+        1,
+    );
+    nodes[state].help = help;
+    let mut children = std::mem::take(&mut nodes[state].children);
+    children.push(index);
+    children.sort_by(|a, b| nodes[*a].use_name.cmp(&nodes[*b].use_name));
+    nodes[state].children = children;
+    add_search_command(nodes);
+}
+
+/// `search` (#1556) is a root command newer than the frozen Go tree.
+///
+/// Its own flags carry `--session` like every recorded leaf command, and the
+/// inherited pair is the two recorded global flags. The root help gains one
+/// listing line in the `Core Commands:` group, declared by
+/// [`SEARCH_LISTING`] and removed again by the help and CLI oracle deltas.
+fn add_search_command(nodes: &mut Vec<Node>) {
+    let index = nodes.len();
+    nodes.push(Node {
+        path: vec!["search".to_owned()],
+        help: SEARCH_HELP.to_owned(),
+        aliases: Vec::new(),
+        children: Vec::new(),
+        flags: vec![
+            Flag {
+                name: "engine".into(),
+                short: None,
+                ty: FlagType::String,
+            },
+            Flag {
+                name: "help".into(),
+                short: Some(b'h'),
+                ty: FlagType::Bool,
+            },
+            Flag {
+                name: "limit".into(),
+                short: None,
+                ty: FlagType::Int,
+            },
+            Flag {
+                name: "session".into(),
+                short: None,
+                ty: FlagType::String,
+            },
+            Flag {
+                name: "sources".into(),
+                short: None,
+                ty: FlagType::String,
+            },
+        ],
+        inherited: vec![
+            Flag {
+                name: "json".into(),
+                short: None,
+                ty: FlagType::Bool,
+            },
+            Flag {
+                name: "output".into(),
+                short: None,
+                ty: FlagType::String,
+            },
+        ],
+        use_name: "search".to_owned(),
+    });
+    let root_index = nodes
+        .iter()
+        .position(|node| node.path.is_empty())
+        .expect("tree has a root");
+    nodes[root_index].help = nodes[root_index].help.replacen(
+        "  scrollintoview Scroll an element into the visible viewport\n",
+        &format!("  scrollintoview Scroll an element into the visible viewport\n{SEARCH_LISTING}"),
+        1,
+    );
+    let mut children = std::mem::take(&mut nodes[root_index].children);
+    children.push(index);
+    children.sort_by(|a, b| nodes[*a].use_name.cmp(&nodes[*b].use_name));
+    nodes[root_index].children = children;
+}
+
 impl Tree {
     /// Loads the embedded tree and removes retired commands.
     pub fn load() -> Self {
@@ -130,6 +318,20 @@ impl Tree {
                     ty: FlagType::Bool,
                 });
             }
+            // Per-command engine selection (#1556): `open`, `goto`, `read` and
+            // `snapshot` accept the same engine name the daemon does. The flag
+            // line is added to the recorded help in pflag layout; the help
+            // oracle drops it on both sides like the `search` listing.
+            if node.path.len() == 1
+                && matches!(node.path[0].as_str(), "open" | "goto" | "read" | "snapshot")
+            {
+                flags.push(Flag {
+                    name: "engine".into(),
+                    short: None,
+                    ty: FlagType::String,
+                });
+                help = with_engine_flag(&help);
+            }
             let use_name = node
                 .path
                 .last()
@@ -160,6 +362,7 @@ impl Tree {
             children.sort_by(|a, b| nodes[*a].use_name.cmp(&nodes[*b].use_name));
             nodes[parent].children = children;
         }
+        add_rust_only_commands(&mut nodes, &by_path);
         Self { nodes }
     }
 
@@ -410,7 +613,8 @@ pub fn args_validator(path: &[String]) -> ArgSpec {
         "batch" | "eval" => ArgSpec::Arbitrary,
         "open" | "goto" | "back" | "forward" | "reload" | "wait" | "read" | "screenshot"
         | "a11y" | "tab new" | "tab close" | "dialog accept" | "network unroute"
-        | "set offline" => ArgSpec::Max(1),
+        | "set offline" | "state check" => ArgSpec::Max(1),
+        "search" => ArgSpec::Exact(1),
         "check" | "click" | "dblclick" | "fill" | "focus" | "hover" | "press" | "scroll"
         | "scrollintoview" | "select" | "type" | "uncheck" | "find" | "cookies set"
         | "set device" | "get text" | "get html" | "get value" | "get attr" | "get title"

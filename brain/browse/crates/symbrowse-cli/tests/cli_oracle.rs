@@ -401,6 +401,99 @@ fn localize_socket_dir(text: &str) -> String {
     )
 }
 
+/// `symbrowse mcp --list-profiles` renders the registered surface, so it is
+/// longer than the Go recording, which advertised `0 tools` for state, network,
+/// debug and flows (#1552). The recorded bytes stay frozen: this collapses the
+/// profile block on both sides (raw text and JSON-escaped batch output) so the
+/// rest of the stdout still compares exactly. `mcp --list-profiles` content is
+/// pinned separately in the CLI unit tests against the registry.
+fn normalize_profile_list(text: &str) -> String {
+    const TOKEN: &str = "<PROFILE_LIST>";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("core     ") {
+        out.push_str(&rest[..start]);
+        let block = &rest[start..];
+        let Some(flows) = block.find("flows     ") else {
+            break;
+        };
+        let tail = &block[flows..];
+        let Some((at, width)) = line_end(tail) else {
+            break;
+        };
+        // The block ends with the `flows` header line plus its `tools:`
+        // continuation line, exactly like every other profile.
+        let mut stop = at + width;
+        if tail[stop..].starts_with("           tools: ")
+            && let Some((relative, width)) = line_end(&tail[stop..])
+        {
+            stop += relative + width;
+        }
+        out.push_str(TOKEN);
+        rest = &tail[stop..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Offset and width of the first line break in `text`, accepting both the raw
+/// newline and its JSON-escaped form used inside batch output.
+fn line_end(text: &str) -> Option<(usize, usize)> {
+    let real = text.find('\n').map(|at| (at, 1));
+    let escaped = text.find("\\n").map(|at| (at, 2));
+    match (real, escaped) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+        (a, b) => a.or(b),
+    }
+}
+
+/// `--engine` is a Rust-only flag on `open`, `goto`, `read` and `snapshot`
+/// (#1556), so the recorded help and completion rows cannot mention it. Drop
+/// flag and completion lines on both sides; the flag's presence in help and in
+/// completion is pinned in `search_cli.rs`.
+fn strip_rust_only_flags(text: &str) -> String {
+    const HELP: &str = "      --engine string";
+    const COMPLETION: &str = "--engine\t";
+    let mut out = text.to_owned();
+    for line_break in ["\n", "\\n"] {
+        for needle in [HELP, COMPLETION] {
+            let needle = format!("{line_break}{needle}");
+            while let Some(at) = out.find(&needle) {
+                let start = at + line_break.len();
+                let end = line_end(&out[start..])
+                    .map_or(out.len(), |(relative, width)| start + relative + width);
+                out.replace_range(start..end, "");
+            }
+        }
+    }
+    out
+}
+
+/// `state check` is a Rust-only subcommand (#1548) and `search` a Rust-only
+/// root command (#1556), so the Go recording cannot list them. Drop their
+/// listing lines from both sides, keeping every other byte of the recorded
+/// help; the commands' own help and output are pinned in `state_check.rs` and
+/// `search_cli.rs`. `search` is shorter than the widest name of its group, so
+/// removing the line leaves the recorded column layout untouched.
+fn strip_rust_only_commands(text: &str) -> String {
+    const NESTED: &str = "  check       ";
+    const ROOT: &str = "  search         ";
+    const COMPLETION: &str = "search\t";
+    let mut out = text.to_owned();
+    for (line_break, tab) in [("\n", "\t"), ("\\n", "\\t")] {
+        for needle in [NESTED, ROOT, COMPLETION] {
+            let needle = format!("{line_break}{}", needle.replace('\t', tab));
+            while let Some(at) = out.find(&needle) {
+                let start = at + line_break.len();
+                let end = line_end(&out[start..])
+                    .map_or(out.len(), |(relative, width)| start + relative + width);
+                out.replace_range(start..end, "");
+            }
+        }
+    }
+    out
+}
+
 /// Untagged scenarios whose recorded outcome depends on a macOS-only facility.
 /// `state-key-init-env` expects the Keychain lookup through `security` to
 /// fail; other platforms have no Keychain step and report the environment key.
@@ -408,6 +501,93 @@ fn localize_socket_dir(text: &str) -> String {
 /// derives the daemon socket from `$HOME`; elsewhere `$XDG_RUNTIME_DIR` or the
 /// user cache directory is used (`spec::socket_base_dir` covers both branches).
 const UNTAGGED_DARWIN_ONLY: &[&str] = &["state-key-init-env", "home-empty-open"];
+
+/// A frozen Go row that records the inspection decode bug of #1547, with the
+/// documented corrected observation.
+struct TextInspectionDeviation {
+    id: &'static str,
+    exit: i64,
+    stdout: &'static str,
+    stderr: &'static str,
+}
+
+/// Frozen rows whose text mode read `data["value"]` although the daemon answers
+/// an inspection under the kind's own key (`{"url": …}`, `{"count": 3}`,
+/// `{"visible": true}`) or as a bare scalar, so the recorded stderr is
+/// `decode inspection value: unexpected end of JSON input`. The oracle binary
+/// that recorded the corpus cannot be re-run and the bytes stay frozen; the
+/// Rust CLI prints the answered value (`get`/`is` text mode, #1547) and the
+/// rows below pin that corrected observation instead. `args-get-text-dd`
+/// pins `--` argument acceptance and answered the recorder's generic
+/// `{"ok": true}` payload, which now prints as a Go value like any other.
+const TEXT_INSPECTION_DEVIATIONS: &[TextInspectionDeviation] = &[
+    TextInspectionDeviation {
+        id: "get-url.text",
+        exit: 0,
+        stdout: "https://example.com/\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-title.text",
+        exit: 0,
+        stdout: "T\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-count.text",
+        exit: 0,
+        stdout: "3\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-text.text",
+        exit: 0,
+        stdout: "hello\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-html.text",
+        exit: 0,
+        stdout: "<b>x</b>\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-box.text",
+        exit: 0,
+        stdout: "map[height:4 width:3 x:1 y:2]\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-styles.text",
+        exit: 0,
+        stdout: "map[color:red]\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "args-get-text-dd",
+        exit: 0,
+        stdout: "map[ok:true]\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "is-visible.text",
+        exit: 0,
+        stdout: "true\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "is-enabled.text",
+        exit: 0,
+        stdout: "true\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "is-checked.text",
+        exit: 1,
+        stdout: "false\n",
+        stderr: "state checked is false\n",
+    },
+];
 
 fn platform_mismatch(scenario: &Value) -> bool {
     let darwin_only = scenario
@@ -419,6 +599,59 @@ fn platform_mismatch(scenario: &Value) -> bool {
             .and_then(Value::as_str)
             .is_some_and(|id| UNTAGGED_DARWIN_ONLY.contains(&id));
     darwin_only && !cfg!(target_os = "macos")
+}
+
+/// Doctor gained Safari automation checks after the Go oracle was recorded:
+/// which safaridriver processes hold Safari's single automation session and
+/// which Safari engine is therefore usable (#1550, #1553). The recorded bytes
+/// stay frozen, so these newer checks are removed from both sides before the
+/// comparison; their own behaviour is covered by the Safari engine and doctor
+/// unit tests. JSON mode is compared canonically because `serde_json` without
+/// `preserve_order` cannot reproduce Go's field order.
+const DOCTOR_ADDITION_NAMES: &[&str] = &["safari_driver", "safari_automation", "safari_engine"];
+
+fn strip_doctor_additions(text: &str) -> String {
+    let mut output = String::new();
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches('\n');
+        if body.trim_start().starts_with('{') {
+            let Ok(mut value) = serde_json::from_str::<Value>(body) else {
+                return text.to_owned();
+            };
+            if let Some(checks) = value
+                .pointer_mut("/data/checks")
+                .and_then(Value::as_array_mut)
+            {
+                checks.retain(|check| {
+                    !DOCTOR_ADDITION_NAMES
+                        .contains(&check.get("name").and_then(Value::as_str).unwrap_or(""))
+                });
+                let status = if checks.iter().any(|check| check["status"] == "fail") {
+                    "fail"
+                } else if checks.iter().any(|check| check["status"] == "warn") {
+                    "warn"
+                } else {
+                    "pass"
+                };
+                if let Some(data) = value.get_mut("data").and_then(Value::as_object_mut) {
+                    data.insert("status".to_owned(), serde_json::json!(status));
+                }
+            }
+            output.push_str(&serde_json::to_string(&value).unwrap_or_default());
+            output.push('\n');
+            continue;
+        }
+        let check_name = body
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("] "))
+            .and_then(|(_, rest)| rest.split_once(':'))
+            .map(|(name, _)| name);
+        if check_name.is_some_and(|name| DOCTOR_ADDITION_NAMES.contains(&name)) {
+            continue;
+        }
+        output.push_str(line);
+    }
+    output
 }
 
 #[test]
@@ -443,17 +676,35 @@ fn rust_cli_matches_frozen_go_cli_observations() {
         compared += 1;
         let got = run_scenario(scenario);
         let want = &scenario["expected"];
-        let want_stdout =
-            localize_socket_dir(&strip_retired(want["stdout"].as_str().unwrap_or_default()));
-        let want_stderr = want["stderr"].as_str().map(localize_socket_dir);
-        let mut diffs = Vec::new();
-        if want["exit"].as_i64() != Some(got.exit) {
-            diffs.push(format!("exit: want {} got {}", want["exit"], got.exit));
+        let mut want_exit = want["exit"].as_i64();
+        let mut want_stdout = strip_rust_only_commands(&normalize_profile_list(
+            &localize_socket_dir(&strip_retired(want["stdout"].as_str().unwrap_or_default())),
+        ));
+        let mut want_stderr = want["stderr"].as_str().map(localize_socket_dir);
+        if let Some(row) = TEXT_INSPECTION_DEVIATIONS.iter().find(|row| row.id == id) {
+            want_exit = Some(row.exit);
+            want_stdout = row.stdout.to_owned();
+            want_stderr = Some(row.stderr.to_owned());
         }
-        if want_stdout != got.stdout {
+        let want_stdout = strip_rust_only_flags(&want_stdout);
+        let got_stdout = strip_rust_only_commands(&normalize_profile_list(&got.stdout));
+        let got_stdout = strip_rust_only_flags(&got_stdout);
+        let (want_stdout, got_stdout) = if id.starts_with("doctor-") {
+            (
+                strip_doctor_additions(&want_stdout),
+                strip_doctor_additions(&got_stdout),
+            )
+        } else {
+            (want_stdout, got_stdout)
+        };
+        let mut diffs = Vec::new();
+        if want_exit != Some(got.exit) {
+            diffs.push(format!("exit: want {want_exit:?} got {}", got.exit));
+        }
+        if want_stdout != got_stdout {
             diffs.push(format!(
                 "stdout:\n  want {want_stdout:?}\n  got  {:?}",
-                got.stdout
+                got_stdout
             ));
         }
         if want_stderr.as_deref() != Some(got.stderr.as_str()) {
@@ -497,7 +748,7 @@ fn rust_cli_matches_frozen_go_cli_observations() {
                 id.to_owned(),
                 serde_json::json!({
                     "argv": scenario["argv"],
-                    "want": {"exit": want["exit"], "stdout": want_stdout, "stderr": want["stderr"], "frames": want["frames"]},
+                    "want": {"exit": want_exit, "stdout": want_stdout, "stderr": want_stderr, "frames": want["frames"]},
                     "got": {"exit": got.exit, "stdout": got.stdout, "stderr": got.stderr, "frames": got.frames},
                 }),
             );
@@ -527,4 +778,31 @@ fn rust_cli_matches_frozen_go_cli_observations() {
             .collect::<Vec<_>>()
             .join("\n\n")
     );
+}
+
+/// The deviations above are only legitimate while the frozen rows really
+/// record the #1547 decode failure; a re-recorded corpus must drop them.
+#[test]
+fn inspection_deviations_still_describe_the_frozen_bug() {
+    let oracle: Value = serde_json::from_str(ORACLE).expect("oracle json");
+    let scenarios = oracle["scenarios"].as_array().expect("scenarios");
+    for row in TEXT_INSPECTION_DEVIATIONS {
+        let scenario = scenarios
+            .iter()
+            .find(|scenario| scenario["id"] == row.id)
+            .unwrap_or_else(|| panic!("{} is not a frozen scenario", row.id));
+        let expected = &scenario["expected"];
+        assert_eq!(
+            expected["stdout"].as_str(),
+            Some(""),
+            "{} no longer records the #1547 decode bug; drop the deviation",
+            row.id
+        );
+        assert_eq!(
+            expected["stderr"].as_str(),
+            Some("decode inspection value: unexpected end of JSON input\n"),
+            "{} no longer records the #1547 decode bug; drop the deviation",
+            row.id
+        );
+    }
 }

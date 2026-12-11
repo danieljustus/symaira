@@ -47,6 +47,7 @@ Konvention (`internal/exitcodes`); die Zuordnung `code → exit code` steht in
 | `session_user_control` | Mensch kontrolliert die Session; kein implizites Takeover | 6 conflict | conflict |
 | `session_inactive` | Session ist beendet oder abgelaufen | 5 not_found | not_found |
 | `handoff_timeout` | Übergabe ist abgelaufen und wurde verweigert | 1 generic | unavailable |
+| `approval_timeout` | Bestätigungspflichtige Aktion hat ihr Deadline erreicht, während die Freigabe noch ausstand | 1 generic | unavailable |
 | `not_found` | Angeforderte Ressource existiert nicht | 5 not_found | not_found |
 | `auth` | Authentifizierung fehlgeschlagen | 3 no_auth | auth |
 | `permission` | Operation nicht erlaubt | 4 forbidden | permission |
@@ -56,7 +57,32 @@ Konvention (`internal/exitcodes`); die Zuordnung `code → exit code` steht in
 | `config` | Konfiguration ungültig oder nicht lesbar | 9 config | config |
 | `conflict` | Operation kollidiert mit dem aktuellen Zustand | 6 conflict | conflict |
 | `unavailable` | Benötigter Dienst oder Ressource nicht verfügbar | 1 generic | unavailable |
+| `safari_automation_busy` | Safaris einzige Automationssitzung ist von einem anderen Prozess belegt (`safaridriver --mcp`/`--bidi`) | 6 conflict | conflict |
 | `internal` | Unerwarteter interner Fehler (Fallback) | 7 software | internal |
+
+## `approval_timeout`
+
+`eval`, `submit`, `auth.login`, `download`, `upload` und `network-mock` sind je
+nach Modus standardmäßig `confirm` (siehe `symbrowse policy explain`). Bleibt
+die Freigabe bis zur Frist unbeantwortet, antwortet der Daemon mit
+`approval_timeout` statt des generischen `operation_timeout`:
+
+- Die Meldung nennt die ausstehende Approval-ID, den Prüfbefehl
+  `symbrowse oob status --session <session>` und die Allow-Regel für
+  `policy.toml` im State-Dir (`[[rules]] class = "eval" domain = "<host>"
+  decision = "allow"`). Ein `*`-Wildcard gibt es in Policy-Regeln nicht; die
+  Regel gilt für den Host des Ziels.
+- `details.approval_id`, `details.command`, `details.class` und
+  `details.target` tragen dieselben Angaben maschinenlesbar; `retryable` ist
+  `false`, `requires_user_confirmation` ist `true`.
+- CLI-Exit-Code: **1**, JSON-Code `approval_timeout`. Das MCP-Tool-Result trägt
+  denselben Code in `_meta."symaira.dev/tool_error"`.
+- Eine bestätigte Freigabe führt das Kommando normal aus; eine menschliche
+  Ablehnung (`oob.cancel`) bleibt `peer_denied`.
+
+`approval_timeout` ist ein Rust-only Code: er wurde nach dem Einfrieren der
+Go-Taxonomie ergänzt, steht in `ErrorCode::RUST_ONLY` und lässt
+`ErrorCode::ALL` (die Go-Fixture-Liste) unverändert.
 
 ## Fehlerklassen der Fetch-Pipeline
 

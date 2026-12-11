@@ -3,7 +3,7 @@ use std::{
     io::{Read, Write},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -14,10 +14,12 @@ use symbrowse_engine::{Context, NavigationResult, Page};
 use url::Url;
 
 pub const ENGINE_KIND: &str = "safari-attach";
-pub const DEFAULT_TAB_NAME: &str = "Symaira";
 pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_NAVIGATION_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_SCRIPT_BYTES: usize = 1024 * 1024;
+/// Prefix of the per-session marker written to `window.name`. Navigation
+/// cannot change `window.name`, so it survives every page load in the tab.
+pub const SESSION_MARKER_PREFIX: &str = "symbrowse-session";
 
 /// A prerequisite that must be diagnosed before Safari automation is used.
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -359,10 +361,27 @@ impl NavigationPolicy {
     }
 }
 
+/// The tab this engine opened for the session. Addressed by a recorded window
+/// id plus either the navigation-stable `window.name` marker or, when Apple
+/// Events JavaScript is not permitted, the recorded tab index.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct TabHandle {
+    window_id: i64,
+    index: usize,
+    marker: Option<String>,
+}
+
+impl TabHandle {
+    fn reference(&self) -> String {
+        format!("tab {} of window id {}", self.index, self.window_id)
+    }
+}
+
 /// An adapter for the human's already-running Safari session.
 pub struct AttachEngine<R = OsascriptRunner> {
     runner: R,
-    tab_name: String,
+    session_marker: String,
+    tab: Mutex<Option<TabHandle>>,
     command_timeout: Duration,
     navigation_timeout: Duration,
     poll_interval: Duration,
@@ -383,7 +402,8 @@ impl<R: ScriptRunner> AttachEngine<R> {
     pub fn new(runner: R) -> Self {
         Self {
             runner,
-            tab_name: DEFAULT_TAB_NAME.to_owned(),
+            session_marker: default_session_marker(),
+            tab: Mutex::new(None),
             command_timeout: DEFAULT_COMMAND_TIMEOUT,
             navigation_timeout: DEFAULT_NAVIGATION_TIMEOUT,
             poll_interval: Duration::from_millis(250),
@@ -393,9 +413,10 @@ impl<R: ScriptRunner> AttachEngine<R> {
         }
     }
 
+    /// Overrides the per-session tab marker (tests and controlled hosts).
     #[must_use]
-    pub fn with_tab_name(mut self, name: impl Into<String>) -> Self {
-        self.tab_name = name.into();
+    pub fn with_session_marker(mut self, marker: impl Into<String>) -> Self {
+        self.session_marker = marker.into();
         self
     }
 
@@ -431,11 +452,13 @@ impl<R: ScriptRunner> AttachEngine<R> {
         self.navigation_policy = policy;
     }
 
-    /// Verify that the selected Safari application/window/tab can be addressed.
-    /// This never enables Automation or Remote Automation permissions.
+    /// Verify that Safari answers Apple Events at all. This never enables
+    /// Automation or Remote Automation permissions and does not need a tab:
+    /// `launch` opens the session's own tab (a window is created when Safari
+    /// has none).
     pub fn check_prerequisites(&self) -> Result<(), AttachError> {
         self.ensure_open()?;
-        let script = "try\n tell application \"Safari\"\n if not (exists) then return \"application_unavailable\"\n set window_count to count windows\n if window_count = 0 then return \"window_unavailable\"\n set tab_count to count tabs of window 1\n if tab_count = 0 then return \"tab_unavailable\"\n return \"ok\"\n end tell\non error\n return \"automation_permission_denied\"\nend try".to_owned();
+        let script = "try\n tell application \"Safari\"\n if not (exists) then return \"application_unavailable\"\n return \"ok\"\n end tell\non error\n return \"automation_permission_denied\"\nend try".to_owned();
         let result = self
             .runner
             .run(&script, self.command_timeout)?
@@ -444,10 +467,7 @@ impl<R: ScriptRunner> AttachEngine<R> {
         let check = match result.as_str() {
             "ok" => return Ok(()),
             "application_unavailable" => SafariPrerequisite::ApplicationUnavailable,
-            "automation_permission_denied" => SafariPrerequisite::AutomationPermissionDenied,
-            "window_unavailable" => SafariPrerequisite::WindowUnavailable,
-            "tab_unavailable" => SafariPrerequisite::TabUnavailable,
-            _other => SafariPrerequisite::AutomationPermissionDenied,
+            _ => SafariPrerequisite::AutomationPermissionDenied,
         };
         Err(AttachError::Prerequisite {
             check,
@@ -459,9 +479,41 @@ impl<R: ScriptRunner> AttachEngine<R> {
         })
     }
 
-    /// Attaching is deliberately a no-op: this engine never launches or quits Safari.
+    /// Open the session's own tab. Existing tabs and the front window are
+    /// never navigated or reused; the recorded window id and tab index keep
+    /// later commands on this tab even after the person switches windows.
     pub fn launch(&self) -> Result<(), AttachError> {
-        self.ensure_open()
+        self.ensure_open()?;
+        if self.tab_handle()?.is_some() {
+            return Ok(());
+        }
+        let marker = self.session_marker.clone();
+        let script = format!(
+            "tell application \"Safari\"\nif (count of windows) = 0 then\nmake new document\nend if\nset target_window to window 1\nset session_tab to make new tab at end of tabs of target_window\nset marker_ok to \"0\"\ntry\ndo JavaScript {marker_script} in session_tab\nset marker_ok to \"1\"\nend try\nreturn ((id of target_window) as text) & \":\" & ((index of session_tab) as text) & \":\" & marker_ok\nend tell",
+            marker_script = apple_string(&format!(
+                "window.name = {}",
+                serde_json::to_string(&marker).unwrap_or_else(|_| "\"\"".to_owned())
+            ))
+        );
+        let answer = self.runner.run(&script, self.command_timeout)?;
+        let mut parts = answer.trim().split(':');
+        let window_id = parts.next().and_then(|part| part.parse::<i64>().ok());
+        let index = parts.next().and_then(|part| part.parse::<usize>().ok());
+        let marker_ok = parts.next() == Some("1");
+        let (Some(window_id), Some(index)) = (window_id, index) else {
+            return Err(AttachError::Prerequisite {
+                check: SafariPrerequisite::TabUnavailable,
+                message: format!(
+                    "Safari did not report the created tab (answer {:?})",
+                    answer.trim()
+                ),
+            });
+        };
+        self.store_tab(TabHandle {
+            window_id,
+            index,
+            marker: marker_ok.then_some(marker),
+        })
     }
 
     pub fn new_context(&self) -> Result<Context, AttachError> {
@@ -485,9 +537,12 @@ impl<R: ScriptRunner> AttachEngine<R> {
         if let Err(reason) = self.navigation_policy.check(&target) {
             return Err(AttachError::InvalidTarget { target, reason });
         }
-        let reference = self.tab_reference();
+        let reference = self.tab_reference()?;
+        // `set URL of tab ...` is the documented Safari navigation property.
+        // `set URL of its document` addressed whichever tab Safari considered
+        // current, so it could hijack the person's tab.
         let set_url = format!(
-            "tell application \"Safari\"\ntell {reference}\nset URL of its document to {}\nend tell\nend tell",
+            "tell application \"Safari\"\nset URL of {reference} to {}\nend tell",
             apple_string(&target)
         );
         self.runner.run(&set_url, self.command_timeout)?;
@@ -496,7 +551,7 @@ impl<R: ScriptRunner> AttachEngine<R> {
         while started.elapsed() < self.navigation_timeout {
             let remaining = self.navigation_timeout.saturating_sub(started.elapsed());
             let command_timeout = self.command_timeout.min(remaining);
-            if let Ok(current) = self.current_url_with_timeout(command_timeout)
+            if let Ok(current) = self.current_url_with_timeout(&reference, command_timeout)
                 && current == target
             {
                 // Match Go's target check: repeated reads can still describe
@@ -514,6 +569,76 @@ impl<R: ScriptRunner> AttachEngine<R> {
             }
         }
         Err(AttachError::NavigationDidNotSettle { target })
+    }
+
+    /// Reload the tab, or step through its history, and report the URL the
+    /// step settled on.
+    ///
+    /// `history.back()` returns before Safari commits the traversal, so a URL
+    /// read right after it describes the page we just left (#1564). The step
+    /// is settled once the tab's committed URL changed; a step with no entry
+    /// in that direction cannot change anything and settles after
+    /// [`HISTORY_SETTLE_GRACE`]. A reload keeps its URL by definition and
+    /// settles on the first committed read.
+    ///
+    /// The step itself runs `do JavaScript`, so it needs the same explicit
+    /// interaction opt-in as any other script-backed operation.
+    pub fn navigation(
+        &self,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<NavigationResult, AttachError> {
+        self.ensure_open()?;
+        let step = match command {
+            "back" => "history.back()",
+            "forward" => "history.forward()",
+            "reload" => "location.reload()",
+            other => {
+                return Err(AttachError::Unsupported {
+                    operation: format!("navigation {other:?}"),
+                });
+            }
+        };
+        if !self.interactions_opt_in {
+            return Err(AttachError::Unsupported {
+                operation: format!("{command} (opt-in required)"),
+            });
+        }
+        let started = Instant::now();
+        // The URL property needs no Apple Events JavaScript permission, so
+        // reading it twice is the evidence that the traversal committed.
+        let reference = self.tab_reference()?;
+        let before = self.current_url_with_timeout(&reference, remaining(started, timeout))?;
+        self.evaluate_raw_with_timeout(step, remaining(started, timeout))?;
+
+        let grace = if command == "reload" {
+            Duration::ZERO
+        } else {
+            HISTORY_SETTLE_GRACE.min(timeout)
+        };
+        let mut current = before.clone();
+        while started.elapsed() < timeout {
+            match self.current_url_with_timeout(&reference, remaining(started, timeout)) {
+                Ok(url) => {
+                    current = url;
+                    if current != before || started.elapsed() >= grace {
+                        return Ok(history_result(current));
+                    }
+                }
+                // A tab still committing the traversal can answer with a
+                // transient runner failure; the deadline decides, not the
+                // first read.
+                Err(AttachError::TimedOut { .. }) => {}
+                Err(error) => return Err(error),
+            }
+            let sleep_for = self
+                .poll_interval
+                .min(timeout.saturating_sub(started.elapsed()));
+            if !sleep_for.is_zero() {
+                std::thread::sleep(sleep_for);
+            }
+        }
+        Ok(history_result(current))
     }
 
     /// Evaluate fixed inspection expressions without enabling interaction scripts.
@@ -561,9 +686,13 @@ impl<R: ScriptRunner> AttachEngine<R> {
         result
     }
 
-    /// Closing detaches only; the human's Safari process is never touched.
+    /// Closing detaches only; the human's Safari process is never touched and
+    /// the session tab is left open for the person to read or close.
     pub fn close(&mut self) -> Result<(), AttachError> {
         self.closed = true;
+        if let Ok(mut slot) = self.tab.lock() {
+            *slot = None;
+        }
         Ok(())
     }
 
@@ -575,15 +704,110 @@ impl<R: ScriptRunner> AttachEngine<R> {
         }
     }
 
-    fn tab_reference(&self) -> String {
-        format!(
-            "tab {} of window 1",
-            apple_string(if self.tab_name.is_empty() {
-                DEFAULT_TAB_NAME
-            } else {
-                &self.tab_name
+    fn tab_handle(&self) -> Result<Option<TabHandle>, AttachError> {
+        self.tab
+            .lock()
+            .map(|handle| handle.clone())
+            .map_err(|_| AttachError::Runner {
+                message: "session tab lock is poisoned".to_owned(),
             })
-        )
+    }
+
+    fn store_tab(&self, handle: TabHandle) -> Result<(), AttachError> {
+        let mut slot = self.tab.lock().map_err(|_| AttachError::Runner {
+            message: "session tab lock is poisoned".to_owned(),
+        })?;
+        *slot = Some(handle);
+        Ok(())
+    }
+
+    /// Resolve the session tab. With the `window.name` marker the index is
+    /// rescanned on every command, so the person may open or close other tabs
+    /// without the engine following them. Without Apple Events JavaScript the
+    /// recorded index inside the recorded window is used, which navigation
+    /// never changes but another tab insertion can.
+    fn tab_reference(&self) -> Result<String, AttachError> {
+        let mut handle = self
+            .tab_handle()?
+            .ok_or_else(|| AttachError::Prerequisite {
+                check: SafariPrerequisite::TabUnavailable,
+                message: "the session has no Safari tab; launch opens one first".to_owned(),
+            })?;
+        let Some(marker) = handle.marker.clone() else {
+            self.verify_window(&handle)?;
+            return Ok(handle.reference());
+        };
+        let script = format!(
+            "tell application \"Safari\"\ntry\nset target_window to window id {window_id}\non error\nreturn \"window_unavailable\"\nend try\nset tab_count to count of tabs of target_window\nrepeat with i from 1 to tab_count\ntry\nif (do JavaScript {name_script} in tab i of target_window) is {marker_literal} then return (i as text)\nend try\nend repeat\nreturn \"0\"\nend tell",
+            window_id = handle.window_id,
+            name_script = apple_string("window.name"),
+            marker_literal = apple_string(&marker)
+        );
+        let answer = self
+            .runner
+            .run(&script, self.command_timeout)?
+            .trim()
+            .to_owned();
+        match answer.as_str() {
+            "window_unavailable" => Err(AttachError::Prerequisite {
+                check: SafariPrerequisite::WindowUnavailable,
+                message: format!(
+                    "the Safari window {} that holds the session tab was closed",
+                    handle.window_id
+                ),
+            }),
+            "0" => Err(AttachError::Prerequisite {
+                check: SafariPrerequisite::TabUnavailable,
+                message: "the session tab was closed or its marker was cleared".to_owned(),
+            }),
+            index => {
+                let index = index
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|index| *index > 0)
+                    .ok_or_else(|| AttachError::Prerequisite {
+                        check: SafariPrerequisite::TabUnavailable,
+                        message: format!("unexpected Safari tab lookup answer {answer:?}"),
+                    })?;
+                handle.index = index;
+                self.store_tab(handle.clone())?;
+                Ok(handle.reference())
+            }
+        }
+    }
+
+    fn verify_window(&self, handle: &TabHandle) -> Result<(), AttachError> {
+        let script = format!(
+            "tell application \"Safari\"\ntry\nset target_window to window id {}\nreturn ((count of tabs of target_window) as text)\non error\nreturn \"window_unavailable\"\nend try\nend tell",
+            handle.window_id
+        );
+        let answer = self
+            .runner
+            .run(&script, self.command_timeout)?
+            .trim()
+            .to_owned();
+        if answer == "window_unavailable" {
+            return Err(AttachError::Prerequisite {
+                check: SafariPrerequisite::WindowUnavailable,
+                message: format!(
+                    "the Safari window {} that holds the session tab was closed",
+                    handle.window_id
+                ),
+            });
+        }
+        let count = answer
+            .parse::<usize>()
+            .map_err(|_| AttachError::Prerequisite {
+                check: SafariPrerequisite::TabUnavailable,
+                message: format!("unexpected Safari window answer {answer:?}"),
+            })?;
+        if count < handle.index {
+            return Err(AttachError::Prerequisite {
+                check: SafariPrerequisite::TabUnavailable,
+                message: "the session tab was closed".to_owned(),
+            });
+        }
+        Ok(())
     }
 
     fn evaluate_raw(&self, expression: &str) -> Result<String, AttachError> {
@@ -595,9 +819,9 @@ impl<R: ScriptRunner> AttachEngine<R> {
         expression: &str,
         timeout: Duration,
     ) -> Result<String, AttachError> {
+        let reference = self.tab_reference()?;
         let script = format!(
-            "tell application \"Safari\"\ntell {}\ndo JavaScript {}\nend tell\nend tell",
-            self.tab_reference(),
+            "tell application \"Safari\"\ntell {reference}\ndo JavaScript {}\nend tell\nend tell",
             apple_string(expression)
         );
         Ok(self
@@ -607,11 +831,44 @@ impl<R: ScriptRunner> AttachEngine<R> {
             .to_owned())
     }
 
-    fn current_url_with_timeout(&self, timeout: Duration) -> Result<String, AttachError> {
-        let raw = self.evaluate_raw_with_timeout("window.location.href", timeout)?;
-        Ok(serde_json::from_str::<String>(&raw)
-            .unwrap_or_else(|_| raw.trim_matches('"').to_owned()))
+    /// Read the tab URL through its Safari property, not `do JavaScript`, so
+    /// navigation polling needs no Apple Events JavaScript permission.
+    fn current_url_with_timeout(
+        &self,
+        reference: &str,
+        timeout: Duration,
+    ) -> Result<String, AttachError> {
+        let script = format!(
+            "tell application \"Safari\"\ntell {reference}\nreturn URL\nend tell\nend tell"
+        );
+        let raw = self.runner.run(&script, timeout)?;
+        let raw = raw.trim_end_matches('\n');
+        Ok(
+            serde_json::from_str::<String>(raw)
+                .unwrap_or_else(|_| raw.trim_matches('"').to_owned()),
+        )
     }
+}
+
+/// How long a history step may report an unchanged document before it counts
+/// as a no-op (`back` at the first entry, `forward` at the last one).
+pub(crate) const HISTORY_SETTLE_GRACE: Duration = Duration::from_millis(500);
+
+fn history_result(url: String) -> NavigationResult {
+    NavigationResult {
+        frame_id: "safari-live".to_owned(),
+        loader_id: "safari-live".to_owned(),
+        url,
+        error_text: String::new(),
+    }
+}
+
+/// The operation budget left after `started`, never zero, so a runner is
+/// always given a bounded but usable timeout.
+fn remaining(started: Instant, timeout: Duration) -> Duration {
+    timeout
+        .saturating_sub(started.elapsed())
+        .max(Duration::from_millis(1))
 }
 
 fn validate_web_target(target: &str) -> Result<String, AttachError> {
@@ -631,4 +888,14 @@ fn validate_web_target(target: &str) -> Result<String, AttachError> {
 
 fn apple_string(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// A marker that is unique per engine instance and never derived from the
+/// page, so a navigation cannot produce it and another session cannot share it.
+fn default_session_marker() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!("{SESSION_MARKER_PREFIX}-{}-{nanos}", std::process::id())
 }

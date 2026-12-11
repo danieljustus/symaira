@@ -9,8 +9,61 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+### Added
+
+- `symbrain doctor` names a bundled worker (`symbrowse`, `symoperate`, `symscope`) that runs from a copy other than
+  the one shipped beside `symbrain` while such a shipped copy exists — a verified `setup --from-source` build in
+  `~/.symaira/bin`, or an older `PATH` copy. The row shows both paths, both `version` outputs and the `rm -f` command
+  for the copy that wins (the managed binary together with its `<binary>.provenance.json` sidecar, or the `PATH`
+  copy); `setup --fix --force-release` is not offered as a way back because the manifest pins no worker. Without a
+  shipped copy beside the executable nothing is reported, as before. JSON: `worker_shadowing`, absent when nothing is
+  shadowed (#1529).
+- `symbrowse search <query>` and the MCP tool `search` query keyless sources without an API key
+  (`duckduckgo`, `mojeek`, `wikipedia`), merge them by normalized URL with reciprocal rank fusion and report
+  `title`, `url`, `snippet`, `source`, `rank`, `engine` plus a per-source `ok|challenge|error|timeout` status.
+  Each source is fetched through the session engine with the same frame `read`/`fetch.url` use, so the policy
+  gate, the SSRF guard and the journal apply per source; on the `static` engine the command fails with a typed
+  `operation_failed` instead of reporting empty sources (#1556).
+- A challenge-page classifier labels a source `challenge` when it answered with a bot page instead of results —
+  the DuckDuckGo anomaly modal, a Cloudflare interstitial, Google's "unusual traffic", Mojeek's altcha captcha
+  and its 403 "automated queries" page, generic altcha and reCAPTCHA widgets — only when the page yielded no
+  hits, so a success page that happens to contain a marker word stays `ok` (#1557).
+- `--engine <name>` works on `open`, `goto`, `read`, `snapshot` and `search`, not only on the daemon:
+  `symbrowse read <url> --engine safari-attach --json` no longer ends in `unknown flag: --engine`. Without a
+  running session the command autostarts the daemon with that engine, a session already on the same engine is
+  reused, and a session on another engine is a typed `conflict` (exit 6) with a stop hint instead of a silent
+  restart (#1556).
+
 ### Fixed
 
+- A confirm-gated `symbrowse` command whose out-of-band approval is still pending at the operation deadline fails with
+  the typed `approval_timeout` naming the approval id, `symbrowse oob status --session <session>` and the allow rule
+  for `policy.toml`, instead of the generic `operation_timeout`. An approved run still executes and a human denial
+  stays `peer_denied`. The OOB status line is English and names the target URL (the session's page URL when the
+  command has none) (#1567).
+- The bot-detection harness serves the pinned CreepJS site from its loopback fixture — jsdelivr sends the page as
+  `text/plain`, so the browser rendered the source instead of running it — allows `eval` for that host in the run's
+  throwaway `policy.toml`, and waits for the computed headless block. The Chrome and Firefox baselines now carry a
+  real CreepJS verdict (`38%`/`100%`/`0%` and `6%`/`33%`/`0%` like headless/headless/stealth) instead of `0%`
+  placeholders (#1557).
+- The Safari engines (`safari-attach`, `safari-bidi`) report the URL a `back`/`forward` history step settled on
+  instead of the page it came from. The traversal is awaited until the committed document changed (tab URL, or URL
+  and document time origin under BiDi) within the operation deadline, a step without an entry in that direction
+  settles after a short quiet window, and the daemon answers with the same `action`/`url` payload Chrome uses
+  (#1564).
+- The `symbrowse` daemon integration tests bind their Unix sockets through the shared `short_socket_root` helper
+  instead of `std::env::temp_dir()` directly. A long `TMPDIR` (a deep build directory) pushed the socket path past
+  the macOS `SUN_LEN` limit, so about 31 tests in `cancellation`, `client_contract`, `deadlines`, `frame_limits`,
+  `lifecycle` and `signal_interruption` failed with `path must be shorter than SUN_LEN` (#1565).
+- `symbrowse get url|title|count|text|html|box|styles` and `is visible|enabled|checked` print the inspected value in
+  text mode again. The text renderer read only `data.value`, while the daemon answers `get.value`/`get.attr` under
+  `value` and every other kind under its own key (or as a bare scalar), so the command failed with
+  `decode inspection value: unexpected end of JSON input`; `--json` was unaffected (#1547).
+- The Chrome engine reports the URL a `back`/`forward`/`reload` history step settled on instead of the page it came
+  from: the traversal is awaited until the committed document (URL or document time origin) is `complete`, and a
+  step without an entry in that direction settles after a short quiet window (#1547).
+- An inspection selector that matches no element returns the typed `not_found` code naming the selector
+  (`details.selector`) instead of leaking Chrome's raw CDP `ExceptionDetails` debug text (#1547).
 - The `symbrowse` daemon no longer exits with `EINTR: Interrupted system call` when `symbrain` is on `PATH`. Reaping
   the `symbrain guard decide` child raised `SIGCHLD`, which interrupted the accept loop's `poll(2)`; the loop, and the
   client's connect wait, now retry instead of stopping, so the guard delegation works again (#1545).

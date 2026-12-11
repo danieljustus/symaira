@@ -98,6 +98,25 @@ pub(crate) struct SupersededCoreCheck {
     pub(crate) provenance_stale: bool,
 }
 
+/// A bundled worker (`symbrowse`, `symoperate`, `symscope`) whose resolved copy
+/// is not the one shipped beside the running `symbrain` (#1529).
+#[derive(Debug, Serialize)]
+pub(crate) struct WorkerShadowCheck {
+    pub(crate) name: String,
+    /// The copy shipped next to the running executable.
+    pub(crate) shipped: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) shipped_version: String,
+    /// The copy the broker resolution starts.
+    pub(crate) resolved: String,
+    /// `managed` for `~/.symaira/bin`, otherwise `PATH`.
+    pub(crate) resolved_origin: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) resolved_version: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) remove_command: String,
+}
+
 /// One copy of a core that exists more than once (#1450).
 #[derive(Debug, Serialize)]
 pub(crate) struct CopyCheck {
@@ -237,6 +256,9 @@ pub(crate) struct DoctorReport {
     pub(crate) superseded_cores: Vec<SupersededCoreCheck>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) duplicate_cores: Vec<DuplicateCoreCheck>,
+    /// Bundled workers that run from a copy other than the shipped one (#1529).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) worker_shadowing: Vec<WorkerShadowCheck>,
     pub(crate) memory_db: MemoryDbCheck,
     pub(crate) skills_library: SkillsLibraryCheck,
     pub(crate) profiles: Vec<String>,

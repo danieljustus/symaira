@@ -81,10 +81,16 @@ pub mod codes {
     pub const SESSION_USER_CONTROL: &str = "session_user_control";
     pub const SESSION_INACTIVE: &str = "session_inactive";
     pub const HANDOFF_TIMEOUT: &str = "handoff_timeout";
+    /// A confirm-gated command reached its deadline while its out-of-band
+    /// approval was still pending. The message names the approval id.
+    pub const APPROVAL_TIMEOUT: &str = "approval_timeout";
     /// The explicitly requested engine cannot run on this host (not installed,
     /// bad configured path, platform without it). Never answered by another
     /// engine or by static mode.
     pub const ENGINE_UNAVAILABLE: &str = "engine_unavailable";
+    /// Safari's single automation session is held by another process, so a
+    /// second safaridriver would only wait out Apple's timeout.
+    pub const SAFARI_AUTOMATION_BUSY: &str = "safari_automation_busy";
 }
 pub use codes as ErrorCode;
 

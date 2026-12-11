@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use symbrowse_core::state::OriginState;
-use symbrowse_engine::{Page, capabilities::Capabilities};
+use symbrowse_engine::{NavigationResult, Page, capabilities::Capabilities};
 use symbrowse_engine_safari::{
     AttachEngine, BidiEngine, BidiError, DriverOptions, NavigationPolicy, OsascriptRunner,
 };
@@ -58,7 +58,7 @@ impl SafariRuntime {
             navigation_policy: policy,
             ..DriverOptions::default()
         };
-        let engine = BidiEngine::launch(options).await.map_err(runtime_error)?;
+        let engine = BidiEngine::launch(options).await.map_err(bidi_error)?;
         let page = engine.new_page().map_err(runtime_error)?;
         Ok(Self {
             session: SafariSession::Bidi { engine, page },
@@ -71,7 +71,17 @@ impl SafariRuntime {
     pub async fn close(&mut self) -> Result<(), DaemonError> {
         match &mut self.session {
             SafariSession::Attach { engine, .. } => engine.close().map_err(runtime_error),
-            SafariSession::Bidi { engine, .. } => engine.close().await.map_err(runtime_error),
+            SafariSession::Bidi { engine, .. } => engine.close().await.map_err(bidi_error),
+        }
+    }
+
+    /// Identity of the `safaridriver` process this session owns. Used by the
+    /// daemon shutdown log so an ended session names the driver it stopped.
+    #[must_use]
+    pub fn driver_label(&self) -> Option<String> {
+        match &self.session {
+            SafariSession::Attach { .. } => None,
+            SafariSession::Bidi { engine, .. } => engine.driver().map(|driver| driver.label()),
         }
     }
 
@@ -200,16 +210,12 @@ impl SafariRuntime {
                 Ok((Some(value), Vec::new()))
             }
             "back" | "forward" | "reload" => {
-                let script = match frame.cmd.as_str() {
-                    "back" => "history.back();",
-                    "forward" => "history.forward();",
-                    _ => "location.reload();",
-                };
-                self.eval(&format!("(() => {{{script} return location.href; }})()"))
+                let result = self
+                    .navigation(&frame.cmd, timeout)
                     .await
                     .map_err(runtime_error)?;
                 Ok((
-                    Some(json!({"url": self.eval("location.href").await.map_err(runtime_error)?})),
+                    Some(json!({"action": frame.cmd, "url": result.url})),
                     Vec::new(),
                 ))
             }
@@ -313,6 +319,26 @@ impl SafariRuntime {
             }
         }
         Ok(warnings)
+    }
+
+    /// Reload the tab, or step through its history, and report the URL the step
+    /// settled on (#1564). Both Safari adapters wait for the committed document
+    /// inside the operation deadline, so an agent never sees the page the step
+    /// came from.
+    async fn navigation(
+        &mut self,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<NavigationResult, String> {
+        match &mut self.session {
+            SafariSession::Attach { engine, .. } => engine
+                .navigation(command, timeout)
+                .map_err(|error| error.to_string()),
+            SafariSession::Bidi { engine, page } => engine
+                .navigation(page, command, timeout)
+                .await
+                .map_err(|error| error.to_string()),
+        }
     }
 
     async fn navigate(&mut self, target: &str) -> Result<Value, String> {
@@ -429,6 +455,20 @@ fn runtime_error(error: impl std::fmt::Display) -> DaemonError {
     }
 }
 
+/// Keep the typed Safari automation-slot failure visible across the daemon
+/// boundary instead of collapsing it into `operation_failed`.
+fn bidi_error(error: BidiError) -> DaemonError {
+    match error {
+        BidiError::AutomationBusy { driver } => DaemonError {
+            code: codes::SAFARI_AUTOMATION_BUSY.into(),
+            message: crate::redact_str(&format!("safari_automation_busy: {driver}")),
+            hint: "another client holds Safari's single automation session; stop it (for example Apple's `safaridriver --mcp`) or use safari-attach for the logged-in Safari".into(),
+            ..Default::default()
+        },
+        other => runtime_error(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -536,5 +576,97 @@ mod tests {
     #[tokio::test]
     async fn bidi_press_is_unsupported_without_script_transport() {
         assert_bidi_interaction_unsupported("press").await;
+    }
+
+    /// Answers the BiDi history commands: the navigation-state read walks
+    /// `states` (the last repeats) and the step itself is only recorded, so the
+    /// daemon's payload is checked without a driver.
+    #[derive(Clone, Default)]
+    struct HistoryTransport {
+        calls: Arc<Mutex<Vec<String>>>,
+        states: Arc<Mutex<Vec<Value>>>,
+        reads: Arc<Mutex<usize>>,
+    }
+
+    impl BidiTransport for HistoryTransport {
+        fn command<'a>(&'a mut self, method: &'a str, params: Value) -> BoxFuture<'a, Value> {
+            let expression = params
+                .get("expression")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            self.calls
+                .lock()
+                .expect("calls lock")
+                .push(format!("{method} {expression}"));
+            let states = self.states.lock().expect("states lock").clone();
+            let reads = self.reads.clone();
+            Box::pin(async move {
+                if method != "script.evaluate" {
+                    return Ok(json!({}));
+                }
+                if expression.starts_with("JSON.stringify") {
+                    let index = {
+                        let mut next = reads.lock().expect("reads lock");
+                        let index = (*next).min(states.len().saturating_sub(1));
+                        *next += 1;
+                        index
+                    };
+                    return Ok(json!({
+                        "type": "string",
+                        "result": {"type": "string", "value": states[index].to_string()},
+                    }));
+                }
+                Ok(json!({"type": "undefined", "result": {"type": "undefined"}}))
+            })
+        }
+
+        fn close<'a>(&'a mut self) -> BoxFuture<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    fn document_state(url: &str, time_origin: f64) -> Value {
+        json!({"url": url, "time_origin": time_origin, "ready_state": "complete"})
+    }
+
+    /// #1564: the daemon answers a history step with the committed document's
+    /// URL under the same `action`/`url` payload Chrome uses.
+    #[tokio::test]
+    async fn bidi_back_reports_the_settled_url_and_action() {
+        let fake = HistoryTransport {
+            calls: Arc::new(Mutex::new(Vec::new())),
+            states: Arc::new(Mutex::new(vec![
+                document_state("https://example.test/second", 1.0),
+                document_state("https://example.test/", 2.0),
+            ])),
+            reads: Arc::new(Mutex::new(0)),
+        };
+        let engine = BidiEngine::from_transport(Box::new(fake.clone()), "page-1");
+        let page = engine.new_page().expect("page");
+        let mut runtime = SafariRuntime {
+            session: SafariSession::Bidi { engine, page },
+        };
+        let frame = Frame {
+            cmd: "back".into(),
+            args: Some(json!({})),
+            ..Default::default()
+        };
+        let (payload, _) = runtime
+            .command(&frame, Duration::from_secs(1))
+            .await
+            .expect("back");
+        assert_eq!(
+            payload,
+            Some(json!({"action": "back", "url": "https://example.test/"}))
+        );
+        assert!(
+            fake.calls
+                .lock()
+                .expect("calls lock")
+                .iter()
+                .any(|call| call.contains("history.back()")),
+            "the step never reached the driver"
+        );
     }
 }

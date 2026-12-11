@@ -664,7 +664,7 @@
         "license": "MIT",
         "name": "hyper-util",
         "source": "registry",
-        "version": "0.1.21",
+        "version": "0.1.22",
         "workspace_member": false
       },
       {
@@ -1070,7 +1070,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "rand",
         "source": "registry",
-        "version": "0.10.4",
+        "version": "0.10.5",
         "workspace_member": false
       },
       {

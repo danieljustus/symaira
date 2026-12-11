@@ -1,5 +1,7 @@
 #![cfg(target_os = "macos")]
 
+mod common;
+
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
@@ -38,7 +40,9 @@ fn production_daemon_path_runs_safari_bidi_and_reaps_owned_driver() {
     if std::env::var_os("SYMBROWSE_E2E").as_deref() != Some(std::ffi::OsStr::new("1")) {
         return;
     }
-    let root = std::env::temp_dir().join(format!("symbrowse-daemon-safari-{}", std::process::id()));
+    // `short_socket_root` keeps `daemon.sock` inside the macOS `SUN_LEN`
+    // limit whatever `TMPDIR` the harness supplies (#1565).
+    let root = common::short_socket_root("sbd-safari");
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create isolated root");
     let mut spec = SessionSpec::for_session("native-safari");

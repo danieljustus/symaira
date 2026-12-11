@@ -7,8 +7,8 @@ use symbrowse_core::{error::ErrorCode, go_value, output::Envelope};
 use symbrowse_daemon::Response;
 
 use super::{
-    CliError, Ctx, Handled, Outcome, daemon_request, plain_request, request_no_autostart,
-    response_error,
+    CliError, Ctx, Handled, Outcome, daemon_request, daemon_request_with_engine, plain_request,
+    request_no_autostart, response_error,
 };
 
 fn go_quote(value: &str) -> String {
@@ -17,6 +17,13 @@ fn go_quote(value: &str) -> String {
 
 fn session(ctx: &Ctx<'_>) -> String {
     ctx.flags.string("session", "default")
+}
+
+/// `--engine` of a command that accepts per-command engine selection (#1556).
+fn engine(ctx: &Ctx<'_>) -> Option<String> {
+    ctx.flags
+        .changed("engine")
+        .then(|| ctx.flags.string("engine", ""))
 }
 
 fn max_tokens(ctx: &Ctx<'_>) -> Option<i64> {
@@ -210,6 +217,7 @@ pub fn dispatch(ctx: &mut Ctx<'_>) -> Outcome {
         "state clear" => done(state_named(ctx, "state.clear", &args, "cleared state")),
         "state show" => done(state_show(ctx, &args)),
         "state list" => done(state_list(ctx)),
+        "state check" => state_check(ctx, &args),
         "state clean" => done(state_clean(ctx)),
         "cookies list" => done(cookies_list(ctx)),
         "cookies set" => done(cookies_set(ctx, &args)),
@@ -262,7 +270,8 @@ fn navigate(ctx: &mut Ctx<'_>, name: &str, args: &[String]) -> Handled {
         ));
     }
     let payload = (args.len() == 1).then(|| json!({"url": args[0]}));
-    let response = daemon_request(&session(ctx), name, payload, None)?;
+    let response =
+        daemon_request_with_engine(&session(ctx), name, payload, None, engine(ctx).as_deref())?;
     if !response.success && response.error.is_none() {
         return Err(CliError::plain("navigation request failed"));
     }
@@ -443,13 +452,16 @@ fn inspect(ctx: &mut Ctx<'_>, args: &[String]) -> Handled {
     if ctx.structured() {
         return ctx.write_response(&response);
     }
-    let data = data_map(&response);
-    let Some(value) = data.get("value") else {
+    let data = response
+        .data
+        .as_ref()
+        .map_or(Value::Null, go_value::to_go_any);
+    let Some(value) = inspection_value(&data, &kind) else {
         return Err(CliError::plain(
             "decode inspection value: unexpected end of JSON input",
         ));
     };
-    ctx.println(&go_value::sprint(value));
+    ctx.println(&go_value::sprint(&value));
     if group == "is" {
         let Some(matched) = value.as_bool() else {
             return Err(CliError::plain(
@@ -457,14 +469,38 @@ fn inspect(ctx: &mut Ctx<'_>, args: &[String]) -> Handled {
             ));
         };
         if !matched {
+            let label = data
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or(kind.as_str());
             return Err(CliError::wrapf(
                 1,
                 ErrorCode::InvalidArgs,
-                format!("state {} is false", str_of(&data, "kind")),
+                format!("state {label} is false"),
             ));
         }
     }
     Ok(())
+}
+
+/// The value an inspection answered with.
+///
+/// `get.value`/`get.attr` answer under `value`, every other kind under its own
+/// name (`url`, `title`, `count`, …), and the Rust daemon answers scalars
+/// unwrapped. Text mode used to read only `value`, so
+/// `get url|title|count` reported "unexpected end of JSON input" (#1547);
+/// it now prints whichever shape arrived.
+fn inspection_value(data: &Value, kind: &str) -> Option<Value> {
+    match data {
+        Value::Null => None,
+        Value::Object(map) => Some(
+            map.get("value")
+                .or_else(|| map.get(kind))
+                .cloned()
+                .unwrap_or_else(|| data.clone()),
+        ),
+        scalar => Some(scalar.clone()),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -510,11 +546,12 @@ fn snapshot(ctx: &mut Ctx<'_>) -> Handled {
         );
     }
     let session_name = session(ctx);
-    let mut response = daemon_request(
+    let mut response = daemon_request_with_engine(
         &session_name,
         "snapshot",
         Some(Value::Object(request)),
         max_tokens(ctx),
+        engine(ctx).as_deref(),
     )?;
     if !response.success {
         return Err(response_error(&response));
@@ -1227,6 +1264,157 @@ fn state_list(ctx: &mut Ctx<'_>) -> Handled {
         }
         Ok(())
     })
+}
+
+/// `state check` (#1548): signed-in precheck that never navigates.
+///
+/// A named state is read straight from `<state-dir>/states` (no daemon, no
+/// browser); without a name the daemon answers from the session's live CDP
+/// cookie store. Either way the report carries cookie names, counts and
+/// expiries only. Exit codes: 0 signed in, 1 not signed in, 2 unknown.
+fn state_check(ctx: &mut Ctx<'_>, args: &[String]) -> Outcome {
+    let result: Result<(Value, u8), CliError> = (|| {
+        let origin = ctx.flags.string("origin", "");
+        if origin.trim().is_empty() {
+            return Err(CliError::invalid_args(
+                "state check requires --origin <host>",
+            ));
+        }
+        let name = args.first().map(String::as_str).unwrap_or_default();
+        let check = if name.is_empty() {
+            let response = daemon_request(
+                &session(ctx),
+                "state.check",
+                Some(json!({"origin": origin})),
+                None,
+            )?;
+            if !response.success {
+                return Err(response_error(&response));
+            }
+            if ctx.structured() {
+                ctx.write_response(&response)?;
+            }
+            response.data.unwrap_or(Value::Null)
+        } else {
+            let check = local_state_check(&origin, name)?;
+            serde_json::to_value(&check).map_err(|error| CliError::plain(error.to_string()))?
+        };
+        let verdict = check
+            .get("verdict")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        let exit = match verdict {
+            "yes" => 0,
+            "no" => 1,
+            _ => 2,
+        };
+        if !name.is_empty() && ctx.structured() {
+            ctx.write_ok(check.clone())?;
+        }
+        if !ctx.structured() {
+            ctx.print(&render_state_check_text(&check));
+        }
+        Ok((check, exit))
+    })();
+    match result {
+        Ok((_check, exit)) => Outcome::Raw(std::process::ExitCode::from(exit)),
+        Err(error) => Outcome::Fail(error),
+    }
+}
+
+/// Reads one saved state and reduces its cookies to a verdict.
+fn local_state_check(
+    origin: &str,
+    name: &str,
+) -> Result<symbrowse_core::state_check::OriginCheck, CliError> {
+    symbrowse_core::state::validate_name(name)
+        .map_err(|error| CliError::plain(error.to_string()))?;
+    let context = symbrowse_core::config::LoadContext::from_process(
+        symbrowse_core::config::FlagOverrides::default(),
+    )
+    .map_err(|error| CliError::plain(error.to_string()))?;
+    let config = symbrowse_core::config::load(&context)
+        .map_err(|error| CliError::plain(error.to_string()))?
+        .config;
+    let path = std::path::Path::new(&config.state_dir)
+        .join("states")
+        .join(format!("{name}.json"));
+    let raw = std::fs::read(&path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            CliError::plain(format!("state {} not found", go_quote(name)))
+        } else {
+            CliError::plain(format!("read state {}: {error}", go_quote(name)))
+        }
+    })?;
+    let key = symbrowse_core::key_resolver::KeyResolver::new(
+        symbrowse_core::key_sources::SystemKeySources::default(),
+    )
+    .resolve()
+    .map_err(|error| CliError::plain(format!("resolve state encryption key: {error}")))?;
+    let state = match &key {
+        Some(key) => key.decode_file(&raw),
+        None => symbrowse_core::state::decode(&raw, None),
+    }
+    .map_err(|error| CliError::plain(format!("decode state {}: {error}", go_quote(name))))?;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let cookies: Vec<symbrowse_core::state::Cookie> = state
+        .origins
+        .values()
+        .flat_map(|entry| entry.cookies.iter().cloned())
+        .collect();
+    let mut check =
+        symbrowse_core::state_check::check(origin, &cookies, now).map_err(CliError::plain)?;
+    check.state = Some(name.to_owned());
+    Ok(check)
+}
+
+fn render_state_check_text(check: &Value) -> String {
+    let field = |key: &str| check.get(key).cloned().unwrap_or(Value::Null);
+    let text = |key: &str| field(key).as_str().unwrap_or_default().to_owned();
+    let number = |key: &str| field(key).as_u64().unwrap_or(0);
+    let list = |key: &str| {
+        field(key)
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default()
+    };
+    let mut lines = Vec::new();
+    lines.push(format!("signed_in: {}", text("verdict")));
+    lines.push(format!("origin: {}", text("origin")));
+    if check.get("state").and_then(Value::as_str).is_some() {
+        lines.push(format!("state: {}", text("state")));
+    }
+    lines.push(format!(
+        "cookies: {} matched ({} valid, {} expired, {} session-only)",
+        number("count"),
+        number("valid"),
+        number("expired"),
+        number("session_only")
+    ));
+    let expiry = text("earliest_expiry");
+    if !expiry.is_empty() {
+        lines.push(format!(
+            "earliest_expiry: {expiry} ({})",
+            text("earliest_cookie")
+        ));
+    }
+    let expired = list("expired_cookies");
+    if !expired.is_empty() {
+        lines.push(format!("expired: {expired}"));
+    }
+    let session = list("session_cookies");
+    if !session.is_empty() {
+        lines.push(format!("session_only: {session}"));
+    }
+    let mut text = lines.join("\n");
+    text.push('\n');
+    text
 }
 
 fn state_clean(ctx: &mut Ctx<'_>) -> Handled {

@@ -28,7 +28,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -37,8 +37,6 @@ use std::{
 use symbrowse_daemon::{
     DaemonHandler, Response, Server, ServerOptions, codes, connect_unix, success_response,
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(1);
 
 struct Daemon {
     root: PathBuf,
@@ -49,11 +47,7 @@ struct Daemon {
 
 impl Daemon {
     fn start(read: Duration, operation: Duration, handler: DaemonHandler) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "sbd-dl-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let root = common::short_socket_root("sbd-dl");
         let socket = root.join("run/default.sock");
         let server = Arc::new(
             Server::new(ServerOptions {

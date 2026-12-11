@@ -14,7 +14,7 @@ use std::{
     io::{self, BufReader, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicI64, Ordering},
     },
     thread,
@@ -37,6 +37,10 @@ pub struct OperationContext {
     cancelled: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
     deadline: Instant,
+    /// A confirm-gated handler registers the approval it is waiting for, so a
+    /// deadline answer names that approval instead of a generic operation
+    /// timeout. Never used for routing decisions.
+    pending_approval: Arc<Mutex<Option<DaemonError>>>,
 }
 
 impl OperationContext {
@@ -45,6 +49,7 @@ impl OperationContext {
             cancelled: Arc::new(AtomicBool::new(false)),
             shutdown: Arc::new(AtomicBool::new(false)),
             deadline: Instant::now() + Duration::from_secs(60 * 60),
+            pending_approval: Arc::new(Mutex::new(None)),
         }
     }
     pub fn is_cancelled(&self) -> bool {
@@ -55,6 +60,29 @@ impl OperationContext {
 
     pub fn remaining(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// Records the error that answers this operation if it reaches its
+    /// deadline while the approval is still pending.
+    pub(crate) fn set_pending_approval(&self, error: DaemonError) {
+        if let Ok(mut slot) = self.pending_approval.lock() {
+            *slot = Some(error);
+        }
+    }
+
+    /// Clears the pending approval after the handler resolved it itself.
+    pub(crate) fn clear_pending_approval(&self) {
+        if let Ok(mut slot) = self.pending_approval.lock() {
+            *slot = None;
+        }
+    }
+
+    /// Takes the pending approval, if any, exactly once.
+    pub(crate) fn take_pending_approval(&self) -> Option<DaemonError> {
+        self.pending_approval
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
     }
 
     fn cancel(&self) {

@@ -1,0 +1,26 @@
+{
+  "batchcomplete": "",
+  "continue": {"sroffset": 3, "continue": "-||"},
+  "query": {
+    "searchinfo": {"totalhits": 4123},
+    "search": [
+      {
+        "ns": 0,
+        "title": "Asynchronous I/O",
+        "pageid": 19604,
+        "snippet": "In computer science, <span class=\"searchmatch\">asynchronous</span> input/output is a form of input/output processing that permits other processing to continue."
+      },
+      {
+        "ns": 0,
+        "title": "Rust (programming language)",
+        "pageid": 55078536,
+        "snippet": "Rust has <span class=\"searchmatch\">async</span> and await syntax; the standard library ships Future and the compiler lowers async blocks."
+      },
+      {
+        "ns": 0,
+        "title": "Future and promises",
+        "snippet": "A future is a read-only placeholder view of a variable, used by <span class=\"searchmatch\">async\n</span> runtimes."
+      }
+    ]
+  }
+}

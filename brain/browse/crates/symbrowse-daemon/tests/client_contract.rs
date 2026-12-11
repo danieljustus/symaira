@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 
+mod common;
+
 use std::{
     fs,
     path::PathBuf,
@@ -7,14 +9,10 @@ use std::{
 };
 use symbrowse_daemon::{Client, ClientError, ClientOptions, Frame, StartOptions};
 
-static NEXT_ROOT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
 fn root() -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "bc{}-{}",
-        std::process::id(),
-        NEXT_ROOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ))
+    // `short_socket_root` keeps the endpoint inside the macOS `SUN_LEN` limit
+    // whatever `TMPDIR` the harness supplies (#1565).
+    common::short_socket_root("bc")
 }
 
 fn error(client: &Client) -> symbrowse_daemon::DaemonError {

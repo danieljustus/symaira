@@ -19,7 +19,7 @@ use symbrowse_core::{
     output::{Envelope, Format, Warning},
 };
 use symbrowse_daemon::{
-    Client, ClientError, ClientOptions, Frame, Response, try_default_socket_path,
+    Client, ClientError, ClientOptions, Frame, Response, StartOptions, try_default_socket_path,
 };
 
 use crate::cobra::{self, FlagValues, Tree};
@@ -261,9 +261,18 @@ pub fn response_error(response: &Response) -> CliError {
     };
     let parsed: Option<ErrorCode> = serde_json::from_value(Value::String(error.code.clone())).ok();
     let code = parsed.unwrap_or(ErrorCode::Internal);
+    // The Go renderer put the same text into `message` and `cause`, so it
+    // printed "<message>: <message>"; that shape is frozen for Go-era codes in
+    // the CLI oracle. `approval_timeout` is Rust-only and has no recorded
+    // scenario, so its message is rendered once.
+    let cause = if code == ErrorCode::ApprovalTimeout {
+        None
+    } else {
+        Some(error.message.clone())
+    };
     CliError {
         message: error.message.clone(),
-        cause: Some(error.message.clone()),
+        cause,
         exit: code.exit_code(),
         is_cli: true,
         kind_code: Some(code),
@@ -340,6 +349,111 @@ pub fn daemon_request(
     max_tokens: Option<i64>,
 ) -> Result<Response, CliError> {
     let client = client(session)?;
+    client
+        .request(Frame {
+            cmd: command.to_owned(),
+            args,
+            session: session.to_owned(),
+            request_id: next_request_id(),
+            max_tokens,
+            retrieval_surface: "cli".into(),
+        })
+        .map_err(|error| transport_error(&error))
+}
+
+/// `--engine` on a single command.
+///
+/// The engine belongs to the session daemon, exactly like `symbrowse daemon
+/// --engine`. A session without a daemon is autostarted with the requested
+/// engine; a session already served by another engine answers with a typed
+/// `conflict` instead of silently using the wrong browser or restarting a
+/// session the person is using.
+pub fn daemon_request_with_engine(
+    session: &str,
+    command: &str,
+    args: Option<Value>,
+    max_tokens: Option<i64>,
+    engine: Option<&str>,
+) -> Result<Response, CliError> {
+    let engine = engine.map(str::trim).filter(|value| !value.is_empty());
+    let Some(engine) = engine else {
+        return daemon_request(session, command, args, max_tokens);
+    };
+    crate::legacy::validate_engine(engine).map_err(|message| {
+        CliError::wrapf(ErrorCode::Config.exit_code(), ErrorCode::Config, message)
+    })?;
+    match running_engine(session)? {
+        None => engine_request(session, command, args, max_tokens, engine),
+        Some(running) if running == engine => daemon_request(session, command, args, max_tokens),
+        Some(running) => Err(CliError {
+            message: format!(
+                "session {} is served by the {running} engine, not {engine}",
+                symbrowse_core::go_quote::quote(session)
+            ),
+            exit: ErrorCode::Conflict.exit_code(),
+            is_cli: true,
+            kind_code: Some(ErrorCode::Conflict),
+            hint: format!(
+                "stop it with `symbrowse daemon stop --session {session}` or use another --session for {engine}"
+            ),
+            ..CliError::default()
+        }),
+    }
+}
+
+/// Engine of a running session daemon, `None` when no daemon answers.
+fn running_engine(session: &str) -> Result<Option<String>, CliError> {
+    let client = client(session)?;
+    let status = match client.request_without_autostart(Frame {
+        cmd: "daemon.status".into(),
+        session: session.to_owned(),
+        request_id: next_request_id(),
+        ..Frame::default()
+    }) {
+        Ok(response) => response,
+        Err(ClientError::Transport(error))
+            if error.code == symbrowse_daemon::codes::DAEMON_UNAVAILABLE =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(transport_error(&error)),
+    };
+    if !status.success {
+        return Err(response_error(&status));
+    }
+    Ok(status
+        .data
+        .as_ref()
+        .and_then(|data| data.get("engine"))
+        .and_then(Value::as_str)
+        .map(str::to_owned))
+}
+
+fn engine_request(
+    session: &str,
+    command: &str,
+    args: Option<Value>,
+    max_tokens: Option<i64>,
+    engine: &str,
+) -> Result<Response, CliError> {
+    let executable = std::env::current_exe().unwrap_or_else(|_| "symbrowse".into());
+    let client = Client::new(ClientOptions {
+        socket_path: socket_path(session)?,
+        session: session.to_owned(),
+        start: Some(StartOptions {
+            executable,
+            log_path: symbrowse_daemon::default_log_path(),
+            args: vec![
+                "daemon".into(),
+                "--session".into(),
+                session.to_owned(),
+                "--engine".into(),
+                engine.to_owned(),
+            ],
+        }),
+        expected_engine: Some(engine.to_owned()),
+        ..ClientOptions::default()
+    });
     client
         .request(Frame {
             cmd: command.to_owned(),
@@ -549,5 +663,52 @@ fn execute(
     match outcome {
         Outcome::Fail(error) => Err(fail(error, ctx.flags, path)),
         other => Ok(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use symbrowse_daemon::DaemonError;
+
+    #[test]
+    fn approval_timeout_keeps_its_code_and_exits_one() {
+        let response = Response {
+            success: false,
+            data: None,
+            error: Some(DaemonError {
+                code: "approval_timeout".into(),
+                message: "approval oob-1 for eval is still pending".into(),
+                hint: "approve oob-1, then retry".into(),
+                ..Default::default()
+            }),
+            warnings: Vec::new(),
+        };
+        let error = response_error(&response);
+        assert_eq!(error.exit, 1);
+        let rendered = error
+            .envelope()
+            .render(Format::Json)
+            .expect("render envelope");
+        let parsed: Value = serde_json::from_str(&rendered).expect("json envelope");
+        assert_eq!(parsed["error"]["code"], "approval_timeout");
+        assert_eq!(parsed["error"]["hint"], "approve oob-1, then retry");
+    }
+
+    #[test]
+    fn daemon_error_text_names_the_message_once() {
+        let response = Response {
+            success: false,
+            data: None,
+            error: Some(DaemonError {
+                code: "approval_timeout".into(),
+                message: "approval oob-1 for eval is still pending".into(),
+                hint: String::new(),
+                ..Default::default()
+            }),
+            warnings: Vec::new(),
+        };
+        let error = response_error(&response);
+        assert_eq!(error.format(), "approval oob-1 for eval is still pending");
     }
 }

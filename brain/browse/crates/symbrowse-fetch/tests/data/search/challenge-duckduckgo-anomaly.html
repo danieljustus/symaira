@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><title>DuckDuckGo</title></head>
+<body>
+<form id="challenge-form" action="/anomaly.js" method="POST">
+  <div class="anomaly-modal__mask">
+    <div class="anomaly-modal__modal" data-testid="anomaly-modal">
+      <div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div>
+      <div class="anomaly-modal__description">Please complete the following challenge to confirm this search was made by a human.</div>
+      <div class="anomaly-modal__instructions">Select all squares containing a duck:</div>
+      <div class="anomaly-modal__puzzle">
+        <div class="anomaly-modal__box" data-index="0">
+          <label class="" for="image-check_0"><input type="checkbox" class="anomaly-modal__check" id="image-check_0"></label>
+        </div>
+      </div>
+      <button class="btn btn--primary anomaly-modal__submit js-anomaly-modal-submit" type="submit">Submit</button>
+    </div>
+  </div>
+</form>
+</body>
+</html>

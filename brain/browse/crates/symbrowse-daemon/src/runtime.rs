@@ -2,6 +2,7 @@ mod engine_info;
 mod firefox_go;
 mod gate;
 mod go_cmds;
+mod search;
 mod state;
 mod state_key;
 
@@ -16,7 +17,7 @@ use crate::safari_runtime::SafariRuntime;
 use serde_json::{Value, json};
 use symbrowse_core::{
     flows,
-    policy::Allowlist,
+    policy::{Allowlist, Decision},
     runner::{self, AsyncExecutor, ExecutionError, RunOptions},
     state::{Cookie, OriginState},
     state_store::Store,
@@ -170,19 +171,24 @@ impl DispatchRuntime {
     #[cfg(target_os = "macos")]
     fn shutdown_safari(&self) {
         let started = std::time::Instant::now();
-        let outcome = block_on_timeout(&self.runtime, Duration::from_secs(3), async {
-            let session = self.safari.lock().await.take();
-            match session {
+        let (outcome, driver) = block_on_timeout(&self.runtime, Duration::from_secs(3), async {
+            let mut slot = self.safari.lock().await;
+            let driver = slot
+                .as_ref()
+                .and_then(SafariRuntime::driver_label)
+                .unwrap_or_else(|| "none".to_owned());
+            let outcome = match slot.take() {
                 None => "none",
                 Some(mut session) => match session.close().await {
                     Ok(()) => "closed",
                     Err(_) => "close-error",
                 },
-            }
+            };
+            (outcome, driver)
         })
-        .unwrap_or("close-timeout");
+        .unwrap_or(("close-timeout", "unknown".to_owned()));
         eprintln!(
-            "symbrowse shutdown: safari {outcome} elapsed_ms={}",
+            "symbrowse shutdown: safari close {outcome} driver={driver} elapsed_ms={}",
             started.elapsed().as_millis()
         );
     }
@@ -346,13 +352,26 @@ impl DispatchRuntime {
             return self.dispatch_inner(frame, operation).await;
         }
         let url = gate::GoRuntime::frame_journal_url(&frame);
-        let (allowed, decision, decider) = self
-            .go
-            .decide_and_confirm(&frame.cmd, &url, &operation)
-            .await?;
-        if !allowed {
-            return Err(gate::GoRuntime::gate_denied(&frame.cmd, decision));
+        // A command that names no URL is decided and prompted against the page
+        // the session is on, so domain rules and the approval target agree.
+        let mut target = url.clone();
+        if target.is_empty() && self.go.target_matters(&frame.cmd)? {
+            target = self.current_page_url().await;
         }
+        let (decision, decider, _) = self.go.decide_command(&frame.cmd, &target)?;
+        let decider = match decision {
+            Decision::Allow => decider.to_owned(),
+            Decision::Deny => return Err(gate::GoRuntime::gate_denied(&frame.cmd, decision)),
+            Decision::Confirm => {
+                if target.is_empty() {
+                    target = self.current_page_url().await;
+                }
+                self.go
+                    .await_approval(&frame.cmd, &target, &operation)
+                    .await?;
+                "human".to_owned()
+            }
+        };
         let started = std::time::Instant::now();
         let mut url_before = self.current_origin().await;
         if url_before.is_empty() {
@@ -404,6 +423,34 @@ impl DispatchRuntime {
             .lock()
             .ok()
             .and_then(|browser| browser.as_ref().map(|state| state.page.clone()))
+    }
+
+    /// URL of the page the session is on, for a prompt whose command names no
+    /// target. Best effort: an engine without a live page yields no URL.
+    async fn current_page_url(&self) -> String {
+        if let Some(page) = self.live_page_for_journal() {
+            let url = tokio::time::timeout(Duration::from_secs(2), go_cmds_page_url(&page))
+                .await
+                .unwrap_or_default();
+            if !url.is_empty() {
+                return url;
+            }
+        }
+        if self.spec.engine == "firefox" {
+            let mut session = self.firefox.lock().await;
+            if let Some(session) = session.as_mut() {
+                let evaluated =
+                    tokio::time::timeout(Duration::from_secs(2), session.evaluate("location.href"))
+                        .await;
+                if let Ok(Ok(result)) = evaluated {
+                    return result
+                        .value
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                }
+            }
+        }
+        String::new()
     }
 
     async fn dispatch_inner(&self, frame: Frame, operation: OperationContext) -> HandlerResult {
@@ -471,11 +518,13 @@ impl DispatchRuntime {
         }
         match frame.cmd.as_str() {
             "engine.info" => self.engine_info(&operation).await,
+            "search" => self.search_command(&frame, &operation).await,
             "fetch.url" => self.fetch_url(&frame).await,
             "fetch.batch" => self.fetch_batch(&frame).await,
             "cache.get" => self.cache_get(&frame),
             "wayback.snapshots" => self.wayback_snapshots(&frame).await,
             "flow.run" => self.flow_run(&frame, operation.clone()).await,
+            "flow.list" => self.flow_list(),
             "capabilities" => {
                 #[cfg(target_os = "macos")]
                 if matches!(self.spec.engine.as_str(), "safari-attach" | "safari-bidi") {
@@ -532,6 +581,7 @@ impl DispatchRuntime {
             "state.list" | "state.show" | "state.clear" | "state.clean" => {
                 self.state_command(&frame)
             }
+            "state.check" => self.state_check(&frame, &operation).await,
             _ => Err(DaemonError {
                 code: codes::UNKNOWN_COMMAND.into(),
                 message: format!(
@@ -1160,7 +1210,10 @@ impl DispatchRuntime {
                     .strip_prefix("get.")
                     .or_else(|| frame.cmd.strip_prefix("is."))
                     .unwrap_or("text");
-                let value = page.inspect(selector, kind).await.map_err(runtime_error)?;
+                let value = page
+                    .inspect(selector, kind)
+                    .await
+                    .map_err(inspection_error)?;
                 if frame.cmd == "get.attr" {
                     let attribute = required_string(args, "attribute")?;
                     value.get(attribute).cloned().unwrap_or(Value::Null)
@@ -1316,9 +1369,9 @@ impl DispatchRuntime {
                 json!({"ready":true,"kind":kind})
             }
             "back" | "forward" | "reload" => page
-                .navigation(frame.cmd.as_str())
+                .navigation(frame.cmd.as_str(), operation.remaining())
                 .await
-                .map_err(runtime_error)?,
+                .map_err(navigation_error)?,
             "download" => {
                 return Err(DaemonError {
                     code: "unsupported".into(),
@@ -1339,6 +1392,39 @@ impl DispatchRuntime {
             self.report_active_tabs();
         }
         Ok((Some(data), Vec::new()))
+    }
+
+    /// `flow.list` (#1552): discover flows for MCP without a browser.
+    ///
+    /// Mirrors the CLI's `flow list` roots so the MCP tool and the CLI see the
+    /// same set. The daemon inherits the caller's cwd and HOME when spawned by
+    /// the MCP proxy, so project and global flows resolve identically.
+    fn flow_list(&self) -> HandlerResult {
+        let mut groups = Vec::new();
+        if let Ok(found) =
+            flows::discover_directory(&std::path::Path::new(".symbrowse").join("flows"), "project")
+        {
+            groups.push(found);
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+            let global = std::path::Path::new(&home).join(".config/symbrowse/flows");
+            if let Ok(found) = flows::discover_directory(&global, "global") {
+                groups.push(found);
+            }
+        }
+        let list: Vec<Value> = flows::merge_discovered(groups)
+            .into_iter()
+            .map(|flow| {
+                json!({
+                    "name": flow.name,
+                    "path": flow.path,
+                    "origin": flow.origin,
+                    "version": flow.version,
+                    "steps": flow.steps,
+                })
+            })
+            .collect();
+        Ok((Some(json!({ "flows": list })), Vec::new()))
     }
 
     async fn flow_run(&self, frame: &Frame, operation: OperationContext) -> HandlerResult {
@@ -2007,6 +2093,15 @@ async fn go_cmds_origin(page: &ChromePage) -> String {
     }
 }
 
+async fn go_cmds_page_url(page: &ChromePage) -> String {
+    match page.evaluate_expression("location.href").await {
+        Ok(result) if result["exception_text"] == json!("") => {
+            result["value"].as_str().unwrap_or_default().to_owned()
+        }
+        _ => String::new(),
+    }
+}
+
 fn object_args(frame: &Frame) -> Result<&serde_json::Map<String, Value>, DaemonError> {
     // Absent/null args behave like an empty object (Go decodes optional args
     // into a zero value); required fields still fail in `required_string`.
@@ -2080,6 +2175,21 @@ fn navigation_error(error: Box<dyn std::error::Error + Send + Sync>) -> DaemonEr
         return operation_timeout_error();
     }
     runtime_error(error)
+}
+
+/// An inspection whose selector matched no element is a typed `not_found`
+/// naming the selector, never the engine's CDP `ExceptionDetails` debug text.
+fn inspection_error(error: Box<dyn std::error::Error + Send + Sync>) -> DaemonError {
+    match error.downcast::<symbrowse_engine_chrome::SelectorNotFound>() {
+        Ok(missing) => DaemonError {
+            code: "not_found".into(),
+            message: missing.to_string(),
+            hint: "use snapshot or find to list the elements that do match".into(),
+            details: Some(json!({"selector": missing.selector})),
+            ..Default::default()
+        },
+        Err(error) => runtime_error(error),
+    }
 }
 
 /// Commands Firefox answers in the Go-shaped surface the CLI uses for every
@@ -2268,6 +2378,23 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_selector_is_a_typed_not_found_naming_it() {
+        let missing = Box::new(symbrowse_engine_chrome::SelectorNotFound {
+            selector: "#absent".into(),
+        });
+        let error = inspection_error(missing);
+        assert_eq!(error.code, "not_found");
+        assert_eq!(error.message, "selector not found: #absent");
+        assert_eq!(error.details, Some(json!({"selector": "#absent"})));
+        assert!(!error.message.contains("ExceptionDetails"));
+
+        let other = inspection_error(std::io::Error::other("engine exploded").into());
+        assert_eq!(other.code, codes::OPERATION_FAILED);
+        assert_eq!(other.message, "engine exploded");
+        assert_eq!(other.details, None);
+    }
+
+    #[test]
     fn shutdown_visits_every_engine_slot_and_is_idempotent() {
         let runtime = test_runtime(temp_spec("shutdown-all-engines")).expect("runtime");
         // No engine was launched: every slot is empty and each close step must
@@ -2282,9 +2409,20 @@ mod tests {
         assert!(runtime.browser.lock().unwrap().is_none());
     }
 
+    /// AF_UNIX paths are limited to ~104 bytes and a build-directory TMPDIR
+    /// exceeds that (bind fails with "path must be shorter than SUN_LEN"), so a
+    /// deep temp root falls back to `/tmp`.
+    fn short_temp() -> std::path::PathBuf {
+        let base = std::env::temp_dir();
+        if base.as_os_str().len() > 40 {
+            std::path::PathBuf::from("/tmp")
+        } else {
+            base
+        }
+    }
+
     fn temp_spec(name: &str) -> SessionSpec {
-        let root =
-            std::env::temp_dir().join(format!("symbrowse-runtime-{name}-{}", std::process::id()));
+        let root = short_temp().join(format!("symbrowse-runtime-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut spec = SessionSpec::for_session(name);
         spec.state_dir = root.join("state");
@@ -2438,6 +2576,79 @@ mod tests {
     }
 
     #[test]
+    fn search_rejects_an_unknown_source() {
+        let runtime = test_runtime(temp_spec("search-unknown")).expect("runtime");
+        let error = runtime
+            .runtime
+            .block_on(runtime.dispatch(
+                Frame {
+                    cmd: "search".into(),
+                    args: Some(json!({"query": "rust", "sources": ["nope"]})),
+                    ..Frame::default()
+                },
+                OperationContext::for_test(),
+            ))
+            .expect_err("unknown source must fail");
+        assert_eq!(error.code, "malformed_request");
+        assert!(
+            error.message.contains(
+                "unknown search source \"nope\": use one of duckduckgo, mojeek, wikipedia"
+            ),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn search_requires_a_query() {
+        let runtime = test_runtime(temp_spec("search-query")).expect("runtime");
+        let error = runtime
+            .runtime
+            .block_on(runtime.dispatch(
+                Frame {
+                    cmd: "search".into(),
+                    args: Some(json!({"sources": ["wikipedia"]})),
+                    ..Frame::default()
+                },
+                OperationContext::for_test(),
+            ))
+            .expect_err("missing query must fail");
+        assert_eq!(error.code, "malformed_request");
+        assert!(
+            error
+                .message
+                .contains("missing required argument \"query\""),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn search_on_the_static_transport_asks_for_a_browser_engine() {
+        // `temp_spec` selects the static transport, which cannot render a result
+        // page; the command must say so instead of reporting empty sources.
+        let runtime = test_runtime(temp_spec("search-static")).expect("runtime");
+        let error = runtime
+            .runtime
+            .block_on(runtime.dispatch(
+                Frame {
+                    cmd: "search".into(),
+                    args: Some(json!({"query": "rust"})),
+                    ..Frame::default()
+                },
+                OperationContext::for_test(),
+            ))
+            .expect_err("static transport must refuse rendered pages");
+        assert_eq!(error.code, "operation_failed");
+        assert!(
+            error.message.contains("browser-backed engine"),
+            "{}",
+            error.message
+        );
+        assert_eq!(error.retryable, Some(false));
+    }
+
+    #[test]
     fn fetch_url_can_store_and_cache_full_output() {
         let endpoint = http_server(
             b"<html><body><h1>Long fixture</h1><p>one two three four five six seven eight nine ten eleven twelve</p></body></html>",
@@ -2480,13 +2691,35 @@ mod tests {
         );
     }
 
+    /// Root for the flow-cancellation server test. Unix socket paths are
+    /// bounded by `SUN_LEN` (104 bytes on macOS) and a harness may point
+    /// `TMPDIR` deep inside the target directory, so fall back to `/tmp` when
+    /// `temp_dir()` would not fit (#1563).
+    fn flow_cancellation_root() -> std::path::PathBuf {
+        let name = format!("symbrowse-server-flow-{}", std::process::id());
+        let candidate = std::env::temp_dir().join(&name);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            if candidate.join("default.sock").as_os_str().as_bytes().len() > 100 {
+                return std::path::PathBuf::from("/tmp").join(name);
+            }
+        }
+        candidate
+    }
+
     #[test]
     fn production_server_flow_cancellation_stops_before_followup_action() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         use std::time::Duration;
 
-        let root =
-            std::env::temp_dir().join(format!("symbrowse-server-flow-{}", std::process::id()));
+        // Every wait below is a generous bound for an event the test controls,
+        // never a deadline the cancellation has to beat: the blocked endpoint
+        // reports that the flow arrived, the test then stops the server, and
+        // the endpoint reports the peer close afterwards (#1563).
+        const WAIT: Duration = Duration::from_secs(30);
+
+        let root = flow_cancellation_root();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("test root");
         let mut spec = temp_spec("server-flow-cancel");
@@ -2495,7 +2728,10 @@ mod tests {
         }
         spec.state_dir = root.join("state");
         spec.cache_dir = root.join("cache");
-        spec.operation_timeout = Duration::from_secs(2);
+        // The operation is cancelled by `stop()`, not by its own deadline, so
+        // the deadline only has to be long enough never to win the race. The
+        // cancellation still answers with the operation_timeout code.
+        spec.operation_timeout = Duration::from_secs(60);
         spec.read_timeout = Duration::from_millis(200);
         spec.idle_timeout = None;
 
@@ -2506,39 +2742,53 @@ mod tests {
         let address = listener.local_addr().expect("endpoint address");
         let endpoint_closed = Arc::new(AtomicBool::new(false));
         let closed = endpoint_closed.clone();
+        let closed_at: Arc<std::sync::Mutex<Option<std::time::Instant>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let closed_stamp = closed_at.clone();
+        let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
         let endpoint_thread = thread::spawn(move || {
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-            while std::time::Instant::now() < deadline {
+            let deadline = std::time::Instant::now() + WAIT;
+            let accepted = loop {
                 match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                        let mut request = [0_u8; 4096];
-                        let _ = stream.read(&mut request);
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: keep-alive\r\n\r\n",
-                        );
-                        let _ = stream.flush();
-                        let mut byte = [0_u8; 1];
-                        let closed_by_peer = match stream.read(&mut byte) {
-                            Ok(0) => true,
-                            Err(error) => matches!(
-                                error.kind(),
-                                std::io::ErrorKind::ConnectionReset
-                                    | std::io::ErrorKind::BrokenPipe
-                                    | std::io::ErrorKind::UnexpectedEof
-                            ),
-                            Ok(_) => false,
-                        };
-                        closed.store(closed_by_peer, Ordering::Release);
-                        return;
-                    }
+                    Ok(connection) => break Some(connection),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(5));
+                        if std::time::Instant::now() >= deadline {
+                            break None;
+                        }
+                        thread::sleep(Duration::from_millis(2));
                     }
-                    Err(_) => return,
+                    Err(_) => break None,
                 }
+            };
+            let Some((mut stream, _)) = accepted else {
+                return;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(WAIT));
+            let mut request = [0_u8; 4096];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: keep-alive\r\n\r\n",
+            );
+            let _ = stream.flush();
+            // The flow is parked in this fetch; tell the test so it stops the
+            // server deliberately instead of sleeping into the race.
+            let _ = arrived_tx.send(());
+            let mut byte = [0_u8; 1];
+            let closed_by_peer = match stream.read(&mut byte) {
+                Ok(0) => true,
+                Err(error) => matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::UnexpectedEof
+                ),
+                Ok(_) => false,
+            };
+            if let Ok(mut stamp) = closed_stamp.lock() {
+                *stamp = Some(std::time::Instant::now());
             }
+            closed.store(closed_by_peer, Ordering::Release);
         });
 
         let runtime = test_runtime(spec.clone()).expect("production runtime");
@@ -2597,7 +2847,7 @@ mod tests {
             Client::new(ClientOptions {
                 socket_path: request_socket,
                 session: "default".into(),
-                read_timeout: Duration::from_secs(2),
+                read_timeout: WAIT,
                 autostart: false,
                 ..Default::default()
             })
@@ -2607,7 +2857,10 @@ mod tests {
                 ..Default::default()
             })
         });
-        thread::sleep(Duration::from_millis(50));
+        arrived_rx
+            .recv_timeout(WAIT)
+            .expect("the flow never reached the blocked endpoint");
+        let stopped_at = std::time::Instant::now();
         server.stop();
         assert!(server_thread.join().unwrap().is_ok());
         let request_result = request.join().expect("flow request");
@@ -2626,7 +2879,15 @@ mod tests {
         endpoint_thread.join().expect("endpoint join");
         assert!(
             endpoint_closed.load(Ordering::Acquire),
-            "endpoint did not observe peer close"
+            "endpoint did not observe the peer close within {WAIT:?}"
+        );
+        let closed_at = closed_at
+            .lock()
+            .expect("close timestamp")
+            .expect("the endpoint never observed the peer close");
+        assert!(
+            closed_at >= stopped_at,
+            "the peer close was observed before the server was stopped"
         );
         assert_eq!(
             followups.load(Ordering::Acquire),

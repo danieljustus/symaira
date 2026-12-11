@@ -30,8 +30,16 @@ impl Drop for Daemon {
 }
 
 fn start_daemon() -> Daemon {
-    // Short root: macOS AF_UNIX paths are limited to 104 bytes.
-    let root = std::env::temp_dir().join(format!("mf{}", std::process::id()));
+    // Short root: macOS AF_UNIX paths are limited to 104 bytes, and a deep
+    // TMPDIR (a build directory) makes the daemon's bind fail with
+    // "path must be shorter than SUN_LEN". Mirrors `short_root` in cli_oracle.
+    let base = std::env::temp_dir();
+    let base = if base.as_os_str().len() > 40 {
+        PathBuf::from("/tmp")
+    } else {
+        base
+    };
+    let root = base.join(format!("mf{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let home = root.join("h");
     let bin = root.join("b");
@@ -83,6 +91,14 @@ fn start_daemon() -> Daemon {
     daemon
 }
 
+/// Fixtures whose recorded `tools/list` result is extended by Rust-only tools.
+///
+/// The Go recording registered 18 tools; #1552 adds the state, network, debug,
+/// flows and tab tools. The recorded bytes stay frozen and replayed exactly for
+/// the recorded prefix — only a declared suffix may follow (`RUST_EXTENSIONS`
+/// in `symbrowse-daemon/tests/oracle_replay.rs` uses the same idea).
+const TOOLS_FIXTURES: &[&str] = &["tools_core", "tools_nav", "tools_all"];
+
 fn replay(endpoint: &Path, name: &str, profiles: &str) {
     let input = fs::read(Path::new(FIXTURES).join(format!("{name}.in"))).unwrap();
     let expected = fs::read(Path::new(FIXTURES).join(format!("{name}.out")))
@@ -100,11 +116,55 @@ fn replay(endpoint: &Path, name: &str, profiles: &str) {
     };
     let mut actual = Vec::new();
     serve_stdio(Cursor::new(input), &mut actual, options).expect("serve MCP fixture");
+    if TOOLS_FIXTURES.contains(&name) {
+        compare_tools_frame(&actual, &expected, profiles, name);
+        return;
+    }
     assert_eq!(
         String::from_utf8_lossy(&actual),
         String::from_utf8_lossy(&expected),
         "fixture={name}"
     );
+}
+
+/// The recorded `tools/list` frame must replay byte-exactly up to its tool
+/// array end; the tools after it must be declared profile members that the Go
+/// surface never had.
+fn compare_tools_frame(actual: &[u8], expected: &[u8], profiles: &str, name: &str) {
+    let recorded: serde_json::Value =
+        serde_json::from_slice(expected).expect("frozen tools frame is JSON");
+    let produced: serde_json::Value = serde_json::from_slice(actual).expect("tools frame is JSON");
+    assert_eq!(produced["id"], recorded["id"], "fixture={name}");
+    assert_eq!(produced["jsonrpc"], recorded["jsonrpc"], "fixture={name}");
+    let recorded_tools = recorded["result"]["tools"]
+        .as_array()
+        .expect("recorded tools")
+        .clone();
+    let produced_tools = produced["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("fixture={name}: no tools in the response"));
+    assert_eq!(
+        &produced_tools[..recorded_tools.len()],
+        recorded_tools.as_slice(),
+        "fixture={name}: the recorded prefix changed"
+    );
+    let recorded_names: Vec<&str> = recorded_tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    let specs = symbrowse_mcp::registry::specs();
+    let expected_suffix: Vec<&str> = specs
+        .iter()
+        .filter(|spec| {
+            (profiles == "all" || spec.profile == profiles) && !recorded_names.contains(&spec.name)
+        })
+        .map(|spec| spec.name)
+        .collect();
+    let produced_suffix: Vec<&str> = produced_tools[recorded_tools.len()..]
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(produced_suffix, expected_suffix, "fixture={name}: suffix");
 }
 
 #[test]

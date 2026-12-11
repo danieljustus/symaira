@@ -115,7 +115,7 @@ fn describe(
 }
 
 /// POSIX single-quote quoting, so a path with spaces stays one argument.
-fn shell_quote(text: &str) -> String {
+pub(super) fn shell_quote(text: &str) -> String {
     if !text.is_empty()
         && text
             .bytes()

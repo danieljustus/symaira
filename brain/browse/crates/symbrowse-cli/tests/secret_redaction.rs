@@ -65,8 +65,15 @@ struct Root {
 
 impl Root {
     fn new(name: &str) -> Self {
-        // Short path: macOS AF_UNIX paths are limited to 104 bytes.
-        let path = std::env::temp_dir().join(format!(
+        // Short path: macOS AF_UNIX paths are limited to 104 bytes, and a deep
+        // build-directory TMPDIR exceeds that for the daemon's socket (#1565).
+        let base = std::env::temp_dir();
+        let base = if base.as_os_str().len() > 40 {
+            PathBuf::from("/tmp")
+        } else {
+            base
+        };
+        let path = base.join(format!(
             "sx{name}{}-{}",
             std::process::id(),
             NEXT_ROOT.fetch_add(1, Ordering::Relaxed)

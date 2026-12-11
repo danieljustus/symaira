@@ -34,10 +34,14 @@ pub(super) fn operation_result_response(
     operation: &OperationContext,
 ) -> Response {
     if operation.remaining().is_zero() {
-        return error_response(
-            codes::OPERATION_TIMEOUT,
-            "daemon operation exceeded its timeout",
-        );
+        // A confirm-gated handler that already answered with the approval error
+        // named the pending approval; the transport must not overwrite it.
+        if let Err(error) = &result
+            && error.code == codes::APPROVAL_TIMEOUT
+        {
+            return named_error_response(error.clone());
+        }
+        return deadline_response(operation);
     }
     match result {
         Ok((data, warnings)) => success_response(data, warnings),
@@ -57,6 +61,30 @@ pub(super) fn operation_result_response(
             )),
             warnings: Vec::new(),
         },
+    }
+}
+
+/// The answer for an operation that reached its deadline. A handler waiting
+/// for an out-of-band approval registered that answer; everything else keeps
+/// the Go oracle's fixed operation timeout.
+pub(super) fn deadline_response(operation: &OperationContext) -> Response {
+    operation.take_pending_approval().map_or_else(
+        || {
+            error_response(
+                codes::OPERATION_TIMEOUT,
+                "daemon operation exceeded its timeout",
+            )
+        },
+        named_error_response,
+    )
+}
+
+fn named_error_response(error: DaemonError) -> Response {
+    Response {
+        success: false,
+        data: None,
+        error: Some(crate::redaction::redact_error(error)),
+        warnings: Vec::new(),
     }
 }
 

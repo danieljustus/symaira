@@ -33,6 +33,8 @@ pub(crate) mod doctor_process;
 pub(crate) mod doctor_superseded;
 #[path = "doctor_types.rs"]
 mod doctor_types;
+#[path = "doctor_worker_shadowing.rs"]
+mod doctor_worker_shadowing;
 
 pub fn run(
     args: &[OsString],
