@@ -32,6 +32,32 @@ pub fn isolated_key_sources() -> Arc<dyn KeySources> {
 /// Marks the re-executed child of [`isolated_environment_root`].
 const ISOLATED_CHILD_ROOT: &str = "SYMBROWSE_TEST_ISOLATED_ROOT";
 
+/// A fresh per-test root whose `default.sock` path fits `SUN_LEN`.
+///
+/// Unix socket paths are limited to 104 bytes on macOS. A harness may point
+/// `TMPDIR` at a deep directory (this repository's external build launcher
+/// does), which turns every `temp_dir()`-based socket into a
+/// `path must be shorter than SUN_LEN` bind failure, so fall back to `/tmp`
+/// when the candidate root would not fit.
+pub fn short_socket_root(prefix: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let name = format!(
+        "{prefix}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let candidate = std::env::temp_dir().join(&name);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        if candidate.join("default.sock").as_os_str().as_bytes().len() > 100 {
+            return std::path::PathBuf::from("/tmp").join(name);
+        }
+    }
+    candidate
+}
+
 /// Runs the calling single-test binary inside an isolated process environment
 /// without mutating the live process environment (`std::env::set_var` is
 /// `unsafe` in edition 2024 and this workspace owns no unsafe code).

@@ -2480,13 +2480,35 @@ mod tests {
         );
     }
 
+    /// Root for the flow-cancellation server test. Unix socket paths are
+    /// bounded by `SUN_LEN` (104 bytes on macOS) and a harness may point
+    /// `TMPDIR` deep inside the target directory, so fall back to `/tmp` when
+    /// `temp_dir()` would not fit (#1563).
+    fn flow_cancellation_root() -> std::path::PathBuf {
+        let name = format!("symbrowse-server-flow-{}", std::process::id());
+        let candidate = std::env::temp_dir().join(&name);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            if candidate.join("default.sock").as_os_str().as_bytes().len() > 100 {
+                return std::path::PathBuf::from("/tmp").join(name);
+            }
+        }
+        candidate
+    }
+
     #[test]
     fn production_server_flow_cancellation_stops_before_followup_action() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         use std::time::Duration;
 
-        let root =
-            std::env::temp_dir().join(format!("symbrowse-server-flow-{}", std::process::id()));
+        // Every wait below is a generous bound for an event the test controls,
+        // never a deadline the cancellation has to beat: the blocked endpoint
+        // reports that the flow arrived, the test then stops the server, and
+        // the endpoint reports the peer close afterwards (#1563).
+        const WAIT: Duration = Duration::from_secs(30);
+
+        let root = flow_cancellation_root();
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("test root");
         let mut spec = temp_spec("server-flow-cancel");
@@ -2495,7 +2517,10 @@ mod tests {
         }
         spec.state_dir = root.join("state");
         spec.cache_dir = root.join("cache");
-        spec.operation_timeout = Duration::from_secs(2);
+        // The operation is cancelled by `stop()`, not by its own deadline, so
+        // the deadline only has to be long enough never to win the race. The
+        // cancellation still answers with the operation_timeout code.
+        spec.operation_timeout = Duration::from_secs(60);
         spec.read_timeout = Duration::from_millis(200);
         spec.idle_timeout = None;
 
@@ -2506,39 +2531,53 @@ mod tests {
         let address = listener.local_addr().expect("endpoint address");
         let endpoint_closed = Arc::new(AtomicBool::new(false));
         let closed = endpoint_closed.clone();
+        let closed_at: Arc<std::sync::Mutex<Option<std::time::Instant>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let closed_stamp = closed_at.clone();
+        let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
         let endpoint_thread = thread::spawn(move || {
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-            while std::time::Instant::now() < deadline {
+            let deadline = std::time::Instant::now() + WAIT;
+            let accepted = loop {
                 match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                        let mut request = [0_u8; 4096];
-                        let _ = stream.read(&mut request);
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: keep-alive\r\n\r\n",
-                        );
-                        let _ = stream.flush();
-                        let mut byte = [0_u8; 1];
-                        let closed_by_peer = match stream.read(&mut byte) {
-                            Ok(0) => true,
-                            Err(error) => matches!(
-                                error.kind(),
-                                std::io::ErrorKind::ConnectionReset
-                                    | std::io::ErrorKind::BrokenPipe
-                                    | std::io::ErrorKind::UnexpectedEof
-                            ),
-                            Ok(_) => false,
-                        };
-                        closed.store(closed_by_peer, Ordering::Release);
-                        return;
-                    }
+                    Ok(connection) => break Some(connection),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(5));
+                        if std::time::Instant::now() >= deadline {
+                            break None;
+                        }
+                        thread::sleep(Duration::from_millis(2));
                     }
-                    Err(_) => return,
+                    Err(_) => break None,
                 }
+            };
+            let Some((mut stream, _)) = accepted else {
+                return;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(WAIT));
+            let mut request = [0_u8; 4096];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: keep-alive\r\n\r\n",
+            );
+            let _ = stream.flush();
+            // The flow is parked in this fetch; tell the test so it stops the
+            // server deliberately instead of sleeping into the race.
+            let _ = arrived_tx.send(());
+            let mut byte = [0_u8; 1];
+            let closed_by_peer = match stream.read(&mut byte) {
+                Ok(0) => true,
+                Err(error) => matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::UnexpectedEof
+                ),
+                Ok(_) => false,
+            };
+            if let Ok(mut stamp) = closed_stamp.lock() {
+                *stamp = Some(std::time::Instant::now());
             }
+            closed.store(closed_by_peer, Ordering::Release);
         });
 
         let runtime = test_runtime(spec.clone()).expect("production runtime");
@@ -2597,7 +2636,7 @@ mod tests {
             Client::new(ClientOptions {
                 socket_path: request_socket,
                 session: "default".into(),
-                read_timeout: Duration::from_secs(2),
+                read_timeout: WAIT,
                 autostart: false,
                 ..Default::default()
             })
@@ -2607,7 +2646,10 @@ mod tests {
                 ..Default::default()
             })
         });
-        thread::sleep(Duration::from_millis(50));
+        arrived_rx
+            .recv_timeout(WAIT)
+            .expect("the flow never reached the blocked endpoint");
+        let stopped_at = std::time::Instant::now();
         server.stop();
         assert!(server_thread.join().unwrap().is_ok());
         let request_result = request.join().expect("flow request");
@@ -2626,7 +2668,15 @@ mod tests {
         endpoint_thread.join().expect("endpoint join");
         assert!(
             endpoint_closed.load(Ordering::Acquire),
-            "endpoint did not observe peer close"
+            "endpoint did not observe the peer close within {WAIT:?}"
+        );
+        let closed_at = closed_at
+            .lock()
+            .expect("close timestamp")
+            .expect("the endpoint never observed the peer close");
+        assert!(
+            closed_at >= stopped_at,
+            "the peer close was observed before the server was stopped"
         );
         assert_eq!(
             followups.load(Ordering::Acquire),
