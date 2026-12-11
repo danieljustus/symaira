@@ -5,11 +5,10 @@
 
 * @danieljustus
 
-# Core Go — CLI entry point and commands.
-/cmd/ @danieljustus
-
-# Core Go — internal packages and service layer.
-/internal/ @danieljustus
+# Rust core — the symdesk/symaira workspace crates (CLI, MCP, API, vault,
+# index, ingest, render) and fuzz targets.
+/crates/ @danieljustus
+/fuzz/ @danieljustus
 
 # Swift sources — shared core, macOS app, iOS app.
 /Sources/ @danieljustus
@@ -26,10 +25,11 @@
 
 # Security policy and security-sensitive paths.
 /.github/SECURITY.md @danieljustus
-/internal/secrets/ @danieljustus
-/internal/vault/ @danieljustus
-/internal/permissions/ @danieljustus
-/internal/selfhost/ @danieljustus
+/crates/symdesk-vault/ @danieljustus
+/crates/symdesk-service/src/secrets.rs @danieljustus
+/crates/symdesk-storage/ @danieljustus
+/brain/guard/ @danieljustus
+/brain/browse/security/ @danieljustus
 
 # Brain (brain/) — portable agent context/control: Rust workspaces, Browse,
 # Operate, Scope, SwiftUI apps. Merged from symaira-brain.
