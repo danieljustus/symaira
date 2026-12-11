@@ -850,7 +850,7 @@
     },
     "cargo test -p symdesk-service --locked --test secrets_resolve": {
       "ignored": 0,
-      "passed": 2
+      "passed": 3
     },
     "cargo test -p symdesk-vault --all-features --locked": {
       "ignored": 2,
