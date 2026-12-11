@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Unit tests for the bot-detection harness. No browser, no network.
+
+Run: python3 port/bench/test_bot_detection.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import bot_detection  # noqa: E402
+import bot_detection_libraries as libraries  # noqa: E402
+import bot_probe_page  # noqa: E402
+
+HEADLESS_CHROME_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+)
+HEADED_CHROME_UA = HEADLESS_CHROME_UA.replace("HeadlessChrome", "Chrome")
+FIREFOX_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:161.0) Gecko/20100101 Firefox/161.0"
+
+
+def observations(**overrides):
+    """A complete observation payload; overrides are merged two levels deep."""
+    base: dict[str, Any] = {
+        "probe": {"version": 1},
+        "navigator": {
+            "webdriver": False, "user_agent": HEADED_CHROME_UA, "platform": "MacIntel",
+            "vendor": "Google Inc.", "languages": ["de-DE", "de", "en-US", "en"],
+            "language": "de-DE", "hardware_concurrency": 12, "device_memory": 8,
+            "pdf_viewer_enabled": True, "max_touch_points": 0, "oscpu": None,
+            "has_user_agent_data": True,
+        },
+        "ua_data": {
+            "brands": [{"brand": "Chromium", "version": "158"},
+                       {"brand": "Google Chrome", "version": "158"},
+                       {"brand": "Not?A_Brand", "version": "24"}],
+            "mobile": False, "platform": "macOS",
+            "high_entropy": {"fullVersionList": [{"brand": "Chromium", "version": "158.0.8127.37"},
+                                                 {"brand": "Google Chrome", "version": "158.0.8127.37"}]},
+        },
+        "window": {
+            "outer_width": 1440, "outer_height": 900, "inner_width": 1440, "inner_height": 780,
+            "screen_x": 0, "screen_y": 25, "device_pixel_ratio": 2, "has_focus": True,
+            "has_chrome_object": "object", "chrome_keys": ["app", "csi", "loadTimes"],
+            "origin": "http://127.0.0.1:1234",
+        },
+        "screen": {"width": 1728, "height": 1117, "avail_width": 1728, "avail_height": 1058,
+                   "color_depth": 30, "pixel_depth": 30},
+        "plugins": {"count": 5, "names": ["PDF Viewer"], "mime_type_count": 2,
+                    "mime_types_with_plugin": 2, "plugins_is_array": False},
+        "permissions": {"static_notification": "default", "query_notification": "default",
+                        "consistent": True, "error": None},
+        "webgl": {"context": "webgl2", "vendor": "Google Inc. (Apple)",
+                  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)",
+                  "unmasked_supported": True, "caveat_refused": False},
+        "media": {"device_count": 3, "kinds": ["audioinput", "videoinput"], "error": None},
+        "automation": {"markers": []},
+        "cdp": {"console_getter_invoked": False},
+        "errors": [],
+    }
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            base[key].update(value)
+        else:
+            base[key] = value
+    return base
+
+
+def verdicts(signals):
+    return {signal["id"]: signal["verdict"] for signal in signals}
+
+
+class ProbePageTests(unittest.TestCase):
+    def test_page_is_self_contained_and_posts_to_the_loopback_fixture(self):
+        html = bot_probe_page.render_probe_html()
+        self.assertIn('fetch("/collect"', html)
+        self.assertIn("navigator.webdriver", html)
+        self.assertIn("getHighEntropyValues", html)
+        self.assertIn("WEBGL_debug_renderer_info", html)
+        self.assertIn("permissions.query", html)
+        self.assertIn("enumerateDevices", html)
+        # A probe page that reached a third-party host would leak the engine's
+        # identity to the internet during a measurement.
+        self.assertNotIn("http://", html.replace("http://127.0.0.1", ""))
+        self.assertNotIn("https://", html)
+
+    def test_page_embeds_the_recorded_probe_version(self):
+        html = bot_probe_page.render_probe_html(version=7)
+        self.assertIn("version: 7", html)
+
+    def test_automation_prefixes_are_rendered_as_javascript_array(self):
+        html = bot_probe_page.render_probe_html()
+        self.assertIn('"__webdriver', html)
+        self.assertIn("cdc_", html)
+
+
+class ClassificationTests(unittest.TestCase):
+    def test_headed_chrome_with_no_traces_has_no_leaks(self):
+        signals = bot_probe_page.classify(observations())
+        self.assertEqual(verdicts(signals)["navigator.webdriver"], "clean")
+        self.assertEqual(bot_probe_page.summarize(signals)["leaks"], [])
+
+    def test_headless_chrome_leaks_are_named_individually(self):
+        payload = observations()
+        payload["navigator"].update(webdriver=True, user_agent=HEADLESS_CHROME_UA)
+        payload["cdp"].update(console_getter_invoked=True)
+        payload["webgl"].update(renderer="ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))")
+        payload["window"].update(outer_height=0)
+        leaks = bot_probe_page.summarize(bot_probe_page.classify(payload))["leaks"]
+        self.assertEqual(leaks, [
+            "navigator.webdriver", "ua.headless_marker", "webgl.renderer_software",
+            "window.outer_size", "cdp.console_serialization",
+        ])
+
+    def test_automation_globals_are_a_leak_with_evidence(self):
+        payload = observations(automation={"markers": ["window.cdc_adoQpoasnfa76pfcZLmcfl_Array"]})
+        signal = next(item for item in bot_probe_page.classify(payload)
+                      if item["id"] == "automation.globals")
+        self.assertEqual(signal["verdict"], "leak")
+        self.assertIn("cdc_adoQpoasnfa76pfcZLmcfl_Array", signal["detail"])
+
+    def test_plugin_and_mime_mismatch_is_a_leak(self):
+        payload = observations(plugins={"count": 3, "mime_type_count": 2,
+                                        "mime_types_with_plugin": 1})
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["plugins.mime_consistency"], "leak")
+
+    def test_repeated_plugin_mime_declarations_are_not_a_leak(self):
+        # Real Chrome: five plugin entries each declare the two MIME types, so a
+        # count comparison would flag every honest browser.
+        payload = observations(plugins={"count": 5, "mime_type_count": 2,
+                                        "mime_types_with_plugin": 2})
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["plugins.mime_consistency"], "clean")
+
+    def test_empty_mime_type_list_is_a_leak(self):
+        payload = observations(plugins={"count": 2, "mime_type_count": 0,
+                                        "mime_types_with_plugin": 0})
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["plugins.mime_consistency"], "leak")
+
+    def test_empty_plugin_list_is_a_leak(self):
+        payload = observations(plugins={"count": 0, "mime_type_count": 0,
+                                        "mime_types_with_plugin": 0})
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["plugins.count"], "leak")
+
+    def test_notification_permission_contradiction_is_a_leak(self):
+        payload = observations(permissions={"static_notification": "denied",
+                                            "query_notification": "prompt"})
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["permissions.notifications"], "leak")
+
+    def test_firefox_permission_wording_is_not_a_leak(self):
+        # Firefox: Notification.permission "default", permissions.query "prompt".
+        payload = observations(permissions={"static_notification": "default",
+                                            "query_notification": "prompt"})
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["permissions.notifications"], "clean")
+
+    def test_language_absence_from_languages_is_a_leak(self):
+        payload = observations()
+        payload["navigator"].update(language="fr-FR", languages=["de-DE", "en-US"])
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["languages.consistency"], "leak")
+
+    def test_ua_and_client_hint_version_disagreement_is_a_leak(self):
+        payload = observations()
+        payload["ua_data"]["high_entropy"]["fullVersionList"] = [{"brand": "Google Chrome",
+                                                                  "version": "157.0.1.1"}]
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["ua.version_consistency"], "leak")
+
+    def test_ua_platform_contradiction_is_a_leak(self):
+        payload = observations()
+        payload["navigator"].update(platform="Win32")
+        self.assertEqual(verdicts(bot_probe_page.classify(payload))["ua.platform_consistency"], "leak")
+
+    def test_firefox_has_no_client_hints_and_no_chrome_object(self):
+        payload = observations()
+        payload["navigator"].update(user_agent=FIREFOX_UA, platform="MacIntel",
+                                    has_user_agent_data=False, pdf_viewer_enabled=None)
+        payload["ua_data"] = None
+        payload["window"].update(has_chrome_object="undefined")
+        result = verdicts(bot_probe_page.classify(payload))
+        self.assertEqual(result["ua.client_hint_brands"], "not_applicable")
+        self.assertEqual(result["window.chrome_object"], "not_applicable")
+        self.assertEqual(result["navigator.pdf_viewer"], "not_applicable")
+
+    def test_missing_values_are_unknown_never_clean(self):
+        payload = observations()
+        payload["navigator"].update(webdriver=None)
+        payload["permissions"] = {"static_notification": None, "query_notification": None}
+        result = verdicts(bot_probe_page.classify(payload))
+        self.assertEqual(result["navigator.webdriver"], "unknown")
+        self.assertEqual(result["permissions.notifications"], "unknown")
+        self.assertNotIn("navigator.webdriver", bot_probe_page.summarize(
+            bot_probe_page.classify(payload))["clean"])
+
+    def test_summary_counts_every_verdict(self):
+        payload = observations()
+        payload["navigator"].update(webdriver=True)
+        summary = bot_probe_page.summarize(bot_probe_page.classify(payload))
+        self.assertEqual(sum(summary["counts"].values()), len(bot_probe_page.classify(payload)))
+        self.assertIn("navigator.webdriver", summary["leaks"])
+
+
+class PinsTests(unittest.TestCase):
+    def test_repository_pins_are_valid_and_record_licenses(self):
+        pins = libraries.load_pins()
+        self.assertEqual(pins["libraries"]["botd"]["license"], "MIT")
+        self.assertEqual(pins["libraries"]["creepjs"]["license"], "MIT")
+        self.assertEqual(len(pins["libraries"]["botd"]["artifact"]["sha256"]), 64)
+
+    def test_pin_without_sha256_is_rejected(self):
+        document = {"libraries": {"botd": {"license": "MIT", "artifact": {"url": "https://e/x.js"}}}}
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "pins.json"
+            path.write_text(json.dumps(document))
+            with self.assertRaisesRegex(ValueError, "sha256"):
+                libraries.load_pins(path)
+
+    def test_pin_without_license_is_rejected(self):
+        document = {"libraries": {"botd": {"artifact": {"url": "https://e/x.js", "sha256": "0" * 64}}}}
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "pins.json"
+            path.write_text(json.dumps(document))
+            with self.assertRaisesRegex(ValueError, "license"):
+                libraries.load_pins(path)
+
+
+class FetchTests(unittest.TestCase):
+    def test_substituted_artifact_is_refused(self):
+        with tempfile.TemporaryDirectory() as raw:
+            with patch.object(libraries, "_download", return_value=b"tampered"):
+                with self.assertRaisesRegex(libraries.LibraryUnavailable, "pin mismatch"):
+                    libraries.fetch_verified("https://example.test/botd.js", "a" * 64, Path(raw))
+
+    def test_poisoned_cache_entry_is_refetched(self):
+        payload = b"verified bytes"
+        digest = libraries.sha256_bytes(payload)
+        with tempfile.TemporaryDirectory() as raw:
+            cache = Path(raw)
+            (cache / f"{digest[:12]}-botd.js").write_bytes(b"stale")
+            with patch.object(libraries, "_download", return_value=payload):
+                path = libraries.fetch_verified("https://example.test/botd.js", digest, cache)
+            self.assertEqual(path.read_bytes(), payload)
+
+    def test_tls_failure_falls_back_to_curl_and_still_verifies(self):
+        payload = b"curl bytes"
+        digest = libraries.sha256_bytes(payload)
+        with tempfile.TemporaryDirectory() as raw:
+            completed = type("Result", (), {"returncode": 0, "stdout": payload, "stderr": b""})()
+            with patch.object(libraries.urllib.request, "urlopen",
+                              side_effect=libraries.ssl.SSLError("no CA bundle")):
+                with patch.object(libraries.shutil, "which", return_value="/usr/bin/curl"):
+                    with patch.object(libraries.subprocess, "run", return_value=completed):
+                        path = libraries.fetch_verified("https://example.test/x.js", digest, Path(raw))
+            self.assertEqual(path.read_bytes(), payload)
+
+    def test_curl_failure_is_a_typed_unavailable(self):
+        with tempfile.TemporaryDirectory() as raw:
+            completed = type("Result", (), {"returncode": 60, "stdout": b"", "stderr": b"cert"})()
+            with patch.object(libraries.urllib.request, "urlopen",
+                              side_effect=libraries.ssl.SSLError("no CA bundle")):
+                with patch.object(libraries.shutil, "which", return_value="/usr/bin/curl"):
+                    with patch.object(libraries.subprocess, "run", return_value=completed):
+                        with self.assertRaisesRegex(libraries.LibraryUnavailable, "curl exited 60"):
+                            libraries.fetch_verified("https://example.test/x.js", "c" * 64, Path(raw))
+
+    def test_download_failure_is_a_typed_unavailable(self):
+        with tempfile.TemporaryDirectory() as raw:
+            with patch.object(libraries, "_download", side_effect=libraries.LibraryUnavailable("offline")):
+                with self.assertRaises(libraries.LibraryUnavailable):
+                    libraries.fetch_verified("https://example.test/x.js", "b" * 64, Path(raw))
+
+    def test_botd_page_imports_the_local_bundle_only(self):
+        html = libraries.render_botd_page(libraries.load_pins())
+        self.assertIn('from "/lib/botd.esm.js"', html)
+        self.assertIn("collect(sources)", html)
+        self.assertIn("detect(components, detectors)", html)
+        self.assertNotIn("https://", html)
+
+
+class CreepjsTests(unittest.TestCase):
+    def test_ratios_and_verdict_are_parsed(self):
+        text = ("FP ID: 1234\nchromium: 1\n0% like headless:\n37.5% headless:\n"
+                "12% stealth:\nplatform hints: macOS")
+        parsed = libraries.parse_creepjs_report(text)
+        self.assertEqual(parsed["verdict"], "leak")
+        self.assertEqual(parsed["ratios"]["headless_percent"], 37.5)
+        self.assertEqual(parsed["ratios"]["stealth_percent"], 12.0)
+
+    def test_zero_ratios_are_clean(self):
+        text = "0% like headless:\n0% headless:\n0% stealth:"
+        self.assertEqual(libraries.parse_creepjs_report(text)["verdict"], "clean")
+
+    def test_absent_ratios_are_unknown(self):
+        parsed = libraries.parse_creepjs_report("FP ID: Computing...")
+        self.assertEqual(parsed["verdict"], "unknown")
+        self.assertEqual(parsed["ratios"], {})
+
+
+class GateTests(unittest.TestCase):
+    def clean_env(self, **extra):
+        base = {key: value for key, value in os.environ.items()
+                if key not in (bot_detection.ENABLE_ENV, bot_detection.HEADED_ENV,
+                               bot_detection.OWNER_ENV)}
+        base.update(extra)
+        return patch.dict(os.environ, base, clear=True)
+
+    def test_no_opt_in_refuses_to_run(self):
+        with self.clean_env():
+            with self.assertRaisesRegex(bot_detection.HarnessRefused, "SYMBROWSE_BOT_DETECTION=1"):
+                bot_detection.check_gates(["chrome"], "headless")
+
+    def test_headless_chrome_runs_with_opt_in_only(self):
+        with self.clean_env(**{bot_detection.ENABLE_ENV: "1"}):
+            bot_detection.check_gates(["chrome", "firefox"], "headless")
+
+    def test_headed_chrome_needs_its_own_consent(self):
+        with self.clean_env(**{bot_detection.ENABLE_ENV: "1"}):
+            with self.assertRaisesRegex(bot_detection.HarnessRefused, "opens a window"):
+                bot_detection.check_gates(["chrome"], "headed")
+
+    def test_safari_engines_need_owner_consent(self):
+        with self.clean_env(**{bot_detection.ENABLE_ENV: "1"}):
+            with self.assertRaisesRegex(bot_detection.HarnessRefused, "person's own Safari"):
+                bot_detection.check_gates(["safari-attach"], "attached")
+
+    def test_default_modes_match_the_engine_matrix(self):
+        self.assertEqual(bot_detection.DEFAULT_MODE["chrome"], "headless")
+        self.assertEqual(bot_detection.MODES_BY_ENGINE["firefox"], ("headless",))
+        self.assertNotIn("attached", bot_detection.MODES_BY_ENGINE["chrome"])
+
+
+class EnvironmentTests(unittest.TestCase):
+    def test_chrome_environment_is_isolated_and_headless(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            env = bot_detection.engine_environment(
+                "chrome", "headless", root, {"chrome": "/bin/echo", "firefox": "/bin/echo"})
+        self.assertEqual(env["SYMBROWSE_HEADLESS"], "1")
+        self.assertEqual(env["SYMBROWSE_ENGINE"], "chrome")
+        self.assertEqual(env["TMPDIR"], str(root / "tmp"))
+        self.assertEqual(env["SYMBROWSE_KEY_SOURCE"], "env")
+        self.assertEqual(len(env["SYMBROWSE_ENCRYPTION_KEY"]), 64)
+        self.assertTrue(env["HOME"].startswith(str(root)))
+
+    def test_headed_chrome_disables_the_headless_flag(self):
+        with tempfile.TemporaryDirectory() as raw:
+            env = bot_detection.engine_environment(
+                "chrome", "headed", Path(raw), {"chrome": "/bin/echo", "firefox": "/bin/echo"})
+        self.assertEqual(env["SYMBROWSE_HEADLESS"], "0")
+
+    def test_firefox_environment_points_at_firefox(self):
+        with tempfile.TemporaryDirectory() as raw:
+            env = bot_detection.engine_environment(
+                "firefox", "headless", Path(raw), {"chrome": "/bin/echo", "firefox": "/opt/ff"})
+        self.assertEqual(env["SYMBROWSE_ENGINE"], "firefox")
+        self.assertEqual(env["SYMBROWSE_FIREFOX_EXECUTABLE"], "/opt/ff")
+        self.assertNotIn("SYMBROWSE_HEADLESS", env)
+
+    def test_safari_engine_keeps_the_real_environment(self):
+        with tempfile.TemporaryDirectory() as raw:
+            env = bot_detection.engine_environment(
+                "safari-attach", "attached", Path(raw), {"chrome": "/bin/echo", "firefox": "/bin/echo"})
+        self.assertEqual(env["SYMBROWSE_ENGINE"], "safari-attach")
+        self.assertEqual(env["HOME"], os.environ.get("HOME"))
+
+    def test_state_key_is_unique_per_run(self):
+        with tempfile.TemporaryDirectory() as raw:
+            first = bot_detection.engine_environment(
+                "chrome", "headless", Path(raw) / "a", {"chrome": "/bin/echo", "firefox": "/bin/echo"})
+            second = bot_detection.engine_environment(
+                "chrome", "headless", Path(raw) / "b", {"chrome": "/bin/echo", "firefox": "/bin/echo"})
+        self.assertNotEqual(first["SYMBROWSE_ENCRYPTION_KEY"], second["SYMBROWSE_ENCRYPTION_KEY"])
+
+
+class ReportTests(unittest.TestCase):
+    def test_default_output_names_engine_and_mode(self):
+        target = bot_detection.default_output(Path("/reports"), "chrome", "headless")
+        self.assertEqual(target.parent, Path("/reports"))
+        self.assertTrue(target.name.endswith("-chrome-headless.json"))
+        self.assertRegex(target.name, r"^\d{4}-\d{2}-\d{2}-")
+
+    def test_cli_error_is_extracted_from_the_envelope(self):
+        envelope = json.dumps({"success": False, "error": {"code": "safari_automation_busy",
+                                                         "message": "held by another driver"}})
+        self.assertEqual(bot_detection.cli_error(envelope)["code"], "safari_automation_busy")
+
+    def test_cli_error_tolerates_plain_text(self):
+        self.assertEqual(bot_detection.cli_error("not json"), {})
+
+    def test_report_never_contains_the_state_key(self):
+        with tempfile.TemporaryDirectory() as raw:
+            env = bot_detection.engine_environment(
+                "chrome", "headless", Path(raw), {"chrome": "/bin/echo", "firefox": "/bin/echo"})
+            key = env["SYMBROWSE_ENCRYPTION_KEY"]
+            report = json.dumps({"engine": "chrome", "observations": observations()})
+        self.assertNotIn(key, report)
+
+
+class BaselineReportTests(unittest.TestCase):
+    """A committed report is evidence, so its shape is part of the contract."""
+
+    reports = sorted((HERE.parents[1] / "docs" / "bot-detection").glob("*.json"))
+
+    def test_baselines_exist_for_the_owner_runnable_engines(self):
+        names = {path.name for path in self.reports}
+        self.assertTrue(names, "no baseline report committed under docs/bot-detection/")
+        self.assertIn("2026-12-11-chrome-headless.json", names)
+        self.assertIn("2026-12-11-firefox-headless.json", names)
+
+    def test_every_report_is_complete_and_consistent(self):
+        required = {"schema_version", "report_version", "generated_at", "engine", "engine_mode",
+                    "browser", "host", "symbrowse", "fixture", "libraries", "signals",
+                    "summary", "transport", "observations", "run"}
+        vocabulary = {"clean", "leak", "info", "not_applicable", "unknown"}
+        for path in self.reports:
+            with self.subTest(report=path.name):
+                report = json.loads(path.read_text(encoding="utf-8"))
+                self.assertTrue(required.issubset(report), required - set(report))
+                self.assertIn(report["engine"], bot_detection.ENGINES)
+                self.assertIn(report["engine_mode"], bot_detection.MODES_BY_ENGINE[report["engine"]])
+                self.assertTrue(report["browser"]["version"], "browser version is required")
+                self.assertRegex(report["symbrowse"]["commit"], r"^[0-9a-f]{40}$")
+                self.assertEqual(report["run"]["status"], "measured")
+                for signal in report["signals"]:
+                    self.assertIn(signal["verdict"], vocabulary, signal["id"])
+                    self.assertIn(signal["category"], bot_probe_page.CATEGORIES)
+                counted = sum(report["summary"]["counts"].values())
+                self.assertEqual(counted, len(report["signals"]))
+                self.assertEqual(sorted(report["summary"]["leaks"]),
+                                 sorted(s["id"] for s in report["signals"] if s["verdict"] == "leak"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

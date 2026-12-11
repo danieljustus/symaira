@@ -59,6 +59,16 @@ latency, Chrome's accessibility-tree generation, or a particular LLM tokenizer.
 A future Chrome-backed benchmark can reuse the same result schema and thresholds
 when a hermetic browser is available in CI.
 
+## Bot-detection measurements
+
+What each engine leaks to bot detection (`navigator.webdriver`, headless markers in the UA
+and client hints, protocol side effects, fingerprint consistency) is measured by a native,
+opt-in harness under `port/bench/bot_detection.py`, not by a benchmark gate. Reports and the
+reproduction commands live in [docs/bot-detection/](bot-detection/README.md); the
+2026-12-11 baselines are `2026-12-11-chrome-headless.json` and
+`2026-12-11-firefox-headless.json`. Every hardening change states its before/after report
+from that harness.
+
 ## Prompt injection scan benchmark
 
 Issue #192 measures the execution time and allocation overhead of `injection.Scan` over a large HTML fixture (~100 KB, ~500 DOM elements) before and after compiling the pattern list into a single compiled matcher and caching the parsed pattern sets.

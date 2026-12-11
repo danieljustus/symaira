@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "note": "Third-party detection libraries are never vendored into this repository. The harness fetches these exact bytes at run time and refuses to use anything whose sha256 differs from the pin. Licenses were checked at pinning time; see docs/bot-detection/README.md.",
+  "libraries": {
+    "botd": {
+      "name": "BotD",
+      "project": "fingerprintjs/BotD",
+      "version": "2.0.0",
+      "license": "MIT",
+      "license_url": "https://github.com/fingerprintjs/BotD/blob/master/LICENSE",
+      "artifact": {
+        "url": "https://cdn.jsdelivr.net/npm/@fingerprintjs/botd@2.0.0/dist/botd.esm.js",
+        "sha256": "f438ed251dc7414ece9d4a2b6941441ad9ffae1a1905817f5f0c7366e701dd86",
+        "bytes": 27519,
+        "module": true
+      },
+      "pinned_on": "2026-12-11"
+    },
+    "creepjs": {
+      "name": "CreepJS",
+      "project": "abrahamjuliot/creepjs",
+      "version": "package.json 1.0.0, commit 10aa6724cd33a1015db1574211890518cd04f0cc",
+      "license": "MIT",
+      "license_url": "https://github.com/abrahamjuliot/creepjs/blob/master/LICENSE",
+      "page": {
+        "url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/index.html"
+      },
+      "artifacts": [
+        {
+          "url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/index.html",
+          "sha256": "e59328901b58f9cd77776a282a9de8c01aa57e4ea36b3e94283050807ae28b59",
+          "bytes": 8331
+        },
+        {
+          "url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/creep.js",
+          "sha256": "80f43f364bd973bc03cb5b82de033ce28b2bbb145cb04237632a46ef040a92be",
+          "bytes": 550117
+        }
+      ],
+      "pinned_on": "2026-12-11"
+    }
+  }
+}
