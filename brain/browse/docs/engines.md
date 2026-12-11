@@ -299,6 +299,27 @@ derselben Änderung. Eine stillschweigende Verbesserung hinter einer
 unveränderten Matrix wäre genau die Art Abweichung, die dieses Dokument
 verhindern soll.
 
+## Engine pro Kommando wählen (`--engine`)
+
+Bisher kannte nur der Daemon `--engine`; ein `symbrowse read <url> --engine
+safari-attach --json` endete in `unknown flag: --engine`. Seit #1556 nehmen
+`open`, `goto`, `read`, `snapshot` und `search` das Flag selbst:
+
+1. Der Name wird vor jedem Frame validiert. Ein unbekannter Name ist ein
+   `config`-Fehler (Exit 9), bevor irgendetwas den Daemon erreicht.
+2. Läuft für die Session noch kein Daemon, startet das Kommando ihn mit genau
+   dieser Engine; das Flag wirkt also wie `symbrowse daemon --engine <name>`.
+3. Läuft bereits einer mit **derselben** Engine, geht nur das eigentliche
+   Kommando raus — kein Neustart, keine zweite Sitzung.
+4. Läuft einer mit einer **anderen** Engine, ist das ein typisierter
+   `conflict` (Exit 6) mit dem Hinweis `symbrowse daemon stop --session <s>`.
+   Eine laufende Sitzung wird nie im Hintergrund beendet: dort können
+   angemeldete Zustände und eine echte Safari-Automationssitzung hängen.
+
+`search` braucht zusätzlich eine Engine, die Seiten rendert; auf `static`
+bricht es mit `operation_failed` ab, weil eine Ergebnisseite ohne Browser
+nicht zu parsen ist.
+
 ## Entscheidung
 
 1. Ein Safari-Backend wird gebaut, aber als eigene Engine `safari-attach`, die

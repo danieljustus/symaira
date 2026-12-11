@@ -241,6 +241,7 @@ contract](docs/rust-port/browser-transport-contract.md).
 - [docs/mcp.md](docs/mcp.md) — MCP server setup, tool profiles, SymFetch migration
 - [docs/errors.md](docs/errors.md) — stable error schema
 - [docs/output-schema.md](docs/output-schema.md) — read/output schema
+- [docs/search.md](docs/search.md) — keyless `search` sources, merge and challenge detection
 - [docs/benchmarks.md](docs/benchmarks.md) — benchmark results
 - [docs/ssrf.md](docs/ssrf.md) — SSRF guard (private/loopback targets; MCP default deny, `--allow-private`)
 - [docs/injection.md](docs/injection.md) — prompt-injection scan

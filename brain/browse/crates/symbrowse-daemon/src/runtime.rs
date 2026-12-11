@@ -2,6 +2,7 @@ mod engine_info;
 mod firefox_go;
 mod gate;
 mod go_cmds;
+mod search;
 mod state;
 mod state_key;
 
@@ -476,6 +477,7 @@ impl DispatchRuntime {
         }
         match frame.cmd.as_str() {
             "engine.info" => self.engine_info(&operation).await,
+            "search" => self.search_command(&frame, &operation).await,
             "fetch.url" => self.fetch_url(&frame).await,
             "fetch.batch" => self.fetch_batch(&frame).await,
             "cache.get" => self.cache_get(&frame),
@@ -2521,6 +2523,79 @@ mod tests {
             .block_on(runtime.dispatch(frame, OperationContext::for_test()))
             .expect("browser dispatch");
         assert!(data.expect("browser data")["content"].as_str().is_some());
+    }
+
+    #[test]
+    fn search_rejects_an_unknown_source() {
+        let runtime = test_runtime(temp_spec("search-unknown")).expect("runtime");
+        let error = runtime
+            .runtime
+            .block_on(runtime.dispatch(
+                Frame {
+                    cmd: "search".into(),
+                    args: Some(json!({"query": "rust", "sources": ["nope"]})),
+                    ..Frame::default()
+                },
+                OperationContext::for_test(),
+            ))
+            .expect_err("unknown source must fail");
+        assert_eq!(error.code, "malformed_request");
+        assert!(
+            error.message.contains(
+                "unknown search source \"nope\": use one of duckduckgo, mojeek, wikipedia"
+            ),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn search_requires_a_query() {
+        let runtime = test_runtime(temp_spec("search-query")).expect("runtime");
+        let error = runtime
+            .runtime
+            .block_on(runtime.dispatch(
+                Frame {
+                    cmd: "search".into(),
+                    args: Some(json!({"sources": ["wikipedia"]})),
+                    ..Frame::default()
+                },
+                OperationContext::for_test(),
+            ))
+            .expect_err("missing query must fail");
+        assert_eq!(error.code, "malformed_request");
+        assert!(
+            error
+                .message
+                .contains("missing required argument \"query\""),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn search_on_the_static_transport_asks_for_a_browser_engine() {
+        // `temp_spec` selects the static transport, which cannot render a result
+        // page; the command must say so instead of reporting empty sources.
+        let runtime = test_runtime(temp_spec("search-static")).expect("runtime");
+        let error = runtime
+            .runtime
+            .block_on(runtime.dispatch(
+                Frame {
+                    cmd: "search".into(),
+                    args: Some(json!({"query": "rust"})),
+                    ..Frame::default()
+                },
+                OperationContext::for_test(),
+            ))
+            .expect_err("static transport must refuse rendered pages");
+        assert_eq!(error.code, "operation_failed");
+        assert!(
+            error.message.contains("browser-backed engine"),
+            "{}",
+            error.message
+        );
+        assert_eq!(error.retryable, Some(false));
     }
 
     #[test]

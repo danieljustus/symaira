@@ -7,8 +7,8 @@ use symbrowse_core::{error::ErrorCode, go_value, output::Envelope};
 use symbrowse_daemon::Response;
 
 use super::{
-    CliError, Ctx, Handled, Outcome, daemon_request, plain_request, request_no_autostart,
-    response_error,
+    CliError, Ctx, Handled, Outcome, daemon_request, daemon_request_with_engine, plain_request,
+    request_no_autostart, response_error,
 };
 
 fn go_quote(value: &str) -> String {
@@ -17,6 +17,13 @@ fn go_quote(value: &str) -> String {
 
 fn session(ctx: &Ctx<'_>) -> String {
     ctx.flags.string("session", "default")
+}
+
+/// `--engine` of a command that accepts per-command engine selection (#1556).
+fn engine(ctx: &Ctx<'_>) -> Option<String> {
+    ctx.flags
+        .changed("engine")
+        .then(|| ctx.flags.string("engine", ""))
 }
 
 fn max_tokens(ctx: &Ctx<'_>) -> Option<i64> {
@@ -263,7 +270,8 @@ fn navigate(ctx: &mut Ctx<'_>, name: &str, args: &[String]) -> Handled {
         ));
     }
     let payload = (args.len() == 1).then(|| json!({"url": args[0]}));
-    let response = daemon_request(&session(ctx), name, payload, None)?;
+    let response =
+        daemon_request_with_engine(&session(ctx), name, payload, None, engine(ctx).as_deref())?;
     if !response.success && response.error.is_none() {
         return Err(CliError::plain("navigation request failed"));
     }
@@ -538,11 +546,12 @@ fn snapshot(ctx: &mut Ctx<'_>) -> Handled {
         );
     }
     let session_name = session(ctx);
-    let mut response = daemon_request(
+    let mut response = daemon_request_with_engine(
         &session_name,
         "snapshot",
         Some(Value::Object(request)),
         max_tokens(ctx),
+        engine(ctx).as_deref(),
     )?;
     if !response.success {
         return Err(response_error(&response));

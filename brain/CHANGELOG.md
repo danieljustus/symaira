@@ -18,6 +18,21 @@ the [Unreleased] section is moved into a dated version section.
   copy); `setup --fix --force-release` is not offered as a way back because the manifest pins no worker. Without a
   shipped copy beside the executable nothing is reported, as before. JSON: `worker_shadowing`, absent when nothing is
   shadowed (#1529).
+- `symbrowse search <query>` and the MCP tool `search` query keyless sources without an API key
+  (`duckduckgo`, `mojeek`, `wikipedia`), merge them by normalized URL with reciprocal rank fusion and report
+  `title`, `url`, `snippet`, `source`, `rank`, `engine` plus a per-source `ok|challenge|error|timeout` status.
+  Each source is fetched through the session engine with the same frame `read`/`fetch.url` use, so the policy
+  gate, the SSRF guard and the journal apply per source; on the `static` engine the command fails with a typed
+  `operation_failed` instead of reporting empty sources (#1556).
+- A challenge-page classifier labels a source `challenge` when it answered with a bot page instead of results —
+  the DuckDuckGo anomaly modal, a Cloudflare interstitial, Google's "unusual traffic", Mojeek's altcha captcha
+  and its 403 "automated queries" page, generic altcha and reCAPTCHA widgets — only when the page yielded no
+  hits, so a success page that happens to contain a marker word stays `ok` (#1557).
+- `--engine <name>` works on `open`, `goto`, `read`, `snapshot` and `search`, not only on the daemon:
+  `symbrowse read <url> --engine safari-attach --json` no longer ends in `unknown flag: --engine`. Without a
+  running session the command autostarts the daemon with that engine, a session already on the same engine is
+  reused, and a session on another engine is a typed `conflict` (exit 6) with a stop hint instead of a silent
+  restart (#1556).
 
 ### Fixed
 

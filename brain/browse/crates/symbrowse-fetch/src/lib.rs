@@ -14,6 +14,7 @@ pub mod relevance;
 pub mod render;
 mod retry;
 pub mod robots;
+pub mod search;
 pub mod semantic;
 mod types;
 

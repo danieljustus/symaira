@@ -105,6 +105,56 @@ Die Metadaten-Feldnamen (`url`, `title`, `lang`, `fetched_at`, `tokens_est`,
 symfetch-Feldnamen. `markdown`, `raw`, `outline` und `meta` sind die
 dokumentierten browse-Erweiterungen (Inhalts-Träger).
 
+## Suche (`search`, `search --json`)
+
+`symbrowse search` und das MCP-Tool `search` liefern **ein** Dokument:
+Treffer aus mehreren keyless Quellen, dedupliziert und mit Reciprocal Rank
+Fusion sortiert. Die Feldnamen sind snake_case und stabil.
+
+```json
+{
+  "success": true,
+  "data": {
+    "query": "rust async",
+    "engine": "chrome",
+    "limit": 10,
+    "sources": [
+      {"source": "duckduckgo", "status": "ok", "count": 1, "url": "…"},
+      {"source": "mojeek", "status": "challenge", "count": 0, "url": "…", "challenge": "mojeek_automated_queries"},
+      {"source": "wikipedia", "status": "timeout", "count": 0, "url": "…", "code": "operation_timeout", "error": "…"}
+    ],
+    "results": [
+      {
+        "title": "…",
+        "url": "…",
+        "snippet": "…",
+        "source": "duckduckgo",
+        "rank": 1,
+        "engine": "chrome"
+      }
+    ]
+  }
+}
+```
+
+- `sources[]` steht in der Reihenfolge der angefragten Quellen und meldet
+  `status` als `ok`, `challenge`, `error` oder `timeout`. `count` zählt die
+  Treffer **dieser** Quelle vor dem Zusammenführen.
+- `challenge` nennt die erkannte Bot-Seiten-Familie (`duckduckgo_anomaly`,
+  `cloudflare_challenge`, `google_unusual_traffic`, `mojeek_captcha`,
+  `mojeek_automated_queries`, `altcha_challenge`, `recaptcha_challenge`):
+  die Quelle war erreichbar, hat aber Ergebnisse verweigert. Das ist kein
+  Fehler und auch nicht „keine Treffer".
+- `error`/`timeout` tragen `code` und `error` des Daemons; die übrigen
+  Quellen laufen weiter. Erst wenn **keine** Quelle mit `ok` oder `challenge`
+  antwortet, schlägt `search` selbst mit dem Fehler der ersten Quelle fehl und
+  legt alle Quellen-Status unter `error.details.sources` ab.
+- `url` in `results` ist die URL, die eine Quelle tatsächlich genannt hat. Die
+  Dedupe-Normalform (ohne `www.`, ohne Fragment, ohne Tracking-Parameter, ohne
+  abschließenden Slash, `http` = `https`) bestimmt nur, wann zwei Treffer
+  derselben Seite zu einem verschmelzen.
+- `engine` ist die Engine der Session, die die Ergebnisseiten gerendert hat.
+
 ## Truncate-Semantik
 
 Wie symfetch gilt ein Zeichenbudget (Default 15 000 Zeichen, identisch zu

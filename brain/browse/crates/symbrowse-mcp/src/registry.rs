@@ -267,6 +267,15 @@ const SPECS: &[ToolSpec] = &[
         command: "flow.run",
         profile: "flows",
     },
+    // `search` (#1556): one merged result document per call. The daemon owns
+    // the sources, the challenge classification and the ranking; the tool only
+    // forwards `query`, `sources` and `limit`.
+    ToolSpec {
+        name: "search",
+        canonical: "search",
+        command: "search",
+        profile: "core",
+    },
 ];
 
 const PROFILES: &[&str] = &["core", "nav", "state", "network", "debug", "flows"];
@@ -474,6 +483,7 @@ fn required(name: &str) -> &'static [&'static str] {
         "auth_login" => &["entry"],
         "handoff" => &["reason"],
         "flow_run" => &["yaml"],
+        "search" => &["query"],
         _ => &[],
     }
 }
@@ -495,7 +505,7 @@ mod tests {
 
     #[test]
     fn generated_registry_has_the_pinned_surface() {
-        assert_eq!(object_slices().len(), 41);
+        assert_eq!(object_slices().len(), 42);
         assert_eq!(
             serde_json::from_str::<Value>(
                 &tools_list("core", "default", &Value::from(2)).expect("core list")
@@ -505,7 +515,7 @@ mod tests {
             .and_then(|result| result.get("tools"))
             .and_then(Value::as_array)
             .map_or(0, Vec::len),
-            15
+            16
         );
         assert_eq!(
             serde_json::from_str::<Value>(
@@ -527,7 +537,7 @@ mod tests {
             .and_then(|result| result.get("tools"))
             .and_then(Value::as_array)
             .map_or(0, Vec::len),
-            41
+            42
         );
     }
 

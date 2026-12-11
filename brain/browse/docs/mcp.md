@@ -99,13 +99,13 @@ Ablage als `claude_desktop_config.json` (macOS:
 
 | Profil | Enthält | Anwendungsfall |
 |---|---|---|
-| `core` (Default) | `open`, `snapshot`, `click`, `fill`, `type`, `press`, `wait`, `read`, `get`, `find`, `fetch_url`, `fetch_batch`, `cache_get`, `wayback_snapshots` | Alltag: statisch holen, Seiten öffnen, ansehen, bedienen, lesen und gekürzte Ausgaben zurückholen |
+| `core` (Default) | `open`, `snapshot`, `click`, `fill`, `type`, `press`, `wait`, `read`, `get`, `find`, `fetch_url`, `fetch_batch`, `cache_get`, `wayback_snapshots`, `search` | Alltag: statisch holen, Seiten öffnen, ansehen, bedienen, lesen, suchen und gekürzte Ausgaben zurückholen |
 | `nav` | `back`, `forward`, `reload`, `tab_list`, `tab_new`, `tab_switch`, `tab_close` | Historien-Navigation und Tabs |
 | `state` | `state_list`, `state_show`, `state_save`, `state_load`, `state_check`, `auth_login`, `handoff`, `oob_status`, `cookies_list` | Gespeicherte Sessions, Cookie-Metadaten, Anmelde-Vorprüfung, Übergabe an Menschen |
 | `network` | `network_requests`, `network_request` | Request-Inspektion (gefiltert und größtenbegrenzt) |
 | `debug` | `screenshot`, `eval`, `console`, `errors`, `dialog`, `a11y` | Fehlersuche: Bild, Console/Errors, Dialoge, Accessibility-Baum |
 | `flows` | `flow_list`, `flow_run` | Flows finden und ausführen (YAML inline) |
-| `all` | Vereinigung aller Profile (41 Tools) | Volle Fläche, wenn der Agent sie braucht |
+| `all` | Vereinigung aller Profile (42 Tools) | Volle Fläche, wenn der Agent sie braucht |
 
 Empfehlungen: Standard-Agenten `core`; Aufgaben mit viel
 Zurück/Weiter-Navigation `core,nav`; spezialisierte Agenten bekommen nur ihr
@@ -148,6 +148,26 @@ unabhängige URLs `fetch_batch`, für historische Treffer
 `wayback_snapshots`. Enthält die Antwort `escalate` oder braucht die Seite
 JavaScript, Browser-Zustand oder Interaktion, auf `read` beziehungsweise den
 interaktiven Ablauf mit `open` und `snapshot` eskalieren.
+
+### `search` (keyless Suche, gleiches Dokument wie die CLI)
+
+`symbrowse search <query>` und das Tool `search` schicken **einen** Frame an
+den Daemon; der Daemon rendert die Ergebnisseite jeder Quelle durch die
+Session-Engine und meldet je Quelle `ok`, `challenge`, `error` oder `timeout`
+(Schema: [docs/output-schema.md](output-schema.md#suche-search-search---json)).
+
+- Parameter: `query` (Pflicht), `sources` (Default
+  `duckduckgo,mojeek,wikipedia`), `limit` (Default 10, max 50), `session`.
+- Quellen: `duckduckgo` (html.duckduckgo.com), `mojeek` (mojeek.com) — beide
+  als gerenderte HTML-Seite — und `wikipedia` (keyless JSON-API, darf auch auf
+  der `static`-Engine laufen). Keine API-Keys, kein SearXNG, kein Kopieren von
+  AGPL-Code; Details in [docs/search.md](search.md).
+- Eine `challenge`-Quelle hat Ergebnisse **verweigert** (DuckDuckGo-Anomalie,
+  Cloudflare, Google „unusual traffic", Mojeek-Captcha/403): kein Fehler,
+  kein „keine Treffer". Weitere Quellen werden trotzdem befragt.
+- Auf der `static`-Engine bricht `search` mit `operation_failed` ab, weil
+  gerenderte Ergebnisseiten einen Browser brauchen; API-Quellen könnten dort
+  laufen, sind aber nicht der Sinn des Kommandos.
 
 ## Netzwerk-Sicherheit im MCP-Modus
 

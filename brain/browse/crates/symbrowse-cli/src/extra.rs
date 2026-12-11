@@ -48,6 +48,7 @@ pub fn dispatch(ctx: &mut Ctx<'_>, key: &str, args: &[String]) -> Outcome {
         "flow run" => done(flow_run(ctx, args)),
         "doctor" => doctor(ctx),
         "read" => done(crate::read::read(ctx, args)),
+        "search" => done(crate::search::search(ctx, args)),
         "flow list" => done(flow_list(ctx)),
         "flow validate" => done(flow_validate(ctx, args)),
         other => Outcome::Fail(CliError::plain(format!(

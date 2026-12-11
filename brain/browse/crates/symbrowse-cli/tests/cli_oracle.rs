@@ -447,18 +447,48 @@ fn line_end(text: &str) -> Option<(usize, usize)> {
     }
 }
 
-/// `state check` is a Rust-only subcommand (#1548), so the Go recording cannot
-/// list it. Drop its listing line from both sides, keeping every other byte of
-/// the recorded help. `state_check.rs` pins the command's own help and output.
-fn strip_rust_only_commands(text: &str) -> String {
+/// `--engine` is a Rust-only flag on `open`, `goto`, `read` and `snapshot`
+/// (#1556), so the recorded help and completion rows cannot mention it. Drop
+/// flag and completion lines on both sides; the flag's presence in help and in
+/// completion is pinned in `search_cli.rs`.
+fn strip_rust_only_flags(text: &str) -> String {
+    const HELP: &str = "      --engine string";
+    const COMPLETION: &str = "--engine\t";
     let mut out = text.to_owned();
-    for break_form in ["\n", "\\n"] {
-        let needle = format!("{break_form}  check       ");
-        while let Some(at) = out.find(&needle) {
-            let start = at + break_form.len();
-            let end = line_end(&out[start..])
-                .map_or(out.len(), |(relative, width)| start + relative + width);
-            out.replace_range(start..end, "");
+    for line_break in ["\n", "\\n"] {
+        for needle in [HELP, COMPLETION] {
+            let needle = format!("{line_break}{needle}");
+            while let Some(at) = out.find(&needle) {
+                let start = at + line_break.len();
+                let end = line_end(&out[start..])
+                    .map_or(out.len(), |(relative, width)| start + relative + width);
+                out.replace_range(start..end, "");
+            }
+        }
+    }
+    out
+}
+
+/// `state check` is a Rust-only subcommand (#1548) and `search` a Rust-only
+/// root command (#1556), so the Go recording cannot list them. Drop their
+/// listing lines from both sides, keeping every other byte of the recorded
+/// help; the commands' own help and output are pinned in `state_check.rs` and
+/// `search_cli.rs`. `search` is shorter than the widest name of its group, so
+/// removing the line leaves the recorded column layout untouched.
+fn strip_rust_only_commands(text: &str) -> String {
+    const NESTED: &str = "  check       ";
+    const ROOT: &str = "  search         ";
+    const COMPLETION: &str = "search\t";
+    let mut out = text.to_owned();
+    for (line_break, tab) in [("\n", "\t"), ("\\n", "\\t")] {
+        for needle in [NESTED, ROOT, COMPLETION] {
+            let needle = format!("{line_break}{}", needle.replace('\t', tab));
+            while let Some(at) = out.find(&needle) {
+                let start = at + line_break.len();
+                let end = line_end(&out[start..])
+                    .map_or(out.len(), |(relative, width)| start + relative + width);
+                out.replace_range(start..end, "");
+            }
         }
     }
     out
@@ -656,7 +686,9 @@ fn rust_cli_matches_frozen_go_cli_observations() {
             want_stdout = row.stdout.to_owned();
             want_stderr = Some(row.stderr.to_owned());
         }
+        let want_stdout = strip_rust_only_flags(&want_stdout);
         let got_stdout = strip_rust_only_commands(&normalize_profile_list(&got.stdout));
+        let got_stdout = strip_rust_only_flags(&got_stdout);
         let (want_stdout, got_stdout) = if id.starts_with("doctor-") {
             (
                 strip_doctor_additions(&want_stdout),

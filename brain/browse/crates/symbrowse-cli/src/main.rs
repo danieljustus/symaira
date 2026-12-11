@@ -12,6 +12,7 @@ mod gojson;
 mod legacy;
 mod local;
 mod read;
+mod search;
 mod upgrade;
 
 use std::{ffi::OsString, io::Write, process::ExitCode};

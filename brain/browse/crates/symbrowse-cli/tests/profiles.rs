@@ -332,7 +332,10 @@ fn browser_profiles_match_frozen_go_observations_without_touching_browser_state(
             let args = ["mcp", "--list-profiles", "--json"];
             let actual = run(rust, &root, &logs, "mcp-rust", &args, false);
             assert_eq!(actual.0, 0);
-            assert!(actual.1.starts_with(b"core     15 tools") && actual.2.is_empty());
+            // The registry surface is pinned here, not in the Go recording
+            // (cli_oracle collapses that block): #1552 registered 15 core
+            // tools, `search` (#1556) makes 16.
+            assert!(actual.1.starts_with(b"core     16 tools") && actual.2.is_empty());
             assert_eq!(snapshot(&root), before, "catalog changed fixture");
         }
     }

@@ -48,11 +48,22 @@ fn frozen_tree_has_go_provenance() {
     assert!(!tree["nodes"].as_array().unwrap().is_empty());
 }
 
-/// `state check` is a Rust-only subcommand (#1548): the Go tree predates it.
-/// Its name is no longer than the longest sibling, so the recorded column
-/// layout is unchanged and the line can be dropped exactly — the command's own
-/// help is covered by `state_check.rs`, not by the frozen tree.
-const RUST_ONLY_SUBCOMMANDS: &[(&str, &str)] = &[("state", "check")];
+/// `state check` is a Rust-only subcommand (#1548) and `search` a Rust-only
+/// root command (#1556): the Go tree predates both. Their names are no longer
+/// than the widest sibling of their group, so the recorded column layout is
+/// unchanged and the lines can be dropped exactly — the commands' own help is
+/// covered by `state_check.rs` and `search_cli.rs`, not by the frozen tree.
+const RUST_ONLY_SUBCOMMANDS: &[(&str, &str)] = &[("state", "check"), ("", "search")];
+
+/// Flags the Rust CLI adds to a recorded command (#1556): `--engine` selects
+/// the session engine per command. The recorded `--help` has no such line, so
+/// it is dropped from both sides; the flag is pinned in `search_cli.rs`.
+const RUST_ONLY_FLAGS: &[(&str, &str)] = &[
+    ("open", "--engine string"),
+    ("goto", "--engine string"),
+    ("read", "--engine string"),
+    ("snapshot", "--engine string"),
+];
 
 fn without_rust_only(path: &[&str], help: &str) -> String {
     let parent = path.last().copied().unwrap_or_default();
@@ -61,7 +72,12 @@ fn without_rust_only(path: &[&str], help: &str) -> String {
         .filter(|(owner, _)| *owner == parent)
         .map(|(_, name)| *name)
         .collect();
-    if names.is_empty() {
+    let flags: Vec<&str> = RUST_ONLY_FLAGS
+        .iter()
+        .filter(|(command, _)| Some(*command) == path.first().copied())
+        .map(|(_, flag)| *flag)
+        .collect();
+    if names.is_empty() && flags.is_empty() {
         return help.to_owned();
     }
     help.split_inclusive('\n')
@@ -70,6 +86,7 @@ fn without_rust_only(path: &[&str], help: &str) -> String {
             !names
                 .iter()
                 .any(|name| trimmed.starts_with(&format!("{name} ")))
+                && !flags.iter().any(|flag| trimmed.starts_with(flag))
         })
         .collect()
 }
