@@ -9,7 +9,9 @@ symbrain and symroom, all pointing to symaira (N2a: aliases print one stderr
 deprecation line), plus a `checksums.txt` of `<sha256>  <name>` lines sorted by
 name, and the Homebrew formula `symaira` that installs symaira and the three
 links. Product contract revision 8: no separately shipped module binary inside
-a product.
+a product. The formula also installs the built-in workers (symbrowse, plus
+symoperate and symscope on macOS) from the same release's symbrain archive
+into the keg's bin, next to symaira, where `symaira agents` looks first (#1529).
 
 Subcommands:
   archive   build one archive from the symaira release binary
@@ -57,6 +59,10 @@ TARGETS = {
 REPO_URL = "https://github.com/danieljustus/symaira"
 # Brain archives shipped in the same release (brain/scripts/rust-release/package.py).
 BRAIN_PRODUCTS = ("symbrain", "symbrowse")
+# Workers the symbrain archive of each OS carries at its top level
+# (BUNDLED_WORKERS in brain/scripts/rust-release/package.py); the formula
+# installs them next to symaira.
+BUNDLED_WORKERS = {"darwin": ("symbrowse", "symoperate", "symscope"), "linux": ("symbrowse",)}
 
 
 def archive_name(version: str, os_name: str, arch: str) -> str:
@@ -273,17 +279,29 @@ def render_formula(version: str, checksums: Path) -> str:
         digest, _, name = line.partition("  ")
         sums[name] = digest
 
-    def block(os_name: str, arch: str) -> str:
-        name = archive_name(version, os_name, arch)
+    def digest(name: str) -> str:
         if name not in sums:
             raise SystemExit(f"checksums.txt has no entry for {name}")
+        return sums[name]
+
+    def block(os_name: str, arch: str) -> str:
+        name = archive_name(version, os_name, arch)
+        workers = f"symbrain_{version}_{os_name}_{arch}.tar.gz"
+        installs = ", ".join(f'"{worker}"' for worker in BUNDLED_WORKERS[os_name])
         return (f'      url "{REPO_URL}/releases/download/v{version}/{name}"\n'
-                f'      sha256 "{sums[name]}"\n'
+                f'      sha256 "{digest(name)}"\n\n'
+                # The workers come from the signed symbrain archive of the same
+                # release; next to symaira they win over managed or PATH copies.
+                '      resource "workers" do\n'
+                f'        url "{REPO_URL}/releases/download/v{version}/{workers}"\n'
+                f'        sha256 "{digest(workers)}"\n'
+                "      end\n\n"
                 "      define_method(:install) do\n"
                 '        bin.install "symaira"\n'
                 '        bin.install_symlink "symaira" => "symdesk"\n'
                 '        bin.install_symlink "symaira" => "symbrain"\n'
                 '        bin.install_symlink "symaira" => "symroom"\n'
+                f'        resource("workers").stage {{ bin.install {installs} }}\n'
                 "      end\n")
 
     return ("# typed: false\n"
@@ -303,6 +321,8 @@ def render_formula(version: str, checksums: Path) -> str:
             "    if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?\n" + block("linux", "arm64") + "    end\n"
             "  end\n\n"
             '  conflicts_with "danieljustus/tap/symroom", because: "both install the symroom binary"\n'
+            # The retired standalone formula (0.8.0) would shadow the bundled worker on PATH.
+            '  conflicts_with "danieljustus/tap/symbrowse", because: "both install the symbrowse binary"\n'
             # Homebrew's `link_overwrite` DSL registers prefix-relative paths
             # (/opt/homebrew/Library/Homebrew/formula.rb:5392-5410); during
             # linking a conflicting file is backed up and the link retried when
@@ -326,6 +346,12 @@ def render_formula(version: str, checksums: Path) -> str:
             '    assert_equal "symdesk #{version}", shell_output("#{bin}/symdesk version").lines.first.strip\n'
             '    assert_equal "symbrain #{version}", shell_output("#{bin}/symbrain version").lines.first.strip\n'
             '    assert_equal "symroom #{version}", shell_output("#{bin}/symroom version").lines.first.strip\n'
+            '    assert_match version.to_s, shell_output("#{bin}/symbrowse version")\n'
+            # Operate and Scope are Swift workers with their own version line.
+            "    if OS.mac?\n"
+            '      system bin/"symoperate", "version"\n'
+            '      system bin/"symscope", "version"\n'
+            "    end\n"
             "  end\n"
             "end\n")
 

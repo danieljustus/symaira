@@ -586,7 +586,24 @@ jobs:
             echo "::error::symaira agents version is '$AGENTS_VERSION', expected 'symbrain $VERSION'"
             exit 1
           fi
-          echo "smoke test: $CLI_VERSION / $AGENTS_VERSION"
+          # The formula installs the bundled workers next to symaira (#1529);
+          # `symaira agents` must resolve them there, with the release version.
+          KEG_BIN="$(brew --prefix symaira)/bin"
+          for worker in symbrowse symoperate symscope; do
+            if [ ! -x "$KEG_BIN/$worker" ]; then
+              echo "::error::the symaira formula did not install $worker next to symaira ($KEG_BIN)"
+              exit 1
+            fi
+          done
+          BROWSE_VERSION="$("$BIN" agents browse version | head -1)"
+          case "$BROWSE_VERSION" in
+            *"$VERSION"*) ;;
+            *)
+              echo "::error::symaira agents browse version is '$BROWSE_VERSION', expected the release $VERSION"
+              exit 1
+              ;;
+          esac
+          echo "smoke test: $CLI_VERSION / $AGENTS_VERSION / $BROWSE_VERSION"
 
       - name: Retain notarization read-back receipts
         if: always()

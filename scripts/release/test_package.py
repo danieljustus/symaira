@@ -115,6 +115,12 @@ class PackageTests(unittest.TestCase):
         lines = sums.read_text().splitlines()
         self.assertEqual(len(lines), 3)
         self.assertEqual([l.split("  ")[1] for l in lines], sorted(l.split("  ")[1] for l in lines))
+        # The formula also needs the symbrain archives for the bundled workers.
+        with self.assertRaises(SystemExit):
+            package.render_formula("1.2.3", sums)
+        for os_name, arch in package.TARGETS:
+            (out / f"symbrain_1.2.3_{os_name}_{arch}.tar.gz").write_bytes(f"symbrain {os_name} {arch}".encode())
+        sums = package.write_checksums(out)
         formula = package.render_formula("1.2.3", sums)
         for line in lines:
             digest, name = line.split("  ")
@@ -205,15 +211,27 @@ class PackageTests(unittest.TestCase):
         brain = out / "symbrain_1.2.3_linux_amd64.tar.gz"
         self.assertTrue(package.verify_archive(brain, "1.2.3", run=False))  # a Brain archive is not a Desktop archive
 
-    def test_formula_from_the_combined_checksums_uses_only_desktop_urls(self):
+    def test_formula_installs_symaira_and_the_workers_of_the_symbrain_archive(self):
         out = self.unified_dir()
         sums = package.write_checksums(out)
         formula = package.render_formula("1.2.3", sums)
-        self.assertEqual(formula.count('url "https://github.com/danieljustus/symaira/releases/download/v1.2.3/symaira_1.2.3_'), 3)
-        self.assertNotIn("symbrain_", formula)
-        self.assertNotIn("symbrowse_", formula)
-        for name in sorted(out.glob("symaira_*")):
+        base = 'url "https://github.com/danieljustus/symaira/releases/download/v1.2.3/'
+        self.assertEqual(formula.count(base + "symaira_1.2.3_"), 3)
+        # One worker resource per target, from the symbrain archive; never the
+        # standalone symbrowse archive (#1529).
+        self.assertEqual(formula.count('resource "workers" do'), 3)
+        self.assertEqual(formula.count(base + "symbrain_1.2.3_"), 3)
+        self.assertNotIn("symbrowse_1.2.3_", formula)
+        for name in sorted(out.glob("symaira_*")) + sorted(out.glob("symbrain_*")):
             self.assertIn(f'sha256 "{package.sha256(name)}"', formula)
+        # macOS installs all three workers, Linux only symbrowse.
+        self.assertEqual(formula.count('resource("workers").stage { bin.install "symbrowse", "symoperate", "symscope" }'), 1)
+        self.assertEqual(formula.count('resource("workers").stage { bin.install "symbrowse" }'), 2)
+        darwin = formula[formula.index("on_macos do"):formula.index("on_linux do")]
+        self.assertIn("symbrain_1.2.3_darwin_arm64.tar.gz", darwin)
+        self.assertIn('"symoperate"', darwin)
+        self.assertIn('conflicts_with "danieljustus/tap/symbrowse"', formula)
+        self.assertIn('assert_match version.to_s, shell_output("#{bin}/symbrowse version")', formula)
         # The retired formulae leave bin/symbrain and bin/symdesk links behind;
         # Homebrew only overwrites a conflicting prefix path when it is listed.
         self.assertIn('  link_overwrite "bin/symbrain"\n', formula)
