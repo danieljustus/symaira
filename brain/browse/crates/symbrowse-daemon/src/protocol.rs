@@ -81,6 +81,9 @@ pub mod codes {
     pub const SESSION_USER_CONTROL: &str = "session_user_control";
     pub const SESSION_INACTIVE: &str = "session_inactive";
     pub const HANDOFF_TIMEOUT: &str = "handoff_timeout";
+    /// A confirm-gated command reached its deadline while its out-of-band
+    /// approval was still pending. The message names the approval id.
+    pub const APPROVAL_TIMEOUT: &str = "approval_timeout";
     /// The explicitly requested engine cannot run on this host (not installed,
     /// bad configured path, platform without it). Never answered by another
     /// engine or by static mode.

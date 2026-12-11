@@ -14,14 +14,15 @@ needs no browser.
 cd brain/browse
 export SYMBROWSE_BOT_DETECTION=1
 python3 port/bench/bot_detection.py --engine chrome --engine firefox \
-    --binary "${CARGO_TARGET_DIR:-target}/debug/symbrowse"
+    --libraries botd,creepjs --binary "${CARGO_TARGET_DIR:-target}/debug/symbrowse"
 ```
 
 ## What it measures
 
-A loopback fixture server (127.0.0.1, ephemeral port) serves our own probe page and, when
-available, the third-party libraries. The page collects raw facts inside the engine and
-posts them back; no `eval`, no injection, no third-party network traffic.
+A loopback fixture server (127.0.0.1, ephemeral port) serves our own probe page, the
+third-party libraries and the hash-verified CreepJS site copy. The page collects raw facts
+inside the engine and posts them back; no injection into a visited site and no traffic to
+the sites under test.
 
 | Category | Signals |
 |---|---|
@@ -46,9 +47,13 @@ as `clean` — a measurement that lost its value must not read as a fix.
 | `safari-bidi` | `attached` | **no** — takes Safari's single automation session | also `SYMBROWSE_BOT_DETECTION_OWNER=1` |
 
 Chrome and Firefox runs get a throwaway `HOME`/XDG root under `/tmp` plus a random
-per-run state key, so no profile, cookie or key of the person is reused. Safari engines
-deliberately keep the real environment because attaching to the person's Safari *is* the
-measurement; that is why they need explicit owner consent.
+per-run state key, so no profile, cookie or key of the person is reused. That root also
+carries a throwaway `policy.toml` with one explicit rule — `class = "eval"`, `domain =
+"127.0.0.1"`, `decision = "allow"` — because CreepJS' verdict is read with `symbrowse
+eval`, which is `confirm` by default (issue #1567). The rule only exists inside the run's
+root and never in a real state dir. Safari engines deliberately keep the real environment
+because attaching to the person's Safari *is* the measurement; that is why they need
+explicit owner consent.
 
 Pending owner runs (not measured on 2026-12-11, they touch the desktop):
 
@@ -75,10 +80,10 @@ nobody can compare.
 
 ### Baseline 2026-12-11 (macOS 27.2.1, 26B131)
 
-| Engine | Browser | Leaks | BotD |
-|---|---|---|---|
-| `chrome` headless | Google Chrome 158.0.8127.37 | `navigator.webdriver`, `ua.headless_marker` | `bot: true` — `detectWebDriver`, `detectAppVersion`, `detectUserAgent` |
-| `firefox` headless | Mozilla Firefox 161.0.1 | `navigator.webdriver` | `bot: true` — `detectWebDriver` |
+| Engine | Browser | Leaks | BotD | CreepJS (`like headless` / `headless` / `stealth`) |
+|---|---|---|---|---|
+| `chrome` headless | Google Chrome 158.0.8127.37 | `navigator.webdriver`, `ua.headless_marker` | `bot: true` — `detectWebDriver`, `detectAppVersion`, `detectUserAgent` | `38% / 100% / 0%` — `leak` |
+| `firefox` headless | Mozilla Firefox 161.0.1 | `navigator.webdriver` | `bot: true` — `detectWebDriver` | `6% / 33% / 0%` — `leak` |
 
 Everything else measured clean on both engines: no automation globals, no client-hint
 inconsistency, intact plugin/MIME data and languages, consistent notification permissions,
@@ -98,14 +103,20 @@ and refuses a mismatch. Downloads are cached in `brain/browse/.cache/bot-detecti
 | Library | License | Pin | Status |
 |---|---|---|---|
 | [BotD](https://github.com/fingerprintjs/BotD) | MIT | `@fingerprintjs/botd@2.0.0`, ESM bundle `f438ed25…` | runs from the loopback page; `collect(sources)` + `detect()` plus per-component states are recorded |
-| [CreepJS](https://github.com/abrahamjuliot/creepjs) | MIT | commit `10aa6724…`, `index.html` `e5932890…`, `creep.js` `80f43f36…` | supported (`--libraries botd,creepjs`) but deferred, see below |
+| [CreepJS](https://github.com/abrahamjuliot/creepjs) | MIT | commit `10aa6724…`, `index.html` `e5932890…`, `creep.js` `80f43f36…` | served from the loopback fixture (`--libraries botd,creepjs`); the rendered headless-resistance block is read once it has computed |
 
-CreepJS is a multi-file site, not a bundle, so it is loaded from its pinned jsdelivr
-deployment after both artifacts verify. Its verdict can only be read through
-`symbrowse eval`, and on the measured build `eval` times out on every page (25 s,
-`operation_timeout`) — a defect outside this harness. The probe page therefore posts its
-own payload instead of depending on `eval`, which is why the baseline exists at all.
-Re-run with `--libraries botd,creepjs` once `eval` works.
+CreepJS is a multi-file site, not a bundle: jsdelivr serves its `index.html` as
+`text/plain`, so a browser pointed at that URL renders the source and never runs the
+script. The harness therefore verifies both pinned artifacts and serves their bytes from
+`/creepjs/index.html` and `/creepjs/creep.js` on the loopback fixture, which also keeps the
+whole measurement on one origin.
+
+The verdict is read through `symbrowse eval`, which is `confirm` by default; the run's
+throwaway `policy.toml` allows that one class for the fixture host. An unapproved
+confirmation now fails with the typed `approval_timeout` error naming the pending approval
+and the allow rule — see [errors.md](../errors.md). The harness waits until CreepJS has
+filled its headless block (`chromium:` resolved); before that the page shows `FP ID:
+Computing...` with `0%` placeholders, and a premature read would record a false `clean`.
 
 A `BotD` `botKind` is a coarse label: in BotD 2.0.0 `detectWebDriver` itself returns
 `headless_chrome`, so `navigator.webdriver` on Firefox is reported as that kind. Read the

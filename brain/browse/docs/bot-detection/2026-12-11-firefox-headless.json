@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "report_version": "bot-detection/v1",
-  "generated_at": "2026-12-11T17:59:27+00:00",
+  "generated_at": "2026-12-11T19:24:18+00:00",
   "probe_version": 1,
   "engine": "firefox",
   "engine_mode": "headless",
@@ -19,15 +19,15 @@
     "python": "3.14.2"
   },
   "symbrowse": {
-    "commit": "05c21a7ade81341f9280c2336a53b9eba336c275",
-    "binary_sha256": "647a5150885a54ae93bd2aa1a97cb994b1cbffe0c291ac4b18843a0b27758a23",
-    "binary_bytes": 74553960,
+    "commit": "c196f70331af1edcde97e3aa9391d44cc8268da8",
+    "binary_sha256": "f3cc997e841eac39c0e2db6fbdc56ae6e363c0538c4810526c34511fbba24af5",
+    "binary_bytes": 75066952,
     "version": "dev"
   },
   "fixture": {
-    "url": "http://127.0.0.1:51399/probe.html",
+    "url": "http://127.0.0.1:55573/probe.html",
     "routes": [
-      "http://127.0.0.1:51399/probe.html"
+      "http://127.0.0.1:55573/probe.html"
     ]
   },
   "libraries": {
@@ -154,7 +154,7 @@
             "state": 0
           },
           "errorTrace": {
-            "value": "getErrorTrace@http://127.0.0.1:51399/lib/botd.esm.js:344:9\ncollect/<@http://127.0.0.1:51399/lib/botd.esm.js:83:30\ncollect@http://127.0.0.1:51399/lib/botd.esm.js:79:35\n@http://127.0.0.1:51399/botd.html:10:28\n",
+            "value": "getErrorTrace@http://127.0.0.1:55573/lib/botd.esm.js:344:9\ncollect/<@http://127.0.0.1:55573/lib/botd.esm.js:83:30\ncollect@http://127.0.0.1:55573/lib/botd.esm.js:79:35\n@http://127.0.0.1:55573/botd.html:10:28\n",
             "state": 0
           },
           "productSub": {
@@ -234,9 +234,41 @@
       }
     },
     "creepjs": {
-      "status": "skipped",
-      "reason": "--libraries excludes creepjs"
+      "status": "ran",
+      "version": "package.json 1.0.0, commit 10aa6724cd33a1015db1574211890518cd04f0cc",
+      "license": "MIT",
+      "page_url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/index.html",
+      "artifacts": [
+        {
+          "url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/index.html",
+          "sha256": "e59328901b58f9cd77776a282a9de8c01aa57e4ea36b3e94283050807ae28b59",
+          "bytes": 8331
+        },
+        {
+          "url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/creep.js",
+          "sha256": "80f43f364bd973bc03cb5b82de033ce28b2bbb145cb04237632a46ef040a92be",
+          "bytes": 550117
+        }
+      ],
+      "served_url": "http://127.0.0.1:55573/creepjs/index.html",
+      "verdict": "leak",
+      "ratios": {
+        "like_headless_percent": 6.0,
+        "headless_percent": 33.0,
+        "stealth_percent": 0.0
+      }
     }
+  },
+  "approval_profile": {
+    "rules": [
+      {
+        "class": "eval",
+        "domain": "127.0.0.1",
+        "decision": "allow"
+      }
+    ],
+    "status": "written",
+    "scope": "throwaway HOME/XDG root"
   },
   "signals": [
     {
@@ -435,7 +467,7 @@
   "observations": {
     "probe": {
       "version": 1,
-      "started_at": 1797011981378
+      "started_at": 1797017071600
     },
     "errors": [],
     "navigator": {
@@ -470,7 +502,7 @@
       "has_focus": true,
       "has_chrome_object": "undefined",
       "chrome_keys": [],
-      "origin": "http://127.0.0.1:51399"
+      "origin": "http://127.0.0.1:55573"
     },
     "screen": {
       "width": 1366,
@@ -521,16 +553,28 @@
       "console_getter_invoked": false
     }
   },
-  "creepjs": null,
+  "creepjs": {
+    "ratios": {
+      "like_headless_percent": 6.0,
+      "headless_percent": 33.0,
+      "stealth_percent": 0.0
+    },
+    "verdict": "leak",
+    "excerpt": "FP ID: 7e1e16cea3531c02e09ec313f5d7a1b685d0330b6b9ddf150c07eddff58d1119\nFuzzy: cf3b38dbc1e9f529835584cadfd8bd2d5f3a36ecc0781c6f085c000000000000\n250.00 ms\nWebRTC02b150c4\nhost connection:\ncandidate:0 1 UDP 2122252543 27f12397-2f90-4464-a1b0-daa22e09f8a3.local 50829 typ host\nfoundation/ip:\ntype & base ip: 0\nip: 79.193.135.112\nsdp capabilities:  c5d24826 \nstun connection:\ncandidate:1 1 UDP 1686052863 79.193.135.112 50829 typ srflx raddr 0.0.0.0 rport 0\ndevices (2):\nmic, webcam\n9.00ms Timezone0e0c4e66\nKoordinierte Weltzeit\nUTC\n-27028684800000\n0\n4.00ms Intlec9cdc69\nde-DE\nJuli um Koordinierte Weltzeit\nEnglisch (Vereinigte Staaten)\n21 Millionen\nn\u00e4chstes Jahr\n0 oder 1\none\n1.00ms Headlessbe0febf0\nchromium: false\n6% like headless:  3e49f2ae \n33% headless:  a427e0b8 \n0% stealth:  0c019315 \nplatform hints:\n-apple-system:Mac\n97.00ms Resistancebfd6ca31\nprivacy: unknown\nsecurity: unknown\nmode: unknown\nextension: unknown\n160.00ms ServiceWorkerGlobalScope\nWorkercc0a9d1d\nlang/timezone:\nde (1 US-Dollar) de-DE\nUTC (0)\nconfidence: highgpu:\nGoogle Inc. (Apple)\nANGLE (Apple, ANGLE Metal Renderer: Apple M1), or similar\nuserAgent:\nMozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:161.0) Gecko/20100101 Firefo"
+  },
   "run": {
     "status": "measured",
     "errors": [],
     "requests": [
       "GET /botd.html",
+      "GET /creepjs/creep.js",
+      "GET /creepjs/favicon.ico",
+      "GET /creepjs/index.html",
+      "GET /creepjs/style.min.css",
       "GET /favicon.ico",
       "GET /lib/botd.esm.js",
       "GET /probe.html"
     ],
-    "duration_ms": 66521
+    "duration_ms": 68108
   }
 }

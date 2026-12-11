@@ -175,6 +175,7 @@ pub(super) fn serve_connection_parts<S>(
             cancelled: Arc::new(AtomicBool::new(false)),
             shutdown: stopping.clone(),
             deadline: Instant::now() + timeout,
+            pending_approval: Arc::new(Mutex::new(None)),
         };
         let handler_operation = operation.clone();
         thread::spawn(move || {
@@ -206,10 +207,7 @@ pub(super) fn serve_connection_parts<S>(
                     if operation.remaining().is_zero() =>
                 {
                     operation.cancel();
-                    break error_response(
-                        codes::OPERATION_TIMEOUT,
-                        "daemon operation exceeded its timeout",
-                    );
+                    break helpers::deadline_response(&operation);
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
             }

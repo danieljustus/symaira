@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
+    /// A confirm-gated command is still waiting for its out-of-band approval.
+    /// Rust-only: added after the Go oracle sealed the taxonomy below.
+    ApprovalTimeout,
     Auth,
     Config,
     Conflict,
@@ -59,7 +62,9 @@ impl fmt::Display for ErrorKind {
 }
 
 impl ErrorCode {
-    /// Complete enum in the Go oracle's lexical fixture order.
+    /// The Go oracle's taxonomy in its lexical fixture order. The frozen
+    /// fixture pins this exact list, so codes added after the oracle live in
+    /// [`Self::RUST_ONLY`] instead.
     pub const ALL: [Self; 25] = [
         Self::Auth,
         Self::Config,
@@ -88,6 +93,10 @@ impl ErrorCode {
         Self::Validation,
     ];
 
+    /// Codes added after the Go oracle sealed [`Self::ALL`]. The contract only
+    /// grows, so these are additive and never reorder the pinned list.
+    pub const RUST_ONLY: [Self; 1] = [Self::ApprovalTimeout];
+
     /// Returns the corekit-compatible category used by the Go oracle.
     #[must_use]
     pub const fn kind(self) -> ErrorKind {
@@ -100,7 +109,8 @@ impl ErrorCode {
                 ErrorKind::NotFound
             }
             Self::PeerDenied | Self::Permission => ErrorKind::Permission,
-            Self::DaemonUnavailable
+            Self::ApprovalTimeout
+            | Self::DaemonUnavailable
             | Self::HandoffTimeout
             | Self::OperationFailed
             | Self::OperationTimeout

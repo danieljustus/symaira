@@ -17,7 +17,7 @@ use crate::safari_runtime::SafariRuntime;
 use serde_json::{Value, json};
 use symbrowse_core::{
     flows,
-    policy::Allowlist,
+    policy::{Allowlist, Decision},
     runner::{self, AsyncExecutor, ExecutionError, RunOptions},
     state::{Cookie, OriginState},
     state_store::Store,
@@ -352,13 +352,26 @@ impl DispatchRuntime {
             return self.dispatch_inner(frame, operation).await;
         }
         let url = gate::GoRuntime::frame_journal_url(&frame);
-        let (allowed, decision, decider) = self
-            .go
-            .decide_and_confirm(&frame.cmd, &url, &operation)
-            .await?;
-        if !allowed {
-            return Err(gate::GoRuntime::gate_denied(&frame.cmd, decision));
+        // A command that names no URL is decided and prompted against the page
+        // the session is on, so domain rules and the approval target agree.
+        let mut target = url.clone();
+        if target.is_empty() && self.go.target_matters(&frame.cmd)? {
+            target = self.current_page_url().await;
         }
+        let (decision, decider, _) = self.go.decide_command(&frame.cmd, &target)?;
+        let decider = match decision {
+            Decision::Allow => decider.to_owned(),
+            Decision::Deny => return Err(gate::GoRuntime::gate_denied(&frame.cmd, decision)),
+            Decision::Confirm => {
+                if target.is_empty() {
+                    target = self.current_page_url().await;
+                }
+                self.go
+                    .await_approval(&frame.cmd, &target, &operation)
+                    .await?;
+                "human".to_owned()
+            }
+        };
         let started = std::time::Instant::now();
         let mut url_before = self.current_origin().await;
         if url_before.is_empty() {
@@ -410,6 +423,34 @@ impl DispatchRuntime {
             .lock()
             .ok()
             .and_then(|browser| browser.as_ref().map(|state| state.page.clone()))
+    }
+
+    /// URL of the page the session is on, for a prompt whose command names no
+    /// target. Best effort: an engine without a live page yields no URL.
+    async fn current_page_url(&self) -> String {
+        if let Some(page) = self.live_page_for_journal() {
+            let url = tokio::time::timeout(Duration::from_secs(2), go_cmds_page_url(&page))
+                .await
+                .unwrap_or_default();
+            if !url.is_empty() {
+                return url;
+            }
+        }
+        if self.spec.engine == "firefox" {
+            let mut session = self.firefox.lock().await;
+            if let Some(session) = session.as_mut() {
+                let evaluated =
+                    tokio::time::timeout(Duration::from_secs(2), session.evaluate("location.href"))
+                        .await;
+                if let Ok(Ok(result)) = evaluated {
+                    return result
+                        .value
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                }
+            }
+        }
+        String::new()
     }
 
     async fn dispatch_inner(&self, frame: Frame, operation: OperationContext) -> HandlerResult {
@@ -2045,6 +2086,15 @@ fn origin_host(origin: &str) -> String {
 
 async fn go_cmds_origin(page: &ChromePage) -> String {
     match page.evaluate_expression("location.origin").await {
+        Ok(result) if result["exception_text"] == json!("") => {
+            result["value"].as_str().unwrap_or_default().to_owned()
+        }
+        _ => String::new(),
+    }
+}
+
+async fn go_cmds_page_url(page: &ChromePage) -> String {
+    match page.evaluate_expression("location.href").await {
         Ok(result) if result["exception_text"] == json!("") => {
             result["value"].as_str().unwrap_or_default().to_owned()
         }

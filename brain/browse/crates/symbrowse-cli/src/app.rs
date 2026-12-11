@@ -261,9 +261,18 @@ pub fn response_error(response: &Response) -> CliError {
     };
     let parsed: Option<ErrorCode> = serde_json::from_value(Value::String(error.code.clone())).ok();
     let code = parsed.unwrap_or(ErrorCode::Internal);
+    // The Go renderer put the same text into `message` and `cause`, so it
+    // printed "<message>: <message>"; that shape is frozen for Go-era codes in
+    // the CLI oracle. `approval_timeout` is Rust-only and has no recorded
+    // scenario, so its message is rendered once.
+    let cause = if code == ErrorCode::ApprovalTimeout {
+        None
+    } else {
+        Some(error.message.clone())
+    };
     CliError {
         message: error.message.clone(),
-        cause: Some(error.message.clone()),
+        cause,
         exit: code.exit_code(),
         is_cli: true,
         kind_code: Some(code),
@@ -654,5 +663,52 @@ fn execute(
     match outcome {
         Outcome::Fail(error) => Err(fail(error, ctx.flags, path)),
         other => Ok(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use symbrowse_daemon::DaemonError;
+
+    #[test]
+    fn approval_timeout_keeps_its_code_and_exits_one() {
+        let response = Response {
+            success: false,
+            data: None,
+            error: Some(DaemonError {
+                code: "approval_timeout".into(),
+                message: "approval oob-1 for eval is still pending".into(),
+                hint: "approve oob-1, then retry".into(),
+                ..Default::default()
+            }),
+            warnings: Vec::new(),
+        };
+        let error = response_error(&response);
+        assert_eq!(error.exit, 1);
+        let rendered = error
+            .envelope()
+            .render(Format::Json)
+            .expect("render envelope");
+        let parsed: Value = serde_json::from_str(&rendered).expect("json envelope");
+        assert_eq!(parsed["error"]["code"], "approval_timeout");
+        assert_eq!(parsed["error"]["hint"], "approve oob-1, then retry");
+    }
+
+    #[test]
+    fn daemon_error_text_names_the_message_once() {
+        let response = Response {
+            success: false,
+            data: None,
+            error: Some(DaemonError {
+                code: "approval_timeout".into(),
+                message: "approval oob-1 for eval is still pending".into(),
+                hint: String::new(),
+                ..Default::default()
+            }),
+            warnings: Vec::new(),
+        };
+        let error = response_error(&response);
+        assert_eq!(error.format(), "approval oob-1 for eval is still pending");
     }
 }

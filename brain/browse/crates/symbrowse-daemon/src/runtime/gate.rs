@@ -125,8 +125,22 @@ pub(super) struct GoRuntime {
     pub(super) oob: oob::Manager,
     journal: Option<journal::Store>,
     journal_dir: PathBuf,
+    state_dir: PathBuf,
+    session: String,
     recorders: Mutex<BTreeMap<String, Recorder>>,
     approval_timeout: Duration,
+}
+
+/// How a wait on an out-of-band prompt ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WaitOutcome {
+    /// The human approved it.
+    Completed,
+    /// The human cancelled it (a denial) or the operation was cancelled.
+    Cancelled,
+    /// The prompt was still pending when its own or the operation's deadline
+    /// expired: nobody approved or denied it in time.
+    Pending,
 }
 
 pub(super) fn now_rfc3339() -> String {
@@ -193,6 +207,56 @@ fn error_kind(error: &DaemonError) -> String {
     }
 }
 
+/// The one-line out-of-band status text: English, and it names the target the
+/// approval is about (the frame's URL, or the session's current page).
+pub(super) fn approval_reason(command: &str, class: RiskClass, target: &str) -> String {
+    let target = if target.is_empty() {
+        "the current session page"
+    } else {
+        target
+    };
+    format!("{command} ({class}) requires approval for {target}")
+}
+
+/// The typed error for an approval that nobody answered before the deadline.
+/// It names the approval id, how to inspect it and how to allow the class.
+pub(super) fn approval_timeout_error(
+    id: &str,
+    command: &str,
+    class: RiskClass,
+    target: &str,
+    policy_path: &str,
+    session: &str,
+) -> DaemonError {
+    let target_text = if target.is_empty() {
+        "the current session page"
+    } else {
+        target
+    };
+    let host = cpolicy::policy_host(target);
+    let domain = if host.is_empty() { "<host>" } else { &host };
+    let rule = format!("[[rules]] class = \"{class}\" domain = \"{domain}\" decision = \"allow\"");
+    DaemonError {
+        code: codes::APPROVAL_TIMEOUT.into(),
+        message: format!(
+            "approval {id} for {command} ({class}) targeting {target_text} is still pending; the command did not run. Inspect it with `symbrowse oob status --session {session}` or allow the class in {policy_path}: {rule}",
+            session = crate::session_quote::quote(session)
+        ),
+        hint: format!("approve {id} or add the allow rule to {policy_path}, then retry"),
+        details: Some(json!({
+            "approval_id": id,
+            "command": command,
+            "class": class.as_str(),
+            "target": target,
+        })),
+        retryable: Some(false),
+        requires_user_confirmation: Some(true),
+        resume_hint:
+            "approve the pending prompt or add an explicit allow rule for the class, then retry"
+                .into(),
+    }
+}
+
 impl GoRuntime {
     pub(super) fn new(spec: &SessionSpec) -> Self {
         let policy_path = spec.state_dir.join("policy.toml");
@@ -225,6 +289,8 @@ impl GoRuntime {
             oob: oob::Manager::new(),
             journal,
             journal_dir,
+            state_dir: spec.state_dir.clone(),
+            session: spec.session.clone(),
             recorders: Mutex::new(BTreeMap::new()),
             approval_timeout,
         }
@@ -266,60 +332,96 @@ impl GoRuntime {
         Ok((decision, "policy", origin))
     }
 
-    /// Go `OOBRuntime.DecideAndConfirm`: `(allowed, decision, decider)`.
-    pub(super) async fn decide_and_confirm(
+    /// Resolves the effective policy decision for a gated command.
+    pub(super) fn decide_command(
         &self,
         command: &str,
         url: &str,
+    ) -> Result<(Decision, &'static str, String), DaemonError> {
+        self.decide(command, url, self.mode)
+    }
+
+    /// True when the effective decision depends on the target host, so a
+    /// caller must resolve the session page before deciding a URL-less command.
+    pub(super) fn target_matters(&self, command: &str) -> Result<bool, DaemonError> {
+        let class = cpolicy::classify(command).map_err(|error| failed(error.to_string()))?;
+        Ok(self.guard.is_some() || self.policy.has_rules_for(class))
+    }
+
+    /// Raises the approval prompt for a confirm-gated command and waits for the
+    /// human verdict. `Ok(())` means approved; a cancel keeps the typed
+    /// `peer_denied` denial, and an unanswered prompt becomes the typed
+    /// `approval_timeout` that names it.
+    pub(super) async fn await_approval(
+        &self,
+        command: &str,
+        target: &str,
         operation: &OperationContext,
-    ) -> Result<(bool, Decision, String), DaemonError> {
-        let (decision, decider, _) = self.decide(command, url, self.mode)?;
-        match decision {
-            Decision::Allow => Ok((true, decision, decider.to_owned())),
-            Decision::Deny => Ok((false, decision, decider.to_owned())),
-            Decision::Confirm => {
-                let class = cpolicy::classify(command).unwrap_or(RiskClass::Interact);
-                let reason = format!("{command} ({class}) gegen {url}");
-                let prompt = self.oob.create(
-                    Kind::Approval,
-                    "Symaira Browse: Freigabe nötig",
-                    reason,
-                    self.approval_timeout,
-                    now_rfc3339(),
-                );
-                notify(&prompt);
-                let status = self
-                    .wait_for(&prompt.id, self.approval_timeout, operation)
-                    .await;
-                let allowed = status == Some(Status::Completed);
-                Ok((
-                    allowed,
-                    decision,
-                    if allowed { "human" } else { decider }.to_owned(),
-                ))
+    ) -> Result<(), DaemonError> {
+        let class = cpolicy::classify(command).unwrap_or(RiskClass::Interact);
+        let prompt = self.oob.create(
+            Kind::Approval,
+            "Symaira Browse: Freigabe nötig",
+            approval_reason(command, class, target),
+            self.approval_timeout,
+            now_rfc3339(),
+        );
+        let timeout_error = approval_timeout_error(
+            &prompt.id,
+            command,
+            class,
+            target,
+            &self.state_dir.join("policy.toml").display().to_string(),
+            &self.session,
+        );
+        // Registered before the wait so the transport names this approval when
+        // the operation deadline wins the race against this handler.
+        operation.set_pending_approval(timeout_error.clone());
+        notify(&prompt);
+        match self
+            .wait_for(&prompt.id, self.approval_timeout, operation)
+            .await
+        {
+            WaitOutcome::Completed => {
+                operation.clear_pending_approval();
+                Ok(())
             }
+            WaitOutcome::Cancelled => {
+                operation.clear_pending_approval();
+                Err(Self::gate_denied(command, Decision::Confirm))
+            }
+            // Keep the transport's copy: it answers with the same error.
+            WaitOutcome::Pending => Err(timeout_error),
         }
     }
 
     /// Wait for a prompt without blocking cancellation: poll the manager so a
-    /// cancelled operation stops waiting promptly. Timeout resolves to deny.
+    /// cancelled operation stops waiting promptly. An expired window or a
+    /// cancelled operation resolves to `Pending` (nobody decided).
     async fn wait_for(
         &self,
         id: &str,
         timeout: Duration,
         operation: &OperationContext,
-    ) -> Option<Status> {
+    ) -> WaitOutcome {
         let started = Instant::now();
         loop {
-            let prompt = self.oob.get(id)?;
-            if prompt.status != Status::Pending {
-                return Some(prompt.status);
+            let Some(prompt) = self.oob.get(id) else {
+                return WaitOutcome::Cancelled;
+            };
+            match prompt.status {
+                Status::Completed => return WaitOutcome::Completed,
+                Status::Cancelled => return WaitOutcome::Cancelled,
+                Status::Timeout => return WaitOutcome::Pending,
+                Status::Pending => {}
             }
             if started.elapsed() >= timeout {
-                return self.oob.expire(id).map(|prompt| prompt.status);
+                self.oob.expire(id);
+                return WaitOutcome::Pending;
             }
             if operation.is_cancelled() || operation.remaining().is_zero() {
-                return self.oob.cancel(id, "cancelled").map(|prompt| prompt.status);
+                self.oob.cancel(id, "cancelled");
+                return WaitOutcome::Pending;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -587,12 +689,16 @@ impl GoRuntime {
         );
         notify(&prompt);
         let started = Instant::now();
-        let status = self.wait_for(&prompt.id, timeout, operation).await;
+        let outcome = self.wait_for(&prompt.id, timeout, operation).await;
         let finished = self.oob.get(&prompt.id);
         let mut payload = serde_json::Map::new();
         payload.insert(
             "status".into(),
-            json!(status.map_or("timeout", status_name)),
+            json!(match outcome {
+                WaitOutcome::Completed => "completed",
+                WaitOutcome::Cancelled => "cancelled",
+                WaitOutcome::Pending => "timeout",
+            }),
         );
         payload.insert("prompt_id".into(), json!(prompt.id));
         payload.insert(
@@ -604,7 +710,7 @@ impl GoRuntime {
                 payload.insert(key, value);
             }
         }
-        if status == Some(Status::Timeout) {
+        if outcome == WaitOutcome::Pending {
             return Err(DaemonError {
                 code: codes::HANDOFF_TIMEOUT.into(),
                 message: format!(
@@ -708,4 +814,70 @@ fn notify(prompt: &oob::Prompt) {
             .stderr(std::process::Stdio::null())
             .status();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_line_is_english_and_names_the_target() {
+        let line = approval_reason("eval", RiskClass::Eval, "https://example.com/a");
+        assert_eq!(
+            line,
+            "eval (eval) requires approval for https://example.com/a"
+        );
+        assert!(!line.contains("gegen"));
+        assert_eq!(
+            approval_reason("eval", RiskClass::Eval, ""),
+            "eval (eval) requires approval for the current session page"
+        );
+    }
+
+    #[test]
+    fn timeout_error_names_the_approval_and_how_to_allow_it() {
+        let error = approval_timeout_error(
+            "oob-4",
+            "eval",
+            RiskClass::Eval,
+            "https://example.com/a",
+            "/state/policy.toml",
+            "default",
+        );
+        assert_eq!(error.code, codes::APPROVAL_TIMEOUT);
+        for needle in [
+            "oob-4",
+            "symbrowse oob status --session \"default\"",
+            "/state/policy.toml",
+            "class = \"eval\"",
+            "domain = \"example.com\"",
+            "decision = \"allow\"",
+        ] {
+            assert!(
+                error.message.contains(needle),
+                "message misses {needle:?}: {}",
+                error.message
+            );
+        }
+        assert_eq!(error.retryable, Some(false));
+        assert_eq!(error.requires_user_confirmation, Some(true));
+        assert!(!error.resume_hint.is_empty());
+        let details = error.details.expect("details");
+        assert_eq!(details["approval_id"], "oob-4");
+        assert_eq!(details["class"], "eval");
+    }
+
+    #[test]
+    fn timeout_error_without_a_target_still_explains_the_rule() {
+        let error = approval_timeout_error(
+            "oob-1",
+            "eval",
+            RiskClass::Eval,
+            "",
+            "/s/policy.toml",
+            "default",
+        );
+        assert!(error.message.contains("the current session page"));
+        assert!(error.message.contains("domain = \"<host>\""));
+    }
 }

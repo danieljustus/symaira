@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.request
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -379,6 +380,60 @@ class EnvironmentTests(unittest.TestCase):
         self.assertNotEqual(first["SYMBROWSE_ENCRYPTION_KEY"], second["SYMBROWSE_ENCRYPTION_KEY"])
 
 
+class FixtureRoutingTests(unittest.TestCase):
+    def test_extra_files_are_served_with_their_content_types(self):
+        server, _ = bot_detection.serve_fixture(
+            "<html></html>", None, None,
+            {"/creepjs/index.html": (b"<html>creep</html>", "text/html; charset=utf-8"),
+             "/creepjs/creep.js": (b"// creep", "text/javascript; charset=utf-8")})
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            with urllib.request.urlopen(base + "/creepjs/index.html", timeout=10) as response:
+                self.assertEqual(response.headers.get_content_type(), "text/html")
+                self.assertEqual(response.read(), b"<html>creep</html>")
+            with urllib.request.urlopen(base + "/creepjs/creep.js", timeout=10) as response:
+                self.assertEqual(response.headers.get_content_type(), "text/javascript")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class CreepjsReadinessTests(unittest.TestCase):
+    PENDING = ("FP ID: Computing...\nFuzzy: 0\nWebRTC\nHeadless\nchromium:\n"
+               "0% like headless:\n0% headless:\n0% stealth:\n")
+    COMPUTED = ("FP ID: af43c3c4c491fc46\nchromium: true\n38% like headless:  78026f15\n"
+                "100% headless:  44172120\n0% stealth:  0c019315\n")
+
+    def test_pending_placeholders_are_not_a_verdict(self):
+        self.assertFalse(bot_detection.creepjs_verdict_ready(self.PENDING))
+
+    def test_computed_headless_block_is_a_verdict(self):
+        self.assertTrue(bot_detection.creepjs_verdict_ready(self.COMPUTED))
+
+
+class ApprovalProfileTests(unittest.TestCase):
+    def test_policy_allows_eval_for_the_named_hosts_only(self):
+        body = bot_detection.approval_policy(["127.0.0.1", "cdn.jsdelivr.net"])
+        self.assertIn('class = "eval"', body)
+        self.assertIn('domain = "127.0.0.1"', body)
+        self.assertIn('domain = "cdn.jsdelivr.net"', body)
+        self.assertIn('decision = "allow"', body)
+        self.assertEqual(body.count("[[rules]]"), 2)
+        self.assertNotIn('"*"', body)
+
+    def test_policy_is_written_into_the_isolated_state_dir(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = bot_detection.write_approval_policy(root, ["127.0.0.1"])
+            self.assertEqual(path, root / "home/.local/state/symbrowse/policy.toml")
+            self.assertEqual(path.read_text(encoding="utf-8"),
+                             bot_detection.approval_policy(["127.0.0.1"]))
+
+    def test_empty_host_list_yields_a_profile_without_rules(self):
+        body = bot_detection.approval_policy([])
+        self.assertNotIn("[[rules]]", body)
+
+
 class ReportTests(unittest.TestCase):
     def test_default_output_names_engine_and_mode(self):
         target = bot_detection.default_output(Path("/reports"), "chrome", "headless")
@@ -416,8 +471,8 @@ class BaselineReportTests(unittest.TestCase):
 
     def test_every_report_is_complete_and_consistent(self):
         required = {"schema_version", "report_version", "generated_at", "engine", "engine_mode",
-                    "browser", "host", "symbrowse", "fixture", "libraries", "signals",
-                    "summary", "transport", "observations", "run"}
+                    "browser", "host", "symbrowse", "fixture", "libraries", "approval_profile",
+                    "signals", "summary", "transport", "observations", "run"}
         vocabulary = {"clean", "leak", "info", "not_applicable", "unknown"}
         for path in self.reports:
             with self.subTest(report=path.name):
@@ -435,6 +490,13 @@ class BaselineReportTests(unittest.TestCase):
                 self.assertEqual(counted, len(report["signals"]))
                 self.assertEqual(sorted(report["summary"]["leaks"]),
                                  sorted(s["id"] for s in report["signals"] if s["verdict"] == "leak"))
+                profile = report["approval_profile"]
+                if report["engine"].startswith("safari"):
+                    self.assertEqual(profile["status"], "skipped")
+                else:
+                    self.assertEqual(profile["status"], "written")
+                    self.assertIn({"class": "eval", "domain": "127.0.0.1",
+                                   "decision": "allow"}, profile["rules"])
 
 
 if __name__ == "__main__":

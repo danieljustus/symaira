@@ -638,6 +638,15 @@ impl Policy {
         Ok(())
     }
 
+    /// True when an explicit rule exists for this class, so the decision
+    /// depends on the host. Callers use it to resolve a target before deciding.
+    #[must_use]
+    pub fn has_rules_for(&self, class: RiskClass) -> bool {
+        self.rules
+            .iter()
+            .any(|rule| parse_class(&rule.class) == Some(class))
+    }
+
     /// Resolves the longest matching explicit domain rule or a mode default.
     #[must_use]
     pub fn decide(&self, class: RiskClass, host: &str, mode: Mode) -> (Decision, String) {
@@ -838,5 +847,20 @@ mod tests {
         let list = Allowlist::parse(&["*.example.com".to_owned()]).unwrap();
         assert!(list.allows_host("www.example.com"));
         assert!(!list.allows_host("notexample.com"));
+    }
+
+    #[test]
+    fn has_rules_for_reports_only_the_rule_classes() {
+        let policy = Policy {
+            rules: vec![Rule {
+                class: "eval".into(),
+                domain: "example.com".into(),
+                decision: "allow".into(),
+            }],
+            source: String::new(),
+        };
+        assert!(policy.has_rules_for(RiskClass::Eval));
+        assert!(!policy.has_rules_for(RiskClass::Read));
+        assert!(!Policy::default().has_rules_for(RiskClass::Eval));
     }
 }

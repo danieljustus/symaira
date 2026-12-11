@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "report_version": "bot-detection/v1",
-  "generated_at": "2026-12-11T17:58:28+00:00",
+  "generated_at": "2026-12-11T19:23:20+00:00",
   "probe_version": 1,
   "engine": "chrome",
   "engine_mode": "headless",
@@ -19,15 +19,15 @@
     "python": "3.14.2"
   },
   "symbrowse": {
-    "commit": "05c21a7ade81341f9280c2336a53b9eba336c275",
-    "binary_sha256": "647a5150885a54ae93bd2aa1a97cb994b1cbffe0c291ac4b18843a0b27758a23",
-    "binary_bytes": 74553960,
+    "commit": "c196f70331af1edcde97e3aa9391d44cc8268da8",
+    "binary_sha256": "f3cc997e841eac39c0e2db6fbdc56ae6e363c0538c4810526c34511fbba24af5",
+    "binary_bytes": 75066952,
     "version": "dev"
   },
   "fixture": {
-    "url": "http://127.0.0.1:50428/probe.html",
+    "url": "http://127.0.0.1:55363/probe.html",
     "routes": [
-      "http://127.0.0.1:50428/probe.html"
+      "http://127.0.0.1:55363/probe.html"
     ]
   },
   "libraries": {
@@ -156,7 +156,7 @@
             "state": 0
           },
           "errorTrace": {
-            "value": "TypeError: Cannot read properties of null (reading '0')\n    at getErrorTrace (http://127.0.0.1:50428/lib/botd.esm.js:344:13)\n    at http://127.0.0.1:50428/lib/botd.esm.js:83:30\n    at Array.map (<anonymous>)\n    at collect (http://127.0.0.1:50428/lib/botd.esm.js:79:35)\n    at http://127.0.0.1:50428/botd.html:10:28",
+            "value": "TypeError: Cannot read properties of null (reading '0')\n    at getErrorTrace (http://127.0.0.1:55363/lib/botd.esm.js:344:13)\n    at http://127.0.0.1:55363/lib/botd.esm.js:83:30\n    at Array.map (<anonymous>)\n    at collect (http://127.0.0.1:55363/lib/botd.esm.js:79:35)\n    at http://127.0.0.1:55363/botd.html:10:28",
             "state": 0
           },
           "productSub": {
@@ -231,9 +231,41 @@
       }
     },
     "creepjs": {
-      "status": "skipped",
-      "reason": "--libraries excludes creepjs"
+      "status": "ran",
+      "version": "package.json 1.0.0, commit 10aa6724cd33a1015db1574211890518cd04f0cc",
+      "license": "MIT",
+      "page_url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/index.html",
+      "artifacts": [
+        {
+          "url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/index.html",
+          "sha256": "e59328901b58f9cd77776a282a9de8c01aa57e4ea36b3e94283050807ae28b59",
+          "bytes": 8331
+        },
+        {
+          "url": "https://cdn.jsdelivr.net/gh/abrahamjuliot/creepjs@10aa6724cd33a1015db1574211890518cd04f0cc/docs/creep.js",
+          "sha256": "80f43f364bd973bc03cb5b82de033ce28b2bbb145cb04237632a46ef040a92be",
+          "bytes": 550117
+        }
+      ],
+      "served_url": "http://127.0.0.1:55363/creepjs/index.html",
+      "verdict": "leak",
+      "ratios": {
+        "like_headless_percent": 38.0,
+        "headless_percent": 100.0,
+        "stealth_percent": 0.0
+      }
     }
+  },
+  "approval_profile": {
+    "rules": [
+      {
+        "class": "eval",
+        "domain": "127.0.0.1",
+        "decision": "allow"
+      }
+    ],
+    "status": "written",
+    "scope": "throwaway HOME/XDG root"
   },
   "signals": [
     {
@@ -446,7 +478,7 @@
   "observations": {
     "probe": {
       "version": 1,
-      "started_at": 1797011913213
+      "started_at": 1797017001562
     },
     "errors": [],
     "navigator": {
@@ -541,7 +573,7 @@
         "csi",
         "app"
       ],
-      "origin": "http://127.0.0.1:50428"
+      "origin": "http://127.0.0.1:55363"
     },
     "screen": {
       "width": 800,
@@ -593,16 +625,28 @@
       "console_getter_invoked": false
     }
   },
-  "creepjs": null,
+  "creepjs": {
+    "ratios": {
+      "like_headless_percent": 38.0,
+      "headless_percent": 100.0,
+      "stealth_percent": 0.0
+    },
+    "verdict": "leak",
+    "excerpt": "FP ID: af43c3c4c491fc46276357db492ed317c43cd7dd812d2dfbff94c6457edfde8a\nFuzzy: c2ab9818ed2f6e93805e875082d9f995ff9a9feccf85db3f09f7000000000000\n4158.30 ms\nWebRTCd421a438\nhost connection:\ncandidate:2071125521 1 udp 2113937151 a5ab88b6-ac28-4352-93eb-eb710ac26aac.local 55077 typ host generation 0 ufrag yXg0 network-cost 999\nfoundation/ip:\ntype & base ip: 2071125521\nip: 79.193.135.112\nsdp capabilities:  52dcc46c \nstun connection:\ncandidate:2397672497 1 udp 1677729535 79.193.135.112 52464 typ srflx raddr 0.0.0.0 rport 0 generation 0 ufrag yXg0 network-cost 999\ndevices (3):\nmic, audio, webcam\n5.20ms Timezone0e0c4e66\nKoordinierte Weltzeit\nUTC\n-27028684800000\n0\n2.40ms Intleee2e5c8\nde\nJuli um Koordinierte Weltzeit\nEnglisch (Vereinigte Staaten)\n21 Millionen\nn\u00e4chstes Jahr\n0 oder 1\none\n4.00ms Headlessa455062a\nchromium: true\n38% like headless:  78026f15 \n100% headless:  44172120 \n0% stealth:  0c019315 \nplatform hints:\nArial\n9:82:91:100:82\n\n0.10ms Resistanceeb6b354a\nprivacy: unknown\nsecurity: unknown\nmode: unknown\nextension: unknown\n4135.70ms SharedWorkerGlobalScope\nWorkerc89509fa\nlang/timezone:\nde-DE (1 US-Dollar) de\nUTC (0)\nconfidence: highgpu:\nGoogle Inc. (Apple)\nANGLE (Apple, ANGLE Metal Re"
+  },
   "run": {
     "status": "measured",
     "errors": [],
     "requests": [
       "GET /botd.html",
+      "GET /creepjs/creep.js",
+      "GET /creepjs/favicon.ico",
+      "GET /creepjs/index.html",
+      "GET /creepjs/style.min.css",
       "GET /favicon.ico",
       "GET /lib/botd.esm.js",
       "GET /probe.html"
     ],
-    "duration_ms": 57912
+    "duration_ms": 57527
   }
 }

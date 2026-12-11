@@ -36,6 +36,16 @@ the [Unreleased] section is moved into a dated version section.
 
 ### Fixed
 
+- A confirm-gated `symbrowse` command whose out-of-band approval is still pending at the operation deadline fails with
+  the typed `approval_timeout` naming the approval id, `symbrowse oob status --session <session>` and the allow rule
+  for `policy.toml`, instead of the generic `operation_timeout`. An approved run still executes and a human denial
+  stays `peer_denied`. The OOB status line is English and names the target URL (the session's page URL when the
+  command has none) (#1567).
+- The bot-detection harness serves the pinned CreepJS site from its loopback fixture — jsdelivr sends the page as
+  `text/plain`, so the browser rendered the source instead of running it — allows `eval` for that host in the run's
+  throwaway `policy.toml`, and waits for the computed headless block. The Chrome and Firefox baselines now carry a
+  real CreepJS verdict (`38%`/`100%`/`0%` and `6%`/`33%`/`0%` like headless/headless/stealth) instead of `0%`
+  placeholders (#1557).
 - The Safari engines (`safari-attach`, `safari-bidi`) report the URL a `back`/`forward` history step settled on
   instead of the page it came from. The traversal is awaited until the committed document changed (tab URL, or URL
   and document time origin under BiDi) within the operation deadline, a step without an entry in that direction

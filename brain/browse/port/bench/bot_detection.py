@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import secrets
 import shutil
 import subprocess
@@ -42,6 +43,7 @@ from bot_detection_libraries import (
     LibraryUnavailable,
     botd_bundle,
     creepjs_extract_expression,
+    fetch_verified,
     load_pins,
     parse_creepjs_report,
     render_botd_page,
@@ -69,6 +71,15 @@ DEFAULT_EXECUTABLES = {
     "firefox": "/Applications/Firefox.app/Contents/MacOS/Firefox",
 }
 CLIENT_HINT_HEADERS = ("sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "user-agent")
+
+# CreepJS prints 0% placeholders and an empty `chromium:` row until it has
+# computed the fingerprint; reading then would record a false `clean`.
+CREEPJS_CHROMIUM_ROW = re.compile(r"(?mi)^chromium:[ \t]*(?:true|false)[ \t]*$")
+
+
+def creepjs_verdict_ready(text: str) -> bool:
+    """True once CreepJS has filled its headless-resistance block."""
+    return "fp id: computing" not in text.lower() and CREEPJS_CHROMIUM_ROW.search(text) is not None
 
 
 class HarnessRefused(Exception):
@@ -122,6 +133,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
     probe_html: bytes
     botd_html: bytes | None
     botd_bundle: Path | None
+    extra_files: dict[str, tuple[bytes, str]]
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -140,6 +152,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self._send(200, self.botd_html, "text/html; charset=utf-8")
         elif route == "/lib/botd.esm.js" and self.botd_bundle is not None:
             self._send(200, self.botd_bundle.read_bytes(), "text/javascript; charset=utf-8")
+        elif route in self.extra_files:
+            body, content_type = self.extra_files[route]
+            self._send(200, body, content_type)
         else:
             self._send(404, b"not found", "text/plain; charset=utf-8")
 
@@ -164,13 +179,15 @@ class FixtureHandler(BaseHTTPRequestHandler):
         return
 
 
-def serve_fixture(probe_html: str, botd_html: str | None, botd_path: Path | None) -> tuple[ThreadingHTTPServer, FixtureState]:
+def serve_fixture(probe_html: str, botd_html: str | None, botd_path: Path | None,
+                  extra_files: dict[str, tuple[bytes, str]] | None = None) -> tuple[ThreadingHTTPServer, FixtureState]:
     state = FixtureState()
     handler = type("BoundFixtureHandler", (FixtureHandler,), {
         "state": state,
         "probe_html": probe_html.encode(),
         "botd_html": botd_html.encode() if botd_html else None,
         "botd_bundle": botd_path,
+        "extra_files": extra_files or {},
     })
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -238,6 +255,37 @@ def engine_environment(engine: str, mode: str, root: Path, executables: dict[str
     else:
         env["SYMBROWSE_FIREFOX_EXECUTABLE"] = executables["firefox"]
     return env
+
+
+def approval_policy(hosts: Sequence[str]) -> str:
+    """A throwaway ``policy.toml`` body that allows ``eval`` for these hosts.
+
+    The CreepJS verdict is read with ``symbrowse eval``, which is ``confirm`` by
+    default; an unanswered approval ends the command with ``approval_timeout``.
+    This rule is scoped to the hosts the measurement visits and only ever lives
+    inside the run's throwaway root.
+    """
+    lines = [
+        "# Throwaway bot-detection profile: allow eval only for the hosts this",
+        "# measurement visits. Never installed into a real state directory.",
+    ]
+    for host in dict.fromkeys(item for item in hosts if item):
+        lines.extend([
+            "[[rules]]",
+            'class = "eval"',
+            f'domain = "{host}"',
+            'decision = "allow"',
+        ])
+    return "\n".join(lines) + "\n"
+
+
+def write_approval_policy(root: Path, hosts: Sequence[str]) -> Path:
+    """Write the throwaway profile into this run's isolated state directory."""
+    state = root / "home" / ".local" / "state" / "symbrowse"
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = state / "policy.toml"
+    target.write_text(approval_policy(hosts), encoding="utf-8")
+    return target
 
 
 def run_cli(binary: Path, args: list[str], session: str, env: dict[str, str],
@@ -341,15 +389,51 @@ def measure_engine(engine: str, mode: str, binary: Path, executables: dict[str, 
     else:
         library_findings["creepjs"] = {"status": "skipped", "reason": "--libraries excludes creepjs"}
 
+    # CreepJS is a multi-file site. jsdelivr serves its HTML as text/plain, so a
+    # browser renders the source instead of running it; the harness therefore
+    # serves the hash-verified pinned bytes from the loopback fixture.
+    creepjs_files: dict[str, tuple[bytes, str]] = {}
+    if library_findings.get("creepjs", {}).get("status") == "verified":
+        try:
+            artifacts = pins["libraries"]["creepjs"]["artifacts"]
+            page_path = fetch_verified(artifacts[0]["url"], artifacts[0]["sha256"], cache_dir)
+            script_path = fetch_verified(artifacts[1]["url"], artifacts[1]["sha256"], cache_dir)
+        except (LibraryUnavailable, KeyError, IndexError) as error:
+            library_findings["creepjs"].update(status="unavailable", reason=str(error))
+        else:
+            creepjs_files = {
+                "/creepjs/index.html": (page_path.read_bytes(), "text/html; charset=utf-8"),
+                "/creepjs/creep.js": (script_path.read_bytes(), "text/javascript; charset=utf-8"),
+            }
+
     server, state = serve_fixture(
         probe_html,
         botd_page if botd_ready else None,
         Path(botd_ready["path"]) if botd_ready else None,
+        creepjs_files,
     )
     base_url = f"http://127.0.0.1:{server.server_port}"
+    creepjs_url = base_url + "/creepjs/index.html" if creepjs_files else None
     session = f"bd-{engine.replace('-', '')[:8]}-{os.getpid()}"
     root = Path(tempfile.mkdtemp(prefix=f"bd-{engine[:6]}-", dir="/tmp"))
     env = engine_environment(engine, mode, root, executables)
+
+    # The CreepJS verdict is read with `symbrowse eval`, which is confirm by
+    # default (issue #1567). A throwaway policy profile allows eval for the
+    # loopback fixture host, which also serves the pinned CreepJS page; it only
+    # ever exists inside the run's throwaway root.
+    approval_hosts = {"127.0.0.1"}
+    approval_profile: dict[str, Any] = {
+        "rules": [{"class": "eval", "domain": host, "decision": "allow"}
+                  for host in sorted(approval_hosts)],
+    }
+    if engine.startswith("safari"):
+        approval_profile.update(
+            status="skipped",
+            reason="Safari engines keep the real environment; no throwaway profile is written")
+    else:
+        write_approval_policy(root, sorted(approval_hosts))
+        approval_profile.update(status="written", scope="throwaway HOME/XDG root")
 
     run_state: dict[str, Any] = {"status": "error", "errors": [], "requests": []}
     report: dict[str, Any] = {
@@ -364,6 +448,7 @@ def measure_engine(engine: str, mode: str, binary: Path, executables: dict[str, 
         "symbrowse": testdata["symbrowse"],
         "fixture": {"url": base_url + "/probe.html", "routes": [base_url + "/probe.html"]},
         "libraries": library_findings,
+        "approval_profile": approval_profile,
         "signals": [],
         "summary": {},
         "transport": {},
@@ -408,9 +493,9 @@ def measure_engine(engine: str, mode: str, binary: Path, executables: dict[str, 
                         library_findings["botd"].update(status="error", phase="open",
                                                         error=cli_error(stdout))
 
-                if library_findings.get("creepjs", {}).get("status") == "verified":
-                    page = library_findings["creepjs"]["page_url"]
-                    code, stdout, _ = run_cli(binary, ["open", page], session, env, root, creepjs_timeout)
+                if creepjs_url and library_findings.get("creepjs", {}).get("status") == "verified":
+                    library_findings["creepjs"]["served_url"] = creepjs_url
+                    code, stdout, _ = run_cli(binary, ["open", creepjs_url], session, env, root, creepjs_timeout)
                     if code != 0:
                         library_findings["creepjs"].update(status="error", phase="open",
                                                            error=cli_error(stdout))
@@ -460,7 +545,7 @@ def wait_for_creepjs(binary: Path, session: str, env: dict[str, str], root: Path
                 raw = payload.get("value") if isinstance(payload, dict) else None
                 if isinstance(raw, str) and raw:
                     text = json.loads(raw).get("text", "")
-                    if "headless" in text.lower() and "%" in text:
+                    if creepjs_verdict_ready(text):
                         return text
             except (json.JSONDecodeError, AttributeError, TypeError):
                 pass
