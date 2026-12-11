@@ -9,6 +9,16 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+### Added
+
+- `symbrain doctor` names a bundled worker (`symbrowse`, `symoperate`, `symscope`) that runs from a copy other than
+  the one shipped beside `symbrain` while such a shipped copy exists — a verified `setup --from-source` build in
+  `~/.symaira/bin`, or an older `PATH` copy. The row shows both paths, both `version` outputs and the `rm -f` command
+  for the copy that wins (the managed binary together with its `<binary>.provenance.json` sidecar, or the `PATH`
+  copy); `setup --fix --force-release` is not offered as a way back because the manifest pins no worker. Without a
+  shipped copy beside the executable nothing is reported, as before. JSON: `worker_shadowing`, absent when nothing is
+  shadowed (#1529).
+
 ### Fixed
 
 - `symbrowse get url|title|count|text|html|box|styles` and `is visible|enabled|checked` print the inspected value in

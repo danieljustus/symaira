@@ -412,9 +412,10 @@ fn source_build(fixture: &Fixture, name: &str, marker: &str) -> PathBuf {
 }
 
 /// `setup --from-source` installs a worker with a `brain-source` sidecar on
-/// purpose: lookup keeps preferring it and doctor does not call it superseded.
+/// purpose: lookup keeps preferring it, doctor does not call it superseded —
+/// and names it against the shipped copy beside `symbrain` (#1529).
 #[test]
-fn a_source_built_managed_worker_stays_preferred_and_unreported() {
+fn a_source_built_managed_worker_stays_preferred_and_is_named_against_the_shipped_copy() {
     let fixture = Fixture::new();
     source_build(&fixture, "symbrowse", "source-build");
     let symbrain = bundle(&fixture, &[]);
@@ -427,6 +428,19 @@ fn a_source_built_managed_worker_stays_preferred_and_unreported() {
     let modules = report["managed_modules"].as_array().unwrap();
     assert_eq!(modules.len(), 1, "{modules:?}");
     assert_eq!(modules[0]["binary"], "symbrowse");
+    let shadowed = report["worker_shadowing"].as_array().unwrap();
+    assert_eq!(shadowed.len(), 1, "{report}");
+    assert_eq!(shadowed[0]["name"], "symbrowse");
+    assert_eq!(shadowed[0]["resolved_origin"], "managed");
+    assert_eq!(
+        shadowed[0]["shipped"],
+        symbrain
+            .parent()
+            .unwrap()
+            .join("symbrowse")
+            .display()
+            .to_string()
+    );
 }
 
 /// A source-build sidecar only outranks the shipped copy while it still
