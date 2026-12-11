@@ -409,6 +409,93 @@ fn localize_socket_dir(text: &str) -> String {
 /// user cache directory is used (`spec::socket_base_dir` covers both branches).
 const UNTAGGED_DARWIN_ONLY: &[&str] = &["state-key-init-env", "home-empty-open"];
 
+/// A frozen Go row that records the inspection decode bug of #1547, with the
+/// documented corrected observation.
+struct TextInspectionDeviation {
+    id: &'static str,
+    exit: i64,
+    stdout: &'static str,
+    stderr: &'static str,
+}
+
+/// Frozen rows whose text mode read `data["value"]` although the daemon answers
+/// an inspection under the kind's own key (`{"url": …}`, `{"count": 3}`,
+/// `{"visible": true}`) or as a bare scalar, so the recorded stderr is
+/// `decode inspection value: unexpected end of JSON input`. The oracle binary
+/// that recorded the corpus cannot be re-run and the bytes stay frozen; the
+/// Rust CLI prints the answered value (`get`/`is` text mode, #1547) and the
+/// rows below pin that corrected observation instead. `args-get-text-dd`
+/// pins `--` argument acceptance and answered the recorder's generic
+/// `{"ok": true}` payload, which now prints as a Go value like any other.
+const TEXT_INSPECTION_DEVIATIONS: &[TextInspectionDeviation] = &[
+    TextInspectionDeviation {
+        id: "get-url.text",
+        exit: 0,
+        stdout: "https://example.com/\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-title.text",
+        exit: 0,
+        stdout: "T\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-count.text",
+        exit: 0,
+        stdout: "3\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-text.text",
+        exit: 0,
+        stdout: "hello\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-html.text",
+        exit: 0,
+        stdout: "<b>x</b>\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-box.text",
+        exit: 0,
+        stdout: "map[height:4 width:3 x:1 y:2]\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "get-styles.text",
+        exit: 0,
+        stdout: "map[color:red]\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "args-get-text-dd",
+        exit: 0,
+        stdout: "map[ok:true]\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "is-visible.text",
+        exit: 0,
+        stdout: "true\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "is-enabled.text",
+        exit: 0,
+        stdout: "true\n",
+        stderr: "",
+    },
+    TextInspectionDeviation {
+        id: "is-checked.text",
+        exit: 1,
+        stdout: "false\n",
+        stderr: "state checked is false\n",
+    },
+];
+
 fn platform_mismatch(scenario: &Value) -> bool {
     let darwin_only = scenario
         .get("platform")
@@ -443,12 +530,18 @@ fn rust_cli_matches_frozen_go_cli_observations() {
         compared += 1;
         let got = run_scenario(scenario);
         let want = &scenario["expected"];
-        let want_stdout =
+        let mut want_exit = want["exit"].as_i64();
+        let mut want_stdout =
             localize_socket_dir(&strip_retired(want["stdout"].as_str().unwrap_or_default()));
-        let want_stderr = want["stderr"].as_str().map(localize_socket_dir);
+        let mut want_stderr = want["stderr"].as_str().map(localize_socket_dir);
+        if let Some(row) = TEXT_INSPECTION_DEVIATIONS.iter().find(|row| row.id == id) {
+            want_exit = Some(row.exit);
+            want_stdout = row.stdout.to_owned();
+            want_stderr = Some(row.stderr.to_owned());
+        }
         let mut diffs = Vec::new();
-        if want["exit"].as_i64() != Some(got.exit) {
-            diffs.push(format!("exit: want {} got {}", want["exit"], got.exit));
+        if want_exit != Some(got.exit) {
+            diffs.push(format!("exit: want {want_exit:?} got {}", got.exit));
         }
         if want_stdout != got.stdout {
             diffs.push(format!(
@@ -497,7 +590,7 @@ fn rust_cli_matches_frozen_go_cli_observations() {
                 id.to_owned(),
                 serde_json::json!({
                     "argv": scenario["argv"],
-                    "want": {"exit": want["exit"], "stdout": want_stdout, "stderr": want["stderr"], "frames": want["frames"]},
+                    "want": {"exit": want_exit, "stdout": want_stdout, "stderr": want_stderr, "frames": want["frames"]},
                     "got": {"exit": got.exit, "stdout": got.stdout, "stderr": got.stderr, "frames": got.frames},
                 }),
             );
@@ -527,4 +620,31 @@ fn rust_cli_matches_frozen_go_cli_observations() {
             .collect::<Vec<_>>()
             .join("\n\n")
     );
+}
+
+/// The deviations above are only legitimate while the frozen rows really
+/// record the #1547 decode failure; a re-recorded corpus must drop them.
+#[test]
+fn inspection_deviations_still_describe_the_frozen_bug() {
+    let oracle: Value = serde_json::from_str(ORACLE).expect("oracle json");
+    let scenarios = oracle["scenarios"].as_array().expect("scenarios");
+    for row in TEXT_INSPECTION_DEVIATIONS {
+        let scenario = scenarios
+            .iter()
+            .find(|scenario| scenario["id"] == row.id)
+            .unwrap_or_else(|| panic!("{} is not a frozen scenario", row.id));
+        let expected = &scenario["expected"];
+        assert_eq!(
+            expected["stdout"].as_str(),
+            Some(""),
+            "{} no longer records the #1547 decode bug; drop the deviation",
+            row.id
+        );
+        assert_eq!(
+            expected["stderr"].as_str(),
+            Some("decode inspection value: unexpected end of JSON input\n"),
+            "{} no longer records the #1547 decode bug; drop the deviation",
+            row.id
+        );
+    }
 }

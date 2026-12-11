@@ -1160,7 +1160,10 @@ impl DispatchRuntime {
                     .strip_prefix("get.")
                     .or_else(|| frame.cmd.strip_prefix("is."))
                     .unwrap_or("text");
-                let value = page.inspect(selector, kind).await.map_err(runtime_error)?;
+                let value = page
+                    .inspect(selector, kind)
+                    .await
+                    .map_err(inspection_error)?;
                 if frame.cmd == "get.attr" {
                     let attribute = required_string(args, "attribute")?;
                     value.get(attribute).cloned().unwrap_or(Value::Null)
@@ -1316,9 +1319,9 @@ impl DispatchRuntime {
                 json!({"ready":true,"kind":kind})
             }
             "back" | "forward" | "reload" => page
-                .navigation(frame.cmd.as_str())
+                .navigation(frame.cmd.as_str(), operation.remaining())
                 .await
-                .map_err(runtime_error)?,
+                .map_err(navigation_error)?,
             "download" => {
                 return Err(DaemonError {
                     code: "unsupported".into(),
@@ -2082,6 +2085,21 @@ fn navigation_error(error: Box<dyn std::error::Error + Send + Sync>) -> DaemonEr
     runtime_error(error)
 }
 
+/// An inspection whose selector matched no element is a typed `not_found`
+/// naming the selector, never the engine's CDP `ExceptionDetails` debug text.
+fn inspection_error(error: Box<dyn std::error::Error + Send + Sync>) -> DaemonError {
+    match error.downcast::<symbrowse_engine_chrome::SelectorNotFound>() {
+        Ok(missing) => DaemonError {
+            code: "not_found".into(),
+            message: missing.to_string(),
+            hint: "use snapshot or find to list the elements that do match".into(),
+            details: Some(json!({"selector": missing.selector})),
+            ..Default::default()
+        },
+        Err(error) => runtime_error(error),
+    }
+}
+
 /// Commands Firefox answers in the Go-shaped surface the CLI uses for every
 /// engine (see `firefox_go`).
 const FIREFOX_GO_COMMANDS: &[&str] = &[
@@ -2265,6 +2283,23 @@ mod tests {
     ) -> Result<Arc<DispatchRuntime>, DaemonError> {
         let store = state_key::initialize_with_sources(&spec, state_key::tests::AbsentSources)?;
         DispatchRuntime::new_with_store(spec, url, store)
+    }
+
+    #[test]
+    fn a_missing_selector_is_a_typed_not_found_naming_it() {
+        let missing = Box::new(symbrowse_engine_chrome::SelectorNotFound {
+            selector: "#absent".into(),
+        });
+        let error = inspection_error(missing);
+        assert_eq!(error.code, "not_found");
+        assert_eq!(error.message, "selector not found: #absent");
+        assert_eq!(error.details, Some(json!({"selector": "#absent"})));
+        assert!(!error.message.contains("ExceptionDetails"));
+
+        let other = inspection_error(std::io::Error::other("engine exploded").into());
+        assert_eq!(other.code, codes::OPERATION_FAILED);
+        assert_eq!(other.message, "engine exploded");
+        assert_eq!(other.details, None);
     }
 
     #[test]

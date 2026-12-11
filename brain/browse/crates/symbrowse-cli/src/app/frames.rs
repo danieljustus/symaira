@@ -443,13 +443,16 @@ fn inspect(ctx: &mut Ctx<'_>, args: &[String]) -> Handled {
     if ctx.structured() {
         return ctx.write_response(&response);
     }
-    let data = data_map(&response);
-    let Some(value) = data.get("value") else {
+    let data = response
+        .data
+        .as_ref()
+        .map_or(Value::Null, go_value::to_go_any);
+    let Some(value) = inspection_value(&data, &kind) else {
         return Err(CliError::plain(
             "decode inspection value: unexpected end of JSON input",
         ));
     };
-    ctx.println(&go_value::sprint(value));
+    ctx.println(&go_value::sprint(&value));
     if group == "is" {
         let Some(matched) = value.as_bool() else {
             return Err(CliError::plain(
@@ -457,14 +460,38 @@ fn inspect(ctx: &mut Ctx<'_>, args: &[String]) -> Handled {
             ));
         };
         if !matched {
+            let label = data
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or(kind.as_str());
             return Err(CliError::wrapf(
                 1,
                 ErrorCode::InvalidArgs,
-                format!("state {} is false", str_of(&data, "kind")),
+                format!("state {label} is false"),
             ));
         }
     }
     Ok(())
+}
+
+/// The value an inspection answered with.
+///
+/// `get.value`/`get.attr` answer under `value`, every other kind under its own
+/// name (`url`, `title`, `count`, …), and the Rust daemon answers scalars
+/// unwrapped. Text mode used to read only `value`, so
+/// `get url|title|count` reported "unexpected end of JSON input" (#1547);
+/// it now prints whichever shape arrived.
+fn inspection_value(data: &Value, kind: &str) -> Option<Value> {
+    match data {
+        Value::Null => None,
+        Value::Object(map) => Some(
+            map.get("value")
+                .or_else(|| map.get(kind))
+                .cloned()
+                .unwrap_or_else(|| data.clone()),
+        ),
+        scalar => Some(scalar.clone()),
+    }
 }
 
 // ---------------------------------------------------------------------------

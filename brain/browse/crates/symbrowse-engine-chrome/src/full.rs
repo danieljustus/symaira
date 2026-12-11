@@ -38,6 +38,26 @@ impl fmt::Display for UnsupportedOperation {
 }
 impl Error for UnsupportedOperation {}
 
+/// An inspection whose selector matched no element.
+///
+/// The daemon maps this to the catalog's `not_found` code, so a caller gets a
+/// typed error naming the selector instead of a raw CDP `ExceptionDetails`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectorNotFound {
+    pub selector: String,
+}
+
+impl fmt::Display for SelectorNotFound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "selector not found: {}", self.selector)
+    }
+}
+impl Error for SelectorNotFound {}
+
+/// Marker an inspection expression returns instead of throwing; a thrown
+/// JavaScript error reaches the caller as CDP `ExceptionDetails` debug text.
+const MISSING_SELECTOR_MARKER: &str = "__symbrowse_missing";
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct InteractionResult {
     pub action: String,
@@ -762,7 +782,23 @@ impl ChromePage {
         self.accessibility_tree().await
     }
 
-    pub async fn navigation(&self, command: &str) -> Result<Value, Box<dyn Error + Send + Sync>> {
+    /// Reload, or step through the tab history, and report the URL the step
+    /// settled on.
+    ///
+    /// `history.back()`/`forward()` return before Chrome commits the traversal,
+    /// so reading the URL immediately reported the page we came from (#1547).
+    /// A step is settled once the committed document (URL or document time
+    /// origin) changed and reached `complete`; a step without an entry in that
+    /// direction cannot change anything and settles after
+    /// [`HISTORY_SETTLE_GRACE`].
+    pub async fn navigation(
+        &self,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<Value, Box<dyn Error + Send + Sync>> {
+        let before = self
+            .evaluate_runtime_json("({url: location.href, time_origin: performance.timeOrigin})")
+            .await?;
         match command {
             "reload" => {
                 self.page.reload().await?;
@@ -775,7 +811,53 @@ impl ChromePage {
             }
             _ => return Err(format!("unsupported navigation command {command:?}").into()),
         }
-        Ok(serde_json::json!({"url": self.page.url().await?.unwrap_or_default()}))
+        let url = self.settled_navigation_url(&before, timeout).await?;
+        Ok(serde_json::json!({"action": command, "url": url}))
+    }
+
+    /// Poll the committed document until the history step settled.
+    async fn settled_navigation_url(
+        &self,
+        before: &Value,
+        timeout: Duration,
+    ) -> Result<String, Box<dyn Error + Send + Sync>> {
+        let before_url = before
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let before_origin = before.get("time_origin").and_then(Value::as_f64);
+        let started = Instant::now();
+        let grace = HISTORY_SETTLE_GRACE.min(timeout);
+        let mut current = before_url.to_owned();
+        loop {
+            match self
+                .evaluate_runtime_json(
+                    "({url: location.href, time_origin: performance.timeOrigin, ready_state: document.readyState})",
+                )
+                .await
+            {
+                Ok(state) => {
+                    current = state
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned();
+                    let origin = state.get("time_origin").and_then(Value::as_f64);
+                    let ready = state.get("ready_state").and_then(Value::as_str) == Some("complete");
+                    let changed = current != before_url || origin != before_origin;
+                    if ready && (changed || started.elapsed() >= grace) {
+                        return Ok(current);
+                    }
+                }
+                // The evaluated context dies during the traversal; re-read it.
+                Err(error) if is_transient_navigation_context_error(error.as_ref()) => {}
+                Err(error) => return Err(error),
+            }
+            if started.elapsed() >= timeout {
+                return Ok(current);
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
     }
 
     async fn element(&self, selector: &str) -> Result<Element, Box<dyn Error + Send + Sync>> {
@@ -908,26 +990,21 @@ impl ChromePage {
         kind: &str,
     ) -> Result<Value, Box<dyn Error + Send + Sync>> {
         let s = serde_json::to_string(selector)?;
+        let element = element_lookup(&s);
         let expression = match kind {
-            "text" => format!(
-                "(() => {{ const e=document.querySelector({s}); if (!e) throw new Error('selector did not match'); return e.innerText ?? ''; }})()"
-            ),
-            "html" => format!(
-                "(() => {{ const e=document.querySelector({s}); if (!e) throw new Error('selector did not match'); return e.innerHTML ?? ''; }})()"
-            ),
-            "value" => format!(
-                "(() => {{ const e=document.querySelector({s}); if (!e) throw new Error('selector did not match'); return e.value ?? null; }})()"
-            ),
+            "text" => format!("(() => {{ {element}return e.innerText ?? ''; }})()"),
+            "html" => format!("(() => {{ {element}return e.innerHTML ?? ''; }})()"),
+            "value" => format!("(() => {{ {element}return e.value ?? null; }})()"),
             "title" => "document.title".to_owned(),
             "url" => "location.href".to_owned(),
             "box" => format!(
-                "(() => {{ const e=document.querySelector({s}); if (!e) throw new Error('selector did not match'); const r=e.getBoundingClientRect(); return {{x:r.x,y:r.y,width:r.width,height:r.height}}; }})()"
+                "(() => {{ {element}const r=e.getBoundingClientRect(); return {{x:r.x,y:r.y,width:r.width,height:r.height}}; }})()"
             ),
             "styles" => format!(
-                "(() => {{ const e=document.querySelector({s}); if (!e) throw new Error('selector did not match'); const c=getComputedStyle(e); return {{display:c.display,visibility:c.visibility,opacity:c.opacity,color:c.color,backgroundColor:c.backgroundColor}}; }})()"
+                "(() => {{ {element}const c=getComputedStyle(e); return {{display:c.display,visibility:c.visibility,opacity:c.opacity,color:c.color,backgroundColor:c.backgroundColor}}; }})()"
             ),
             "attr" => format!(
-                "(() => {{ const e=document.querySelector({s}); if (!e) throw new Error('selector did not match'); return Object.fromEntries([...e.attributes].map(a=>[a.name,a.value])); }})()"
+                "(() => {{ {element}return Object.fromEntries([...e.attributes].map(a=>[a.name,a.value])); }})()"
             ),
             "find" => format!("document.querySelector({s}) !== null"),
             "count" => format!("document.querySelectorAll({s}).length"),
@@ -935,18 +1012,24 @@ impl ChromePage {
                 "(() => {{ const e=document.querySelector({s}); if (!e) return false; if ({kind:?} === 'checked') return !!e.checked; if ({kind:?} === 'enabled') return !e.disabled; const r=e.getBoundingClientRect(), c=getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden' && c.opacity !== '0' && r.width > 0 && r.height > 0; }})()"
             ),
             "get" => format!(
-                "(() => {{ const e=document.querySelector({s}); if (!e) throw new Error('selector did not match'); return {{text:e.innerText ?? '', html:e.innerHTML ?? '', value:e.value ?? null, checked:typeof e.checked === 'boolean' ? e.checked : null, attributes:Object.fromEntries([...e.attributes].map(a=>[a.name,a.value]))}}; }})()"
+                "(() => {{ {element}return {{text:e.innerText ?? '', html:e.innerHTML ?? '', value:e.value ?? null, checked:typeof e.checked === 'boolean' ? e.checked : null, attributes:Object.fromEntries([...e.attributes].map(a=>[a.name,a.value]))}}; }})()"
             ),
             "is" => format!(
                 "(() => {{ const e=document.querySelector({s}); if (!e) return false; const r=e.getBoundingClientRect(), c=getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden' && c.opacity !== '0' && r.width > 0 && r.height > 0; }})()"
             ),
             _ => return Err(format!("unsupported inspection kind {kind:?}").into()),
         };
-        Ok(self
+        let value = self
             .page
             .evaluate(expression)
             .await?
-            .into_value::<Value>()?)
+            .into_value::<Value>()?;
+        if value.get(MISSING_SELECTOR_MARKER).and_then(Value::as_bool) == Some(true) {
+            return Err(Box::new(SelectorNotFound {
+                selector: selector.to_owned(),
+            }));
+        }
+        Ok(value)
     }
 
     /// Find an element by the semantic selectors used by the public command
@@ -1300,6 +1383,19 @@ async fn with_navigation_timeout<T>(
     tokio::time::timeout(timeout, future).await
 }
 
+/// Element lookup shared by the element-based inspections. A missing element
+/// returns [`MISSING_SELECTOR_MARKER`] instead of throwing, so the caller gets
+/// [`SelectorNotFound`] rather than CDP `ExceptionDetails` debug text.
+fn element_lookup(selector: &str) -> String {
+    format!(
+        "const e=document.querySelector({selector}); if (!e) return {{{MISSING_SELECTOR_MARKER}:true}}; "
+    )
+}
+
+/// How long a history step may report an unchanged document before it counts
+/// as a no-op (`back` at the first entry, `forward` at the last one).
+const HISTORY_SETTLE_GRACE: Duration = Duration::from_millis(500);
+
 pub struct NetworkCapture {
     requests: chromiumoxide::listeners::EventStream<network::EventRequestWillBeSent>,
     responses: chromiumoxide::listeners::EventStream<network::EventResponseReceived>,
@@ -1372,6 +1468,17 @@ mod tests {
         let result =
             with_navigation_timeout(Duration::from_millis(1), std::future::pending::<()>()).await;
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn element_lookup_marks_a_missing_element_instead_of_throwing() {
+        let lookup = element_lookup("\"#absent\"");
+        assert!(lookup.contains(MISSING_SELECTOR_MARKER), "{lookup}");
+        assert!(!lookup.contains("throw"), "{lookup}");
+        assert!(
+            lookup.contains("document.querySelector(\"#absent\")"),
+            "{lookup}"
+        );
     }
 
     #[test]

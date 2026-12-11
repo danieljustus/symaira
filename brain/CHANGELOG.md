@@ -11,6 +11,15 @@ the [Unreleased] section is moved into a dated version section.
 
 ### Fixed
 
+- `symbrowse get url|title|count|text|html|box|styles` and `is visible|enabled|checked` print the inspected value in
+  text mode again. The text renderer read only `data.value`, while the daemon answers `get.value`/`get.attr` under
+  `value` and every other kind under its own key (or as a bare scalar), so the command failed with
+  `decode inspection value: unexpected end of JSON input`; `--json` was unaffected (#1547).
+- The Chrome engine reports the URL a `back`/`forward`/`reload` history step settled on instead of the page it came
+  from: the traversal is awaited until the committed document (URL or document time origin) is `complete`, and a
+  step without an entry in that direction settles after a short quiet window (#1547).
+- An inspection selector that matches no element returns the typed `not_found` code naming the selector
+  (`details.selector`) instead of leaking Chrome's raw CDP `ExceptionDetails` debug text (#1547).
 - The `symbrowse` daemon no longer exits with `EINTR: Interrupted system call` when `symbrain` is on `PATH`. Reaping
   the `symbrain guard decide` child raised `SIGCHLD`, which interrupted the accept loop's `poll(2)`; the loop, and the
   client's connect wait, now retry instead of stopping, so the guard delegation works again (#1545).
