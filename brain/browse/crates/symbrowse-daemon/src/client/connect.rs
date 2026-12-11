@@ -66,10 +66,13 @@ fn wait_for_connect_ready(fd: std::os::fd::BorrowedFd<'_>, timeout: Duration) ->
             fd,
             PollFlags::POLLOUT | PollFlags::POLLERR | PollFlags::POLLHUP,
         )];
-        if poll(&mut descriptors, timeout_ms).map_err(nix_io_error)? == 0 {
-            continue;
+        match poll(&mut descriptors, timeout_ms) {
+            // A handled signal (SIGCHLD from a reaped child in the MCP server)
+            // interrupts poll(2); retry until the deadline (#1545).
+            Ok(0) | Err(nix::errno::Errno::EINTR) => continue,
+            Ok(_) => return Ok(()),
+            Err(error) => return Err(nix_io_error(error)),
         }
-        return Ok(());
     }
 }
 

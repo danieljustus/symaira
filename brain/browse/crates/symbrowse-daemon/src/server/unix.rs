@@ -137,6 +137,7 @@ impl Server {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     wait_for_unix_listener(&listener, Duration::from_millis(25))?;
                 }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error.into()),
             }
         }
@@ -154,8 +155,13 @@ pub(super) fn wait_for_unix_listener(
         listener.as_fd(),
         nix::poll::PollFlags::POLLIN,
     )];
-    nix::poll::poll(&mut descriptors, timeout_ms).map_err(io::Error::other)?;
-    Ok(())
+    match nix::poll::poll(&mut descriptors, timeout_ms) {
+        // Reaping guard and key-source children installs a SIGCHLD handler,
+        // and poll(2) is never restarted after a handled signal; the accept
+        // loop simply polls again (#1545).
+        Ok(_) | Err(nix::errno::Errno::EINTR) => Ok(()),
+        Err(error) => Err(io::Error::other(error)),
+    }
 }
 
 /// A connection is served only when its peer runs as the daemon's own

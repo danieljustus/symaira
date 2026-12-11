@@ -9,6 +9,12 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+### Fixed
+
+- The `symbrowse` daemon no longer exits with `EINTR: Interrupted system call` when `symbrain` is on `PATH`. Reaping
+  the `symbrain guard decide` child raised `SIGCHLD`, which interrupted the accept loop's `poll(2)`; the loop, and the
+  client's connect wait, now retry instead of stopping, so the guard delegation works again (#1545).
+
 ## [v0.19.0] - 2026-12-10
 
 ### Added
