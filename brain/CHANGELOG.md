@@ -14,6 +14,10 @@ the [Unreleased] section is moved into a dated version section.
 - The `symbrowse` daemon no longer exits with `EINTR: Interrupted system call` when `symbrain` is on `PATH`. Reaping
   the `symbrain guard decide` child raised `SIGCHLD`, which interrupted the accept loop's `poll(2)`; the loop, and the
   client's connect wait, now retry instead of stopping, so the guard delegation works again (#1545).
+- `symbrowse state key init` with the Keychain source stores the key instead of an empty item. `security
+  add-generic-password -w` asks for the password twice, and a single answer left the item empty while still
+  reporting success; both prompts are answered now, and the stored item is read back before `init` reports it as
+  created (#1546).
 
 ## [v0.19.0] - 2026-12-10
 

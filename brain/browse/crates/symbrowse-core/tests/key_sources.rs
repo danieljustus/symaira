@@ -128,34 +128,64 @@ mod unix {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// Fake `security` with the real prompt contract: `add-generic-password
+    /// ... -w` asks for the password and a confirmation, and on a mismatch
+    /// still stores an empty item and exits 0 (#1546).
     #[cfg(target_os = "macos")]
-    #[test]
-    fn keychain_set_prompts_and_receives_key_only_on_stdin() {
-        let root = root("keychain-set");
-        let input_path = root.join("input");
+    fn double_prompt_security(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let value_path = root.join("value");
         let args_path = root.join("args");
         let security = script(
-            &root,
-            "security-set",
+            root,
+            "security-double-prompt",
             &format!(
-                "#!/bin/sh\nprintf '%s' \"$*\" > '{}'\nIFS= read -r value\nprintf '%s' \"$value\" > '{}'\n",
-                args_path.display(),
-                input_path.display()
+                "#!/bin/sh\ncase \"$1\" in\nadd-generic-password)\n  printf '%s' \"$*\" > '{args}'\n  IFS= read -r first\n  IFS= read -r second\n  if [ \"$first\" = \"$second\" ]; then printf '%s' \"$first\" > '{value}'; else : > '{value}'; fi ;;\nfind-generic-password)\n  [ -f '{value}' ] || exit 44\n  cat '{value}'; echo ;;\nesac\n",
+                args = args_path.display(),
+                value = value_path.display(),
             ),
         );
+        (security, value_path, args_path)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keychain_set_answers_both_prompts_with_key_only_on_stdin() {
+        let root = root("keychain-set");
+        let (security, value_path, args_path) = double_prompt_security(&root);
         let sources =
             SystemKeySources::with_programs("/missing/symvault", &security, Duration::from_secs(1));
         sources
             .set_keychain("symbrowse", "encryption-key", &[0xab; 32])
             .unwrap();
         let encoded = "ab".repeat(32);
-        assert_eq!(fs::read_to_string(input_path).unwrap(), encoded);
+        assert_eq!(fs::read_to_string(value_path).unwrap(), encoded);
         let args = fs::read_to_string(args_path).unwrap();
         assert_eq!(
             args,
             "add-generic-password -s symbrowse -a encryption-key -w"
         );
         assert!(!args.contains(&encoded));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keychain_set_fails_when_the_stored_item_is_not_the_key() {
+        let root = root("keychain-readback");
+        let security = script(
+            &root,
+            "security-stores-empty",
+            "#!/bin/sh\ncase \"$1\" in\nadd-generic-password) cat > /dev/null ;;\nfind-generic-password) echo ;;\nesac\n",
+        );
+        let sources =
+            SystemKeySources::with_programs("/missing/symvault", &security, Duration::from_secs(1));
+        let error = sources
+            .set_keychain("symbrowse", "encryption-key", &[0xab; 32])
+            .unwrap_err();
+        assert!(
+            matches!(&error, ProbeError::Failed(message) if message.contains("does not hold the provisioned key")),
+            "{error:?}"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

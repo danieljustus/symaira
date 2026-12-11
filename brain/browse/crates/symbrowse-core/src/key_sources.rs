@@ -113,15 +113,28 @@ impl SystemKeySources {
         account: &str,
         key: &[u8; 32],
     ) -> Result<(), ProbeError> {
-        let mut input = Zeroizing::new(hex_key(key).into_bytes());
-        input.push(b'\n');
+        let encoded = Zeroizing::new(hex_key(key));
+        // `-w` as the last argument prompts for the password and then for a
+        // confirmation. A single line stores an empty item and still exits 0
+        // (#1546), so answer both prompts and read the item back.
+        let mut input = Zeroizing::new(Vec::with_capacity(2 * (encoded.len() + 1)));
+        for _ in 0..2 {
+            input.extend_from_slice(encoded.as_bytes());
+            input.push(b'\n');
+        }
         let output = run_command(
             &self.security,
             &["add-generic-password", "-s", service, "-a", account, "-w"],
             Some(&input),
             self.timeout,
         )?;
-        require_success(output.status, "keychain set")
+        require_success(output.status, "keychain set")?;
+        match self.keychain(service, account)?.map(Zeroizing::new) {
+            Some(stored) if stored.as_slice() == encoded.as_bytes() => Ok(()),
+            _ => Err(ProbeError::Failed(
+                "keychain set: the stored item does not hold the provisioned key".to_owned(),
+            )),
+        }
     }
 
     #[cfg(not(target_os = "macos"))]
