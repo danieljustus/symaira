@@ -9,6 +9,8 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+## [v0.20.0] - 2026-12-12
+
 ### Added
 
 - `symbrain doctor` names a bundled worker (`symbrowse`, `symoperate`, `symscope`) that runs from a copy other than
@@ -34,8 +36,32 @@ the [Unreleased] section is moved into a dated version section.
   reused, and a session on another engine is a typed `conflict` (exit 6) with a stop hint instead of a silent
   restart (#1556).
 
+- The `symbrowse` MCP server exposes the `state`, `network`, `debug` and `flows` profiles, which listed zero tools
+  although the CLI implements them: tab list/new/switch/close; screenshot (a path, an inline image only on request,
+  size-capped), eval, console, errors, dialog and a11y; network request lists and single requests with server-side
+  filtering and size bounds; named state list/show/save/load/check, login, handoff, out-of-band status and cookie
+  names (never values); flow list and run. Each tool keeps the safety boundary of its CLI command, and
+  `mcp --list-profiles` is generated from the registry (#1552).
+- `symbrowse state check [name] --origin <host>` answers whether a saved login is still signed in, without
+  navigating: verdict `yes|no|unknown`, cookie names and count, the earliest expiry and its cookie, expired and
+  session-only cookies listed separately, exit codes 0/1/2 for cron. `--session` checks a live session through the
+  CDP cookie store. No cookie value reaches text, JSON or the journal (#1548).
+- `symbrowse doctor` reports running `safaridriver` processes and which Safari engine is usable right now
+  (`safari_driver`, `safari_automation`, `safari_engine`); `docs/engines.md` describes when to use `safari-attach`
+  and when `safari-bidi` (#1553).
+
 ### Fixed
 
+- `safari-bidi` owns the `safaridriver` it launches: the driver is terminated on every exit path (timeout, stop, a
+  failed session create, drop) instead of staying behind as an orphan after each daemon start, and the shutdown log
+  names it. When another client already holds Safari's single automation session, the start fails fast with the
+  typed `safari_automation_busy` instead of timing out (#1550, #1553).
+- `safari-attach` can navigate again and keeps its tab after the first page load: it opens its own tab, addresses it
+  through a per-session marker that navigation does not change (with an index fallback), navigates with
+  `set URL of tab`, and never takes over the front tab of the person's Safari window (#1551).
+- `symbrain setup`, the Scope `mcp` note and the Brain and Guard READMEs name `brew install danieljustus/tap/symaira`
+  instead of the `symbrain` formula, which is disabled since 2026-11-29 and refused by Homebrew; the Cargo source
+  install points at this repository instead of the archived `symaira-brain` (#1569).
 - A confirm-gated `symbrowse` command whose out-of-band approval is still pending at the operation deadline fails with
   the typed `approval_timeout` naming the approval id, `symbrowse oob status --session <session>` and the allow rule
   for `policy.toml`, instead of the generic `operation_timeout`. An approved run still executes and a human denial

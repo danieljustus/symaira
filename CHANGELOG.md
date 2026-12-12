@@ -5,6 +5,20 @@ Notable changes to this repository. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-12
+
+The Brain and Browse changes of this release (Browse MCP tools for state, network, debug and flows, `symbrowse
+search`, `state check`, the Safari engine fixes, typed `approval_timeout`, the `symbrain doctor` shadowed-worker row)
+are listed under `[v0.20.0]` in `brain/CHANGELOG.md`.
+
+### Fixed
+
+- The Homebrew `symaira` formula installs the bundled workers next to `symaira`: it pulls the signed `symbrain`
+  archive of the same release as a resource and puts `symbrowse` (plus `symoperate` and `symscope` on macOS) into
+  the keg's `bin`, so `symaira agents browse` no longer falls back to an older managed or `PATH` copy. The formula
+  conflicts with the retired `danieljustus/tap/symbrowse` formula and its test runs every installed worker (#1529).
+- hyper-util moves to 0.1.22 in every workspace and rand to 0.10.5 in the Browse workspace.
+
 ## [0.19.0] - 2026-12-10
 
 The Brain change of this release, `SYMBROWSE_KEY_SOURCE` for pinning the `symbrowse` state key to one source, is
