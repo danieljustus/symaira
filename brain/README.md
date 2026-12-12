@@ -158,16 +158,19 @@ its brain packages.
 
 ## Install
 
-The fastest way is Homebrew:
+The fastest way is Homebrew. The `symaira` formula installs the `symaira` binary with a `symbrain` link and the
+bundled `symbrowse` worker (plus `symoperate` and `symscope` on macOS); the former `symbrain` formula is disabled:
 
 ```bash
-brew install danieljustus/tap/symbrain
+brew tap danieljustus/tap
+brew trust danieljustus/tap   # Homebrew 7 and later load third-party taps only once trusted
+brew install danieljustus/tap/symaira
 ```
 
 Or install from source with Cargo:
 
 ```bash
-cargo install --locked --git https://github.com/danieljustus/symaira-brain symbrain-cli
+cargo install --locked --git https://github.com/danieljustus/symaira symbrain-cli
 ```
 
 To build from source instead, see the [Building](#building) section.

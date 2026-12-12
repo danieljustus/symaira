@@ -35,7 +35,7 @@ fn installable_cores(
         }
         let _ = writeln!(
             stderr,
-            "symbrain setup: {binary} is not downloaded any more and was not found beside symbrain; it ships in the symbrain release (brew install danieljustus/tap/symbrain)"
+            "symbrain setup: {binary} is not downloaded any more and was not found beside symbrain; it ships in the symbrain release (brew install danieljustus/tap/symaira)"
         );
     }
     Ok(remaining)

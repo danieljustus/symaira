@@ -237,7 +237,7 @@ fn setup_never_downloads_symdesk_or_symbrowse() {
     assert!(!fixture.managed().join("symbrowse").exists());
     assert!(
         stderr.contains("symbrowse is not downloaded any more")
-            && stderr.contains("brew install danieljustus/tap/symbrain"),
+            && stderr.contains("brew install danieljustus/tap/symaira"),
         "{stderr}"
     );
 }

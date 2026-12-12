@@ -5,7 +5,7 @@ import Foundation
 /// fallback list of harness-specific paths.
 public enum MCPDiscovery: Sendable {
     public static let requiresSymbrainNote =
-        "mcp: requires symbrain; install it with `brew install danieljustus/tap/symbrain`"
+        "mcp: requires symbrain; install it with `brew install danieljustus/tap/symaira`"
 
     /// Returns discovered servers and non-fatal notes. An unavailable or
     /// incompatible symbrain is represented by an empty result and an

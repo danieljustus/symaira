@@ -281,8 +281,8 @@ target/debug/symguard help
 For the released integrated entrypoint:
 
 ```bash
-# Install symbrain (see the repository root README)
-brew install danieljustus/tap/symbrain
+# Install symaira, which links symbrain (see the repository root README)
+brew install danieljustus/tap/symaira
 
 # The guard command set lives under `symbrain guard`
 symbrain guard doctor
